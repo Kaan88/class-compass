@@ -128,7 +128,7 @@ Pages of a module that is switched off in all your classes are left out of the m
 1. **Open the classroom screen**.
 2. If you teach more than one class or subject, tap the class at the top, for example **3-A · English**. The active class and subject are always shown at the top, so nothing is recorded in the wrong class.
 3. Press **Start lesson**. The steps depend on the modules that are on:
-   - **Attendance**: everyone is present unless you change it. Tap a student to switch between absent, late, excused and present.
+   - **Attendance**: the screen shows only today's marks; students without one start out as present. Tap a student to switch between absent, late, excused and present. If another teacher changes or clears a mark your screen still shows (even Present), starting the lesson keeps their change or leaves the mark blank. Check Attendance if the board asks you to review changes.
    - **Today's assistant**: who helps today, with their duties. Tick what the assistant has already done (for example "Help organise the classroom"); the ticks are saved when the lesson begins.
    - **Today's topic**: the focus of the lesson (Listening, Reading, Vocabulary, Grammar, Writing, Speaking, Phonics or your own topics). The weekly plan from **Lesson topics** suggests it; you can change it.
    - **Today's goal** (only when **Lesson goals** is on for the class, see [Lesson goals](#lesson-goals)): one short sentence the class can read, for example "We can ask and answer about the weather." Leave it empty for no goal today.
@@ -342,6 +342,7 @@ If **Allow checking on the classroom screen** is on (Homework → Settings; off 
 - **Simple look** (Classroom display): a calmer screen, for every theme. The theme keeps its colours, sounds and faint pattern but leaves out its big pictures, mascot, frames and moving decorations, on the classroom screen and on the pages of the class's students. It is kept for the class in the next school year.
 - **My own recording**: in **Profile and PIN** → **My time’s-up recording**, record up to 5 seconds or choose a sound file.
 - **Sounds on this device** (classroom top bar → **Display**) mutes this device only.
+- When an imported theme first loads, the board shows the default colours and stays quiet for up to 10 seconds. If loading fails or takes longer, the board uses the default theme, including its sounds, until the imported theme is ready. Sounds missed while waiting are not played later.
 - Browsers play sound only after someone has tapped the screen or pressed a key. Until then the top bar shows **Sound is off · Turn sound on**; tap it (any tap works) and a short test sound plays. If you still hear nothing, open **Display** → **Sound check**: it says what is wrong (sounds off for the class or this device, volume 0, the browser waiting for a tap), shows the **Last sound**, has **Test sound**, and **Copy diagnostics** copies the details for whoever looks after Class Compass. Also check the computer's own volume and speakers.
 - Celebrations play only after you do something on the screen (a revealed Secret Student, **Celebrate on the display**), never by themselves. A device that asks for reduced motion gets a calm version without movement.
 

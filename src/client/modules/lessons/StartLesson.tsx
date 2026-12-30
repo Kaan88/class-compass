@@ -18,7 +18,7 @@ import { IconCheck, IconCloudOff, IconNext, IconPlay, IconPrev, IconSync } from 
 import { classLabel } from './labels.ts';
 import { ThemeIllustration } from '../../ui/Mascot.tsx';
 import { playEvent } from '../../themes/index.tsx';
-import { awaitCommand, awaitOrQueued, sendLessonCommand, serverNow } from './lessonClient.ts';
+import { awaitCommand, awaitOrQueued, sendLessonCommand, serverNow, useServerOffset } from './lessonClient.ts';
 import { localDate } from '../../../domain/dates.ts';
 import { enterLessonFullscreen, useLessonPrefs } from './fullscreen.tsx';
 import { initialStartValues, startStepsFor, useStartContributions, useStartWarmup, type ClassroomContext } from '../registry.ts';
@@ -50,7 +50,7 @@ function startedToasts(t: T, label: string, result: z.infer<typeof StartLessonRe
  * the data is on the device for an offline start (S26b, D-190).
  */
 export function StartWarmup({ context }: { context: ClassroomContext }) {
-  useStartWarmup(context);
+  useStartWarmup(context, localDate(serverNow(), context.timezone));
   return null;
 }
 
@@ -133,12 +133,31 @@ export function StartLessonFlow({
   const { at } = draft;
   const values = { ...initialStartValues(), ...draft.values };
   const setAt = (n: number) => onDraft((d) => ({ ...d, at: n }));
-  const contribution = useStartContributions(context, values);
+  const { timezone } = context;
+  const [day, setDay] = useState(() => ({ date: localDate(serverNow(), timezone), changed: false }));
+  const offset = useServerOffset();
+  useEffect(() => {
+    const refresh = () => {
+      const date = localDate(serverNow(), timezone);
+      setDay((current) => current.date === date ? current : { date, changed: true });
+    };
+    refresh();
+    // Keep the attendance step current even when the roster can't refetch offline.
+    const timer = setInterval(refresh, 1_000);
+    return () => clearInterval(timer);
+  }, [timezone, offset]);
+  const contribution = useStartContributions(context, values, day.date);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const prefs = useLessonPrefs();
 
   const start = async () => {
+    // Timers can lag in a sleeping tab. Refresh for review without losing the teacher's choices.
+    const date = localDate(serverNow(), timezone);
+    if (date !== day.date) {
+      setDay({ date, changed: true });
+      return;
+    }
     // S18 (D-167): full screen needs the user gesture, so it is asked for before anything is awaited.
     enterLessonFullscreen(prefs);
     setStarting(true);
@@ -146,7 +165,7 @@ export function StartLessonFlow({
     playEvent('lessonStart');
     try {
       // The class's day it was made on: a start sent on a later day is refused, never applied to that day.
-      const opId = await sendLessonCommand('lesson.start', { ...contribution.input, contextId: context.id, localDate: localDate(serverNow(), context.timezone) });
+      const opId = await sendLessonCommand('lesson.start', { ...contribution.input, contextId: context.id, localDate: date });
       // Offline (D-190): the start waits in the outbox and the classroom shows it as saved.
       const outcome = await awaitOrQueued(opId);
       if (outcome.queued) {
@@ -189,12 +208,14 @@ export function StartLessonFlow({
         <StepView
           key={step.key}
           context={context}
+          startDate={day.date}
           value={values[step.key]}
           onChange={(update) => onDraft((d) => ({ ...d, values: { ...d.values, [step.key]: update(step.key in d.values ? d.values[step.key] : step.initial()) } }))}
         />
       ) : null}
 
       {steps.length === 0 ? <p className="cc-muted">{t('lesson.readyToStart')}</p> : null}
+      {day.changed && !starting ? <Alert>{t('lesson.startDayChanged')}</Alert> : null}
       {error ? <Alert>{error}</Alert> : null}
       {starting && !error ? (
         <p role="status" className="cc-muted">

@@ -10,23 +10,13 @@
  * the same every run); both are honoured only under NODE_ENV=test.
  */
 import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { initServerFiles, testClockFile, testMailDirectory } from './run-files.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = process.env.PORT ?? '3299';
-const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-e2e-'));
-// Email goes to JSON files here instead of SMTP (test-only, config.ts); e2e/mail.ts reads them.
-const mailDir = path.join(os.tmpdir(), `cc-e2e-mail-${port}`);
-// Test clock (S12): milliseconds added to the server clock, read from this file (NODE_ENV=test only).
-const clockFile = process.env.CC_TEST_CLOCK_FILE ?? path.join(os.tmpdir(), `cc-e2e-clock-${port}`);
-// The visual baseline (S26a, D-189) starts the server, and seeds the school, at a fixed moment:
-// E2E_FIXED_NOW (an ISO date) becomes the clock's offset; its tests pin it again before each screen.
-const fixedNow = process.env.E2E_FIXED_NOW ? Date.parse(process.env.E2E_FIXED_NOW) : Number.NaN;
-fs.writeFileSync(clockFile, Number.isFinite(fixedNow) ? String(fixedNow - Date.now()) : '0');
-fs.rmSync(mailDir, { recursive: true, force: true });
+const dataDir = initServerFiles();
 
 Object.assign(process.env, {
   NODE_ENV: 'test',
@@ -44,24 +34,14 @@ Object.assign(process.env, {
   CC_TEST_PIN_RATE_LIMIT: '1000',
   // The helper sets a PIN in every test from one address (same rule: NODE_ENV=test only).
   CC_TEST_REAUTH_RATE_LIMIT: '1000',
-  CC_TEST_MAIL_DIR: mailDir,
+  CC_TEST_MAIL_DIR: testMailDirectory(),
   // No network in tests: the weather service is unreachable, so the widget stays hidden (D-106).
   WEATHER_API_URL: 'http://127.0.0.1:9/v1/forecast',
   // Super Speakers (S12): the e2e week rollover moves this clock; a short board heartbeat notices it fast.
-  CC_TEST_CLOCK_FILE: clockFile,
+  CC_TEST_CLOCK_FILE: testClockFile(),
   SPEAKERS_HEARTBEAT_MS: '1000',
 });
 
-const cleanup = () => {
-  try {
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    fs.rmSync(mailDir, { recursive: true, force: true });
-    fs.rmSync(clockFile, { force: true });
-  } catch {
-    /* best effort */
-  }
-};
-process.on('exit', cleanup);
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => process.exit(0));
 
 const seed = spawnSync(process.execPath, [path.join(root, 'src/server/cli.ts'), 'seed:demo'], { env: process.env, encoding: 'utf8' });

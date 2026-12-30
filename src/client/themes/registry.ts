@@ -82,8 +82,8 @@ export const allThemeDefinitions = (): ThemeDefinition[] => [...THEME_LIST, ...c
 /** Themes a teacher or administrator may choose: built-in plus enabled imported themes (never previews or drafts). */
 export const pickerThemes = (): ThemeDefinition[] => [...THEME_LIST, ...[...custom.values()].filter((d) => d.custom?.status === 'enabled')];
 
-/** The default theme without its pictures: what a page draws while an imported theme is on its way, so it never loads the default's for nothing. */
-const WAITING_THEME: ThemeDefinition = { ...THEMES[DEFAULT_THEME], pictures: {} };
+/** Default tokens only while the package loads: no borrowed pictures or audio. */
+const WAITING_THEME: ThemeDefinition = { ...THEMES[DEFAULT_THEME], pictures: {}, sounds: null, soundParams: null };
 
 /** The definition for a key: a built-in, imported, else the default theme (D-158: reads fall back), plain while the package is on its way. */
 export function themeOf(key: string | null | undefined): ThemeDefinition {

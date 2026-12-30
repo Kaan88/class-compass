@@ -4,7 +4,7 @@
  * KVKK tick and sends the address rules' fields; Test shows what works in words (status region); the
  * Profile section follows the administrator's switch and offers no address-based type to teachers; the
  * return page posts state and code only after the button press and clears the address bar; the area
- * dictionary gives the Turkish text. S60 (D-344, THM-9): Test pictures on a school connection that
+ * dictionary gives the Turkish text. S60 (D-344, THM-9): Test picture generation on a school connection that
  * makes pictures, the Theme pictures part (picture connection, teacher switch, budgets) and its note
  * while pictures cannot be made. D-357: on a screen that a phone signed in, a teacher's own connections ask
  * for the PIN or password first. Fictional data only.
@@ -161,7 +161,7 @@ describe('Admin → AI tools → Assistant connections', () => {
   it('Test reports in words what works (a status region, not colour)', async () => {
     answers['POST /api/admin/ai-connections/:connectionId/test'] = { ok: false, text: true, tools: false, failure: null, httpStatus: null, ms: 40 };
     wrap(<AiConnectionsAdminSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Test local-large' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Test model: local-large' }));
     const status = screen.getByTestId('ai-conn-test-result');
     await waitFor(() => expect(status.textContent).toContain('did not call the test tool'));
     expect(status.getAttribute('role')).toBe('status');
@@ -227,10 +227,10 @@ describe('My assistant connections on a screen that a yes on a phone signed in (
     answers['POST /api/teacher/ai-connections/:connectionId/test'] = () => replies.shift()!();
     wrap(<OwnAiConnectionsSection />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Test local-small' }));
-    let dialog = await screen.findByRole('dialog', { name: 'Test local-small' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Test model: local-small' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Test model: local-small' });
     expect(dialog.textContent).toContain('This device was signed in with a yes on a phone');
-    const go = within(dialog).getByRole('button', { name: 'Test local-small' });
+    const go = within(dialog).getByRole('button', { name: 'Test model: local-small' });
     fireEvent.click(go);
     expect(within(dialog).getByRole('alert').textContent).toBe('Enter your PIN');
     expect(sent()).toEqual([]);
@@ -363,7 +363,18 @@ describe('words', () => {
 });
 
 describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
-  it('a school connection that makes pictures has Test pictures and its picture mark; usage counts pictures', async () => {
+  it.each([
+    ['en', 'Test model: local-small', 'Test picture generation: local-small'],
+    ['tr', 'Modeli dene: local-small', 'Resim üretimini dene: local-small'],
+  ] as const)('gives both actions distinct accessible names in %s', async (locale, model, pictures) => {
+    wrap(<AiConnectionsAdminSection />, locale);
+    const section = within(await screen.findByTestId('ai-connections'));
+    expect(await section.findByRole('button', { name: model })).not.toBe(
+      section.getByRole('button', { name: pictures }),
+    );
+  });
+
+  it('a school connection that makes pictures has Test picture generation and its picture mark; usage counts pictures', async () => {
     answers['POST /api/admin/ai-connections/:connectionId/test-pictures'] = { ok: true, image: true, imageReference: true, failure: null, httpStatus: null, pictureLimit: null, connectionChanged: false, ms: 5 };
     wrap(<AiConnectionsAdminSection />);
     const section = await screen.findByTestId('ai-connections');
@@ -371,17 +382,17 @@ describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
     expect(within(section).getAllByText('(pictures not tested)').length).toBe(1);
     expect(within(section).getAllByText('(tested with tools; reads pictures)').length).toBe(1);
     expect(within(section).getByText('12 messages, 1,500 tokens, 3 pictures')).toBeTruthy();
-    fireEvent.click(within(section).getByRole('button', { name: 'Test pictures local-small' }));
+    fireEvent.click(within(section).getByRole('button', { name: 'Test picture generation: local-small' }));
     expect(await within(section).findByText('local-small: makes pictures, also from a reference picture.')).toBeTruthy();
     expect(calls.find((c) => c.path.endsWith('/test-pictures'))!.input).toEqual({ connectionId: 'c1', model: 'local-small' });
   });
 
-  it('a connection that makes no pictures (Anthropic) has no Test pictures', async () => {
+  it('a connection that makes no pictures (Anthropic) has no Test picture generation', async () => {
     answers['GET /api/admin/ai-connections'] = adminData({ connections: [conn({ type: 'anthropic', baseUrl: null, localNetwork: false })] });
     wrap(<AiConnectionsAdminSection />);
     const section = await screen.findByTestId('ai-connections');
     await within(section).findByText('School server');
-    expect(within(section).queryByRole('button', { name: /^Test pictures/u })).toBeNull();
+    expect(within(section).queryByRole('button', { name: /^Test picture generation/u })).toBeNull();
     expect(within(section).getByText(/None of the school’s connections can make pictures/u)).toBeTruthy();
   });
 
@@ -438,7 +449,7 @@ describe('S60 (THM-9): theme pictures on Admin → AI tools', () => {
     expect(pictureTestText(tr as never, 'm', { ...r, imageReference: true })).toBe('m: resim yapabiliyor, örnek bir resimden de.');
     // A picture budget stopped the test: which limit, never the token budget's words.
     const month = pictureTestText(en as never, 'm', { ...r, ok: false, image: false, pictureLimit: 'month' });
-    expect(month).toBe('m: Test pictures sent nothing. This month’s pictures on this connection are used up. Raise “Pictures a month” under Theme pictures to test again.');
+    expect(month).toBe('m: “Test picture generation” sent no requests. This month’s pictures on this connection are used up. Raise “Pictures a month” under Theme pictures to test again.');
     const day = pictureTestText(en as never, 'm', { ...r, pictureLimit: 'day' });
     expect(day).toBe('m: makes pictures; a picture from a reference was not tried. You have made today’s pictures. Raise “Pictures a day per person” under Theme pictures, or test again tomorrow.');
     for (const text of [month, day]) expect(text).not.toContain(translate('en', 'aiConn.failure.OVER_BUDGET'));

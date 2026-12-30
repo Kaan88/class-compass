@@ -139,9 +139,10 @@ describe('Start Lesson step (LES-1)', () => {
   const contribute = lessonGoalStartStep.useContribution!;
 
   it('sends a trimmed goal only when one was typed and the module is on', () => {
-    expect(contribute(context, '  We can read a short story. ', true)).toEqual({ input: { steps: { lessonGoal: { text: 'We can read a short story.' } } }, ready: true });
-    expect(contribute(context, '   ', true)).toEqual({ input: {}, ready: true });
-    expect(contribute(context, 'We can read a short story.', false)).toEqual({ input: {}, ready: true });
+    const startDate = '2026-11-09';
+    expect(contribute(context, '  We can read a short story. ', true, startDate)).toEqual({ input: { steps: { lessonGoal: { text: 'We can read a short story.' } } }, ready: true });
+    expect(contribute(context, '   ', true, startDate)).toEqual({ input: {}, ready: true });
+    expect(contribute(context, 'We can read a short story.', false, startDate)).toEqual({ input: {}, ready: true });
     expect(lessonGoalStartStep.initial()).toBe('');
   });
 });

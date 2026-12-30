@@ -1,8 +1,8 @@
 /** Reads the e2e server's fake mailbox (CC_TEST_MAIL_DIR, see e2e/server.ts). Fictional data only. */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { expect } from '@playwright/test';
+import { testMailDirectory } from './run-files.ts';
 
 export interface TestMail {
   to: string;
@@ -12,10 +12,8 @@ export interface TestMail {
   headers?: Record<string, string>;
 }
 
-const mailDir = () => path.join(os.tmpdir(), `cc-e2e-mail-${process.env.E2E_PORT}`);
-
 export function mailsTo(address: string): TestMail[] {
-  const dir = mailDir();
+  const dir = testMailDirectory();
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir)

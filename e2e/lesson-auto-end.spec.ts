@@ -13,19 +13,16 @@
  * and the history then shows it as revealed. The first save arrives while the screen is locked: refused whole, then
  * saved with all answers after Unlock and save.
  */
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { en } from '../tests/messages.ts';
 import { api, ensurePin, login, PIN } from './helpers.ts';
+import { setServerClockOffset } from './run-files.ts';
 
 const MIN = 60_000;
-const clockFile = path.join(os.tmpdir(), `cc-e2e-clock-${process.env.E2E_PORT}`);
 /** The server re-reads the offset at most every 200 ms. */
-const setServerClockOffset = async (page: Page, ms: number) => {
-  fs.writeFileSync(clockFile, String(ms));
+const moveServerClock = async (page: Page, ms: number) => {
+  setServerClockOffset(ms);
   await page.waitForTimeout(400);
 };
 
@@ -61,7 +58,7 @@ test('a forgotten lesson: the reminder and Still teaching on the teacher menu an
     expect(drawn.body.results[0].ok).toBe(true);
 
     // 91 minutes, quiet since the start: the teacher menu reminds; Still teaching hides it.
-    await setServerClockOffset(page, 91 * MIN);
+    await moveServerClock(page, 91 * MIN);
     await page.goto('/teacher');
     const running = page.getByTestId('lesson-notice-running');
     await expect(running).toContainText(`Your lesson in ${label} is still running since`);
@@ -73,7 +70,7 @@ test('a forgotten lesson: the reminder and Still teaching on the teacher menu an
     await expect(page.getByTestId('lesson-notice-running')).toHaveCount(0);
 
     // 16 quiet minutes later it is back; End lesson opens End Lesson for that class.
-    await setServerClockOffset(page, 108 * MIN);
+    await moveServerClock(page, 108 * MIN);
     await page.reload();
     await page.getByTestId('lesson-notice-running').getByRole('link', { name: 'End lesson' }).click();
     await expect(page).toHaveURL(/\/classroom$/u);
@@ -82,7 +79,7 @@ test('a forgotten lesson: the reminder and Still teaching on the teacher menu an
     await expect(page.getByTestId('lesson-dashboard')).toBeVisible();
 
     // Opening End Lesson was activity: 16 more quiet minutes before the board shows its note.
-    await setServerClockOffset(page, 125 * MIN);
+    await moveServerClock(page, 125 * MIN);
     await page.reload();
     const grid = page.getByTestId('lesson-dashboard');
     await expect(grid).toBeVisible();
@@ -98,7 +95,7 @@ test('a forgotten lesson: the reminder and Still teaching on the teacher menu an
     expect(await grid.boundingBox()).toEqual(withNote);
 
     // 30 quiet minutes after Still teaching: the polling board shows the end by itself.
-    await setServerClockOffset(page, 156 * MIN);
+    await moveServerClock(page, 156 * MIN);
     await expect(page.getByTestId('no-lesson')).toBeVisible({ timeout: 20_000 });
 
     // Another device of the same teacher: the notice until Got it, and gone after a reload.
@@ -152,7 +149,7 @@ test('a forgotten lesson: the reminder and Still teaching on the teacher menu an
     expect(round.selections.map((x) => x.outcome)).toContain('goal_met');
     await tablet.close();
   } finally {
-    await setServerClockOffset(page, 0);
+    await moveServerClock(page, 0);
     await endActiveLessons(page);
     await other.close();
   }

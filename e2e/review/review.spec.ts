@@ -38,16 +38,16 @@ import { SLOTS } from '../../src/shared/themePackage/slots.ts';
 import { DEFAULT_THEME, THEME_KEYS } from '../../src/shared/themes.ts';
 import { api, celebrateOn, ensurePin, login, putClassTheme, studentLinkUrl, withVoices } from '../helpers.ts';
 import { FIXTURES, PHONE_FIXTURES, type ReviewPatchJson } from './fixtures.ts';
+import { setServerClockOffset } from '../run-files.ts';
 import { knownDifferences, SCREENS, SHOT_KINDS, type ReviewScreen } from './screens.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
 const MOCKUPS = path.resolve(process.env.CC_MOCKUP_DIR ?? path.join(os.homedir(), 'Documents', 'class-compass-art', 'theme-spike'));
 const FIXED_NOW = Date.parse(process.env.E2E_FIXED_NOW ?? '');
-const CLOCK_FILE = path.join(os.tmpdir(), `cc-e2e-clock-${process.env.E2E_PORT}`);
 
 /** The server's test clock back at the fixed moment (it moves on with real time between screens). */
 function pinServerClock() {
-  if (Number.isFinite(FIXED_NOW)) fs.writeFileSync(CLOCK_FILE, String(FIXED_NOW - Date.now()));
+  if (Number.isFinite(FIXED_NOW)) setServerClockOffset(FIXED_NOW - Date.now());
 }
 
 /** The sheet folder: required, and never inside the repository (sheets are never committed). */

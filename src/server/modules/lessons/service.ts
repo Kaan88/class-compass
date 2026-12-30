@@ -604,26 +604,26 @@ export function startLesson(ctx: RequestContext, p: P<'lesson.start'>, meta: Com
 /**
  * Daily attendance from the start screen (LES-1, ACC-8, D-053). Entries carrying `expected` are
  * written only if the record still has that status (a colleague's newer record wins and is
- * counted in the result); `othersPresent` then marks everyone still without a record present.
- * `resumed`: the lesson ran already, so marks that are as they were are confirmed by this teacher (`setDailyCore`).
- * Returns how many entries were kept unchanged because the record had changed.
+ * counted in the result); `othersPresent` fills unrecorded marks only outside those conflicts (D-363).
+ * On resume, explicit writes can also confirm a mark that is already set (`setDailyCore`).
  */
 function applyStartAttendance(ctx: RequestContext, contextId: string, cls: ClassRow, today: string, p: P<'lesson.start'>, opId: string, resumed: boolean): number {
   if (!isModuleEnabled(ctx.db, contextId, 'attendance')) return 0;
-  let kept = 0;
+  const conflicts = new Set<string>();
   if (p.attendance?.length) {
     const daily = dailyFor(ctx.db, cls.id, today);
     for (const a of p.attendance) {
       const current = daily.get(a.studentId)?.status ?? null;
       if (a.expected !== undefined && current !== a.expected && current !== a.status) {
-        kept += 1;
+        conflicts.add(a.studentId);
         continue;
       }
+      if (a.status === a.expected) continue; // Observed, not edited or confirmed.
       setDailyCore(ctx, cls, today, a.studentId, a.status, undefined, opId, resumed);
     }
   }
-  if (p.othersPresent) markAllPresentCore(ctx, cls, today, opId, resumed);
-  return kept;
+  if (p.othersPresent) markAllPresentCore(ctx, cls, today, opId, resumed, conflicts);
+  return conflicts.size;
 }
 
 export function setStage(ctx: RequestContext, p: P<'lesson.setStage'>, meta: CommandMeta) {

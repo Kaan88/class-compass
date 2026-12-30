@@ -244,8 +244,8 @@ function StudentSample() {
 function BoardSample() {
   const { t } = useI18n();
   const places = [
-    { place: 2, s: SAMPLE[1], points: 14 },
     { place: 1, s: SAMPLE[0], points: 18 },
+    { place: 2, s: SAMPLE[1], points: 14 },
     { place: 3, s: SAMPLE[2], points: 11 },
   ];
   return (

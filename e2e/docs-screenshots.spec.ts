@@ -168,7 +168,59 @@ async function signedIn(browser: Browser, user: string, lang: Locale, viewport =
   return { context, page };
 }
 
+const GUIDE_MODEL = 'school-model';
+const guideConnectionName = (lang: Locale) => lang === 'tr' ? 'Okulun modeli' : 'School model';
+
+async function addGuideConnection(page: Page, fake: FakeProvider, lang: Locale): Promise<string> {
+  const base = `${await fake.start()}/v1`;
+  const conn = await api(page, 'POST', '/api/admin/ai-connections', { type: 'openaiCompatible', name: guideConnectionName(lang), baseUrl: base, localNetwork: true, models: [GUIDE_MODEL], apiKey: FAKE_KEYS.compatible, kvkkConfirmed: true });
+  expect(conn.status).toBe(200);
+  return conn.body.id as string;
+}
+
+async function testGuideConnection(page: Page, connectionId: string, lang: Locale) {
+  expect((await api(page, 'PUT', '/api/admin/ai-connection-settings', { defaultConnectionId: connectionId, defaultModel: GUIDE_MODEL })).status).toBe(200);
+  expect((await api(page, 'PUT', '/api/admin/assistant-chat', { enabled: true })).status).toBe(200);
+  await page.goto('/admin/ai-tools');
+  const section = page.getByTestId('ai-connections');
+  await expect(section).toContainText(guideConnectionName(lang));
+  const label = (key: string) => translate(lang, key, { model: GUIDE_MODEL });
+  const pictureTest = section.getByRole('button', { name: label('aiConn.testPictures'), exact: true });
+  await expect(pictureTest).toBeVisible();
+  await expect(page.getByTestId('assistant-chat-admin').getByRole('switch')).toBeChecked();
+  // Only test the model; no picture request and no school data are sent to the fake.
+  await section.getByRole('button', { name: label('aiConn.test'), exact: true }).click();
+  await expect(section.getByTestId('ai-conn-test-result')).toBeVisible();
+  await expect(section).not.toContainText(FAKE_KEYS.compatible);
+}
+
+async function removeGuideConnection(page: Page, connectionId: string) {
+  await api(page, 'PUT', '/api/admin/assistant-chat', { enabled: false });
+  await api(page, 'PUT', '/api/admin/ai-connection-settings', { defaultConnectionId: null, defaultModel: null });
+  await api(page, 'DELETE', `/api/admin/ai-connections/${connectionId}`);
+}
+
 for (const lang of ['en', 'tr'] as const) {
+  // Refresh just these two pictures with: npm run docs:screenshots -- -g ai-connections
+  test(`ai-connections guide screenshot (${lang})`, async ({ browser }) => {
+    const { page, context } = await signedIn(browser, 'admin', lang);
+    const fake = new FakeProvider();
+    let connectionId: string | undefined;
+    try {
+      connectionId = await addGuideConnection(page, fake, lang);
+      await testGuideConnection(page, connectionId, lang);
+      await shot(page, lang, 'ai-connections', { from: '[data-testid="ai-connections"]' });
+    } finally {
+      await fake.close();
+      try {
+        if (connectionId) await removeGuideConnection(page, connectionId);
+        await api(page, 'PATCH', '/api/auth/preferences', { locale: 'en' });
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
   test(`guide screenshots (${lang})`, async ({ browser }) => {
     const T = (key: MessageKey, vars?: Record<string, string | number>) => translate(lang, key, vars);
     const subject = (c: Ctx) => (lang === 'tr' ? c.subjectName.tr : c.subjectName.en);
@@ -392,21 +444,8 @@ for (const lang of ['en', 'tr'] as const) {
       // A scripted local model on 127.0.0.1 (tests/assistant-fake.ts), never a real provider; removed in `finally`.
       {
         fake = new FakeProvider();
-        const base = `${await fake.start()}/v1`;
-        const name = lang === 'tr' ? 'Okulun modeli' : 'School model';
-        const conn = await api(ap, 'POST', '/api/admin/ai-connections', { type: 'openaiCompatible', name, baseUrl: base, localNetwork: true, models: ['school-model'], apiKey: FAKE_KEYS.compatible, kvkkConfirmed: true });
-        expect(conn.status).toBe(200);
-        connectionId = conn.body.id as string;
-        expect((await api(ap, 'PUT', '/api/admin/ai-connection-settings', { defaultConnectionId: connectionId, defaultModel: 'school-model' })).status).toBe(200);
-        expect((await api(ap, 'PUT', '/api/admin/assistant-chat', { enabled: true })).status).toBe(200);
-        await ap.goto('/admin/ai-tools');
-        await expect(ap.getByTestId('ai-connections')).toContainText(name);
-        await expect(ap.getByTestId('assistant-chat-admin').getByRole('switch')).toBeChecked();
-        // Test the model, not its pictures (that button has the name in it too; tiny requests without school data, answered by the fake), as an administrator would.
-        await ap.getByTestId('ai-connections').getByRole('button', { name: T('aiConn.test' as MessageKey, { model: 'school-model' }), exact: true }).click();
-        await expect(ap.getByTestId('ai-conn-test-result')).toBeVisible();
-        await ap.waitForTimeout(400);
-        await shot(ap, lang, 'ai-connections', { from: '[data-testid="ai-connections"]' });
+        connectionId = await addGuideConnection(ap, fake, lang);
+        await testGuideConnection(ap, connectionId, lang);
 
         const text =
           lang === 'tr'
@@ -990,11 +1029,7 @@ for (const lang of ['en', 'tr'] as const) {
         await markThemeDecisionsRead(tp);
       }
       if (videoOn) await api(ap, 'PUT', '/api/admin/module-policies/media.evidenceVideo', { availability: 'disabled' });
-      if (connectionId) {
-        await api(ap, 'PUT', '/api/admin/assistant-chat', { enabled: false });
-        await api(ap, 'PUT', '/api/admin/ai-connection-settings', { defaultConnectionId: null, defaultModel: null });
-        await api(ap, 'DELETE', `/api/admin/ai-connections/${connectionId}`);
-      }
+      if (connectionId) await removeGuideConnection(ap, connectionId);
       await fake?.close();
       if (aiToolsOn) await api(ap, 'PUT', '/api/admin/ai-tools', { mcpEnabled: false });
       // The teacher endpoints below need the teacher area unlocked (the classroom part locks it).

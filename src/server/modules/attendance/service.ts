@@ -193,10 +193,11 @@ export function setExceptionCore(
  * confirmed by whoever asked (`setDailyCore`). An absence, a late mark or a note is not: this says nothing about it, so it
  * keeps the name of the person who recorded it.
  */
-export function markAllPresentCore(ctx: RequestContext, cls: ClassRow, date: string, opId: string | null, confirm = true): number {
+export function markAllPresentCore(ctx: RequestContext, cls: ClassRow, date: string, opId: string | null, confirm = true, skip?: ReadonlySet<string>): number {
   const existing = dailyFor(ctx.db, cls.id, date);
   let n = 0;
   for (const { student } of rosterRowsOn(ctx.db, cls.id, date)) {
+    if (skip?.has(student.id)) continue;
     const mark = existing.get(student.id);
     if (mark) {
       if (confirm && mark.classId === cls.id && mark.status === 'present' && mark.note === null) setDailyCore(ctx, cls, date, student.id, 'present', undefined, opId);

@@ -1,6 +1,6 @@
 /**
  * How hard a model thinks (D-358; ROADMAP "AI connections", part 1): the exact request body per provider and level
- * (and nothing at all without one), what "Test connection" finds out and at what cost, who may choose a
+ * (and nothing at all without one), what "Test model" finds out and at what cost, who may choose a
  * level, stored rows from before, and a real chat: refusal and one open retry, never a loop, thinking
  * blocks with tool calls, the token budget and the logs. Local fake provider and fictional data only (AI-1, PRIV-1).
  */
@@ -227,7 +227,7 @@ describe('D-358: Anthropic thinking blocks with tool calls', () => {
 });
 
 // ---------------------------------------------------------------- what the test finds out
-describe('D-358: Test connection finds the levels', () => {
+describe('D-358: Test model finds the levels', () => {
   it('Anthropic and OpenRouter: read from the model’s page, no extra question to the model', async () => {
     fake.effortRules = { 'claude-old': { levels: ['low', 'medium', 'high'], adaptive: false }, 'vendor/thinker': { levels: ['high', 'low'] }, 'vendor/plain': { levels: [] } };
     const a = await connect('anthropic', 'claude-old');

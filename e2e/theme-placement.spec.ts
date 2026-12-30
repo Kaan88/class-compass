@@ -26,7 +26,7 @@ import type { ThemeAcceptance } from '../src/client/themes/acceptance.ts';
 import { THEME_KEYS } from '../src/shared/themes.ts';
 import { SOLID_SELECTOR } from '../src/client/themes/solid.ts';
 import { QUOTES_EN, QUOTES_TR } from '../src/shared/quotes.ts';
-import { api, celebrateOn, ensurePin, login, putClassTheme, reviewThemeOn, setTextScale, splitWords, studentLinkUrl } from './helpers.ts';
+import { api, celebrateOn, ensurePin, login, PIN, putClassTheme, reviewThemeOn, setTextScale, splitWords, studentLinkUrl } from './helpers.ts';
 
 // Grey text edges only: Chromium drops coloured (LCD) edges where a layer below is moving, picture or not.
 test.use({ launchOptions: { args: ['--disable-lcd-text'] } });
@@ -849,6 +849,72 @@ test('leaving with celebrations waiting: no name is shown to another class, on a
   } finally {
     await ctx.close();
     await endActiveLessons(page);
+  }
+});
+
+test('a PIN lock clears the active and waiting celebrations (THM-8, D-326)', async ({ browser }) => {
+  const ctx = await pictureContext(browser, BOARD);
+  try {
+    const d = await ctx.newPage();
+    await login(d, 'english');
+    await d.goto('/classroom');
+    await expect(d.getByTestId('classroom-shell')).toBeVisible();
+    await d.goto('/teacher');
+    await expect(d.getByTestId('lock-screen')).toBeVisible();
+    await d.getByLabel('Enter your PIN').fill(PIN);
+    await d.getByRole('button', { name: 'Unlock', exact: true }).click();
+    await expect(d.getByTestId('teacher-menu')).toBeVisible();
+    const lock = d.getByRole('button', { name: 'Lock', exact: true });
+    await expect(lock).toBeVisible();
+    const result = await namesAfter(d, async () => {
+      await expect(d.getByTestId('celebration')).toContainText('Ada Sönmezoğlu');
+      await lock.click();
+    }, '[data-testid="lock-screen"]');
+    await expect(d.getByTestId('lock-screen')).toBeVisible();
+    await expect(d).toHaveURL(/\/teacher$/u);
+    expect(result.waited).toBeGreaterThan(0);
+    expect(result.before).toContain('Ada Sönmezoğlu');
+    expect(result.before.length).toBeLessThan(4);
+    expect(result.after).toEqual([]);
+    await expect(d.getByTestId('celebration')).toHaveCount(0);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('the hall board clears active and waiting celebrations when switched off (THM-8, D-326)', async ({ page, browser }) => {
+  await login(page, 'admin');
+  const { enabled } = (await api(page, 'GET', '/api/admin/speakers')).body as { enabled: boolean };
+  const policy = (availability: 'enabled' | 'disabled') => api(page, 'PUT', '/api/admin/module-policies/superSpeakers', { availability });
+  const ctx = await pictureContext(browser, { ...BOARD, serviceWorkers: 'block' });
+  let boardId: string | undefined;
+  try {
+    expect((await policy('enabled')).status).toBe(200);
+    const board = await api(page, 'POST', '/api/admin/speakers/displays', { label: 'Celebration queue test hall' });
+    expect(board.status).toBe(200);
+    boardId = board.body.id;
+    const hall = await ctx.newPage();
+    await hall.goto(board.body.url);
+    await expect(hall.getByTestId('board')).toBeVisible();
+    await expect(hall.getByRole('status').filter({ hasText: /live/iu })).toBeVisible();
+
+    const result = await namesAfter(hall, async () => {
+      expect((await policy('disabled')).status).toBe(200);
+    }, '[data-testid="board-off"]');
+    await expect(hall.getByTestId('board-off')).toBeVisible();
+    expect(result.waited).toBeGreaterThan(0);
+    expect(result.before).toContain('Ada Sönmezoğlu');
+    expect(result.before.length).toBeLessThan(4);
+    expect(result.after).toEqual([]);
+    await expect(hall.getByTestId('celebration')).toHaveCount(0);
+  } finally {
+    await ctx.close();
+    if (boardId) {
+      // The link management API needs the module enabled.
+      expect((await policy('enabled')).status).toBe(200);
+      expect((await api(page, 'POST', `/api/admin/speakers/displays/${boardId}/revoke`)).status).toBe(200);
+    }
+    if (!enabled) expect((await policy('disabled')).status).toBe(200);
   }
 });
 

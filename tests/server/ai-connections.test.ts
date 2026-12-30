@@ -1,7 +1,7 @@
 /**
  * AI connections (S19a, D-179): administrators manage the school's connections; secrets are sealed
  * and never appear in any response, audit row or log line; the address rules for OpenAI-compatible
- * servers; "Test connection" against a local fake provider (never a real one); the school default;
+ * servers; "Test model" against a local fake provider (never a real one); the school default;
  * teachers' own connections only while allowed and only visible to their owner; the monthly budget
  * and the daily message limit; OpenRouter's sign-in with PKCE (state bound to the account, single use,
  * expiry, verifier checked by the provider). Fictional data only.
@@ -130,7 +130,7 @@ describe('OpenAI-compatible addresses', () => {
     expect(t).toMatchObject({ ok: true, text: true, tools: true });
     const after = (await okBody(s.admin.get('/api/admin/ai-connections'))).connections.find((c: any) => c.id === v.id);
     expect(after.models).toEqual([
-      // S60: the chat test also shows the model a square of a random colour (`vision`); the picture marks come from Test pictures only.
+      // S60: the chat test also shows the model a square of a random colour (`vision`); the picture marks come from Test picture generation only.
       { name: 'local-small', testedAt: env.clock.now(), text: true, tools: true, vision: true, imageTestedAt: null, image: null, imageReference: null, effort: null, efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ level, state: level === 'max' ? 'accepted' : 'untried' })) },
       { name: 'local-large', testedAt: null, text: null, tools: null, vision: null, imageTestedAt: null, image: null, imageReference: null, effort: null, efforts: null },
     ]);
@@ -231,7 +231,7 @@ describe('OpenAI-compatible addresses', () => {
     expect(sent.body.max_completion_tokens).toBeGreaterThan(0);
   });
 
-  it('Test connection sends nothing while the connection is paused or its monthly budget is used up (security review)', async () => {
+  it('Test model sends nothing while the connection is paused or its monthly budget is used up (security review)', async () => {
     const v = await okBody(create(s.admin, { type: 'anthropic', name: 'Paused test', apiKey: FAKE_KEYS.anthropic, monthlyTokenBudget: 1000 }));
     const before = fake.requests.length;
     await okBody(s.admin.patch(`/api/admin/ai-connections/${v.id}`, { enabled: false }));
@@ -419,7 +419,7 @@ describe('Connect OpenRouter (OAuth with PKCE)', () => {
     expect(await okBody(s.admin.post(`/api/admin/ai-connections/${conn}/test`, { model: 'vendor/a' }))).toMatchObject({ ok: true });
   });
 
-  it('signing in again clears the picture marks: another account must pass Test pictures itself (D-344)', async () => {
+  it('signing in again clears the picture marks: another account must pass Test picture generation itself (D-344)', async () => {
     const models = () => env.db.select().from(aiConnections).where(eq(aiConnections.id, conn)).get()!.modelsJson;
     env.db.update(aiConnections).set({ modelsJson: models().map((m) => ({ ...m, image: true, imageReference: true, imageTestedAt: 1 })) }).where(eq(aiConnections.id, conn)).run();
     const { state, challenge } = await start();

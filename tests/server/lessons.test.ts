@@ -4,6 +4,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { v7 } from 'uuid';
+import { startAttendanceInput } from '../../src/client/modules/attendance/startAttendance.ts';
+import { localDate } from '../../src/domain/dates.ts';
 import { DEFAULT_ROUTINE_ID } from '../../src/domain/routines.ts';
 import type { Client } from '../helpers.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
@@ -81,6 +83,28 @@ describe('start and resume (LES-1, LES-2)', () => {
     expect(JSON.stringify(ro)).not.toContain('note');
   });
 
+  it("fills present with no conflicts from the client's cached previous-day roster (LES-1, ACC-8)", async () => {
+    const contextId = s.ctxA.id;
+    const statuses = ['present', 'absent', 'late', 'excused'];
+    for (const [i, { id }] of studentsA.entries()) {
+      await ok(s.teacherA.put(`/api/teacher/classes/${s.c3a.id}/attendance`, { date: '2026-11-09', studentId: id, status: statuses[i] }));
+    }
+    const cached = await roster(s.teacherA, contextId);
+    expect(cached.localDate).toBe('2026-11-09');
+    expect(cached.students.map((k: { daily: string }) => k.daily).sort()).toEqual([...statuses].sort());
+    env.clock.advance(24 * 60 * 60 * 1000);
+    const date = localDate(env.clock.now(), 'Europe/Istanbul');
+    const payload = { ...startAttendanceInput(cached, {}, date), contextId, localDate: date };
+    const opId = v7();
+    const result = await cmd(s.teacherA, 'lesson.start', payload, { contextId, opId });
+    expect(result).toMatchObject({ ok: true, replayed: false, result: { started: true, lessonId: opId, attendanceKept: 0 } });
+    const today = await roster(s.teacherA, contextId, opId);
+    expect(today.localDate).toBe('2026-11-10');
+    expect(today.students.map((k: { daily: string }) => k.daily)).toEqual(Array(studentsA.length).fill('present'));
+    const replay = await cmd(s.teacherA, 'lesson.start', payload, { contextId, opId });
+    expect(replay).toMatchObject({ ok: true, replayed: true, result: result.result });
+  });
+
   it('a second start (another opId) still records the attendance confirmed on its start screen (LES-1, UX-11, review fix)', async () => {
     const first = await start(s.teacherA, s.ctxA.id);
     const kid = studentsA[2]!;
@@ -112,6 +136,52 @@ describe('start and resume (LES-1, LES-2)', () => {
     expect(by(y!.id)).toBe('late'); // changed since the screen loaded: kept, reported
     expect(by(z!.id)).toBe('absent');
     expect(by(studentsA[3]!.id)).toBe('present'); // no record: default present
+  });
+
+  it.each([false, true])('leaves cleared marks unrecorded on start (resumed: %s; ACC-8, D-363)', async (resumed) => {
+    await ok(s.admin.post('/api/admin/teaching-contexts', { teacherId: s.mehmet.id, classId: s.c3a.id, subjectId: s.maths.id }));
+    const unrecorded = await addStudent(s.teacherA, s.c3a.id, { fullName: 'Example Student' });
+    if (resumed) await start(s.teacherA, s.ctxA.id);
+    const [untouched, edited, unchanged, present] = studentsA;
+    const set = (studentId: string, status: string | null) =>
+      ok(s.teacherB.put(`/api/teacher/classes/${s.c3a.id}/attendance`, { date: '2026-11-09', studentId, status }));
+    await set(untouched!.id, 'absent');
+    await set(edited!.id, 'late');
+    await set(unchanged!.id, 'excused');
+    await set(present!.id, 'present');
+    const observed = await roster(s.teacherA, s.ctxA.id);
+    const expected = (id: string) => observed.students.find((k: any) => k.id === id).daily;
+    await set(untouched!.id, null);
+    await set(edited!.id, null);
+    await set(present!.id, null);
+
+    const r = await start(s.teacherA, s.ctxA.id, {
+      attendance: [
+        { studentId: untouched!.id, status: 'absent', expected: expected(untouched!.id) },
+        { studentId: edited!.id, status: 'present', expected: expected(edited!.id) },
+        { studentId: unchanged!.id, status: 'excused', expected: expected(unchanged!.id) },
+        { studentId: present!.id, status: 'present', expected: expected(present!.id) },
+      ],
+      othersPresent: true,
+    });
+    expect(r).toMatchObject({ started: !resumed, attendanceKept: 3 });
+    const after = await roster(s.teacherA, s.ctxA.id, r.lessonId);
+    const by = (id: string) => after.students.find((k: any) => k.id === id).daily;
+    expect(studentsA.map(({ id }) => by(id))).toEqual([null, null, 'excused', null]);
+    expect(by(unrecorded.id)).toBe('present');
+    expect(env.db.$client.prepare('select recorded_by from attendance_daily where student_id = ?').get(unchanged!.id)).toEqual({ recorded_by: s.mehmet.id });
+  });
+
+  it('starts with 201 attendance entries and accepts older queued edits without expected (LES-1, D-363)', async () => {
+    for (let i = studentsA.length; i < 201; i++) {
+      studentsA.push(await addStudent(s.teacherA, s.c3a.id, { fullName: `Example Student ${i}` }));
+    }
+    const r = await start(s.teacherA, s.ctxA.id, {
+      attendance: studentsA.map(({ id }, index) => ({ studentId: id, status: 'late', ...(index === 0 ? {} : { expected: null }) })),
+      othersPresent: true,
+    });
+    const after = await roster(s.teacherA, s.ctxA.id, r.lessonId);
+    expect(after.students.map((k: any) => k.daily)).toEqual(Array(201).fill('late'));
   });
 
   it('only the owner of the context can start or read its lesson (ACC-10)', async () => {
