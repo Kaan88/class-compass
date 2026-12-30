@@ -16,15 +16,15 @@
 3. Pano gün boyu açık kalsın diye bilgisayarın ekran koruyucusunu ve uyku modunu kapatın.
 4. Yönetici **Pano sesi ve kutlama**'yı açtıysa panoya bir kez tıklayın: tarayıcılar ancak bir tıklamadan sonra ses çalar.
 
-Pano 1920×1080 ve 1280×720 ekranlara kaydırma gerekmeden sığar. Fare imleci kendiliğinden gizlenir.
+Pano, dik duran ekranlar dâhil her ekrana kaydırma gerekmeden sığar. Fare imleci kendiliğinden gizlenir.
 
 Okulunuz Süper Konuşmacılar'a kendi web adresini verdiyse (örneğin `speakers.` ile başlayan bir adres), pano bağlantısı bu adresle başlar. Yönetici böyle bir adresi açtığında yeni pano bağlantısını ekranda bir kez açın; eski bağlantı bir giriş sayfasında takılabilir ([Süper Konuşmacılar kılavuzu](super-speakers.md#kendi-web-adresi-isteğe-bağlı)).
 
 ## Panoda neler görünür
 
 - Başlık ve **… haftası**. Her hafta, yöneticinin belirlediği zamanda (normalde Pazartesi 00:00) sıfırdan başlar; önceki haftalar geçmişte saklanır.
-- **Haftanın ilk üçü**: puanlarıyla 1.–3. sıralar. Puanı eşit olan öğrenciler aynı sırayı paylaşır: iki ya da üç öğrenci neredeyse tek öğrenci kadar büyük, daha fazlası küçük adlarla bir liste hâlinde gösterilir. Henüz kimsenin puanı yokken panoda **Süper konuşmacılarımızı bekliyoruz** yazar.
-- **Bu haftanın sınıf puanları**: 0 puanlılar dâhil katılan bütün sınıflar.
+- **Haftanın ilk üçü**: puanlarıyla 1.–3. sıralar. Puanı eşit olan öğrenciler aynı sırayı paylaşır. Bir sırayı çok öğrenci paylaşıyorsa pano adları büyük harflerle birkaçar birkaçar gösterir ve 12 saniyede bir değiştirir; **1 / 7** kaçıncı sayfada olduğunuzu söyler. Her öğrencinin adı sırayla görünür. Henüz kimsenin puanı yokken panoda **Süper konuşmacılarımızı bekliyoruz** yazar.
+- **Bu haftanın sınıf puanları**: 0 puanlılar dâhil katılan bütün sınıflar. Sınıfların hepsi ekrana sığmıyorsa onlar da sırayla gösterilir.
 - Bağlantı işareti: **Canlı** ya da ağ koptuğunda **Yeniden bağlanıyor…**. Pano kendiliğinden yeniden dener ve bağlantı gelince güncellenir; sayfayı yenilemeniz gerekmez.
 
 ## Bir sorun varsa

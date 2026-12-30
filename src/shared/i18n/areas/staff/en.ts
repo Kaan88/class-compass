@@ -2884,6 +2884,7 @@ export const en = {
   'speakers.board.points': '{count} points',
   'speakers.board.points_one': '{count} point',
   'speakers.board.points_other': '{count} points',
+  'speakers.board.page': 'Page {page} of {pages}',
   'speakers.board.classTotals': 'Class points this week',
   'speakers.board.newPodium': 'New super speakers!',
   'speakers.board.off': 'The board will show the points again when Super Speakers is switched on.',

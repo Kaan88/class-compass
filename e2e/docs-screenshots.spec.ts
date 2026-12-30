@@ -781,10 +781,9 @@ for (const lang of ['en', 'tr'] as const) {
       await expect(ap.getByTestId('scorer-link-row').first()).toBeVisible();
       await shot(ap, lang, 'speakers-links', { from: '[data-testid="scorer-link-row"]' });
 
-      // ---------------------------------------------------------------- Super Speakers: scorer phone and board
-      const overview = (await api(ap, 'GET', '/api/admin/speakers')).body as { scorerLinks: Array<{ url: string | null }>; displayLinks: Array<{ url: string | null }> };
+      // ---------------------------------------------------------------- Super Speakers: scorer phone (the board has its own test below)
+      const overview = (await api(ap, 'GET', '/api/admin/speakers')).body as { scorerLinks: Array<{ url: string | null }> };
       const scorerUrl = overview.scorerLinks.find((l) => l.url)!.url!;
-      const boardUrl = overview.displayLinks.find((l) => l.url)!.url!;
       {
         const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
         await phone.addInitScript((l) => localStorage.setItem('cc.scorerLocale', l), lang);
@@ -801,14 +800,6 @@ for (const lang of ['en', 'tr'] as const) {
         await expect(page.getByTestId('scorer-results').locator('li').first()).toBeVisible();
         await shot(page, lang, 'scorer-search', { until: '[data-testid="scorer-results"] > li >> nth=1' });
         await phone.close();
-      }
-      {
-        const screen = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
-        const page = await screen.newPage();
-        await page.goto(boardUrl);
-        await page.waitForTimeout(2500);
-        await shot(page, lang, 'board');
-        await screen.close();
       }
 
       // ---------------------------------------------------------------- student page on a phone
@@ -1058,6 +1049,28 @@ for (const lang of ['en', 'tr'] as const) {
       await api(ap, 'PATCH', '/api/auth/preferences', { locale: 'en' });
       await teacher.context.close();
       await admin.context.close();
+    }
+  });
+}
+
+// Refresh just these two pictures with: npm run docs:screenshots -- -g "hall board"
+for (const lang of ['en', 'tr'] as const) {
+  test(`hall board guide screenshot (${lang})`, async ({ browser }) => {
+    const { page, context } = await signedIn(browser, 'admin', lang);
+    const screen = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+    try {
+      expect((await api(page, 'PUT', '/api/admin/speakers/settings', { boardLanguage: lang })).status).toBe(200);
+      const overview = (await api(page, 'GET', '/api/admin/speakers')).body as { displayLinks: Array<{ url: string | null }> };
+      const board = await screen.newPage();
+      await board.goto(overview.displayLinks.find((l) => l.url)!.url!);
+      await expect(board.getByTestId('board-place-1')).toBeVisible();
+      await board.waitForTimeout(2500);
+      await shot(board, lang, 'board');
+    } finally {
+      await screen.close();
+      await api(page, 'PUT', '/api/admin/speakers/settings', { boardLanguage: 'en' });
+      await api(page, 'PATCH', '/api/auth/preferences', { locale: 'en' });
+      await context.close();
     }
   });
 }

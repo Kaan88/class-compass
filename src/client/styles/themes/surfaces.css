@@ -128,20 +128,7 @@
   aspect-ratio: 10 / 7;
 }
 
-/* ------------------------------------------------------------------ hall board and scorer over the scene */
-/* Text and empty places that stand on the page get a surface of their own while a scene is drawn. */
-html[data-scene] .cc-board__head,
-html[data-scene] .cc-board--message > :is(h1, p) {
-  padding: 0.8vh 1.2vw;
-  border-radius: var(--cc-radius);
-  background: var(--cc-surface);
-}
-html[data-scene] .cc-board--message {
-  gap: 1vh;
-}
-html[data-scene] :is(.cc-board__place--empty, .cc-board__placeholder) {
-  background: var(--cc-surface);
-}
+/* ------------------------------------------------------------------ scorer over the scene (the hall board: board/board.css) */
 /* The scorer is one column of lines and cards: the language bar and the column keep the page colour, the scene
    shows beside them, and a line in the column needs no scrim of its own. */
 html[data-scene] :is(.cc-scorer, .cc-student__bar:has(+ .cc-scorer)) {

@@ -2881,6 +2881,7 @@ export const tr = {
   'speakers.board.points': '{count} puan',
   'speakers.board.points_one': '{count} puan',
   'speakers.board.points_other': '{count} puan',
+  'speakers.board.page': 'Sayfa {page} / {pages}',
   'speakers.board.classTotals': 'Bu haftanın sınıf puanları',
   'speakers.board.newPodium': 'Yeni süper konuşmacılar!',
   'speakers.board.off': 'Süper Konuşmacılar açıldığında pano puanları yeniden gösterecek.',
