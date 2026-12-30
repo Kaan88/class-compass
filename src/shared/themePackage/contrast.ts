@@ -250,7 +250,8 @@ export const PIECE_OUTLINE_SHARE = 0.9;
  */
 export const DERIVED_CONTRAST_PAIRS: ReadonlyArray<{ fg: ColorToken; bg: 'band' | 'celebration-scrim'; min: number; why: string }> = [
   { fg: 'text', bg: 'band', min: AAA, why: 'class name and clock on the top bar (AAA)' },
-  { fg: 'text-muted', bg: 'band', min: AA, why: 'subject and date on the top bar' },
+  { fg: 'text-muted', bg: 'band', min: AA, why: 'quiet text on the top bar' },
+  { fg: 'accent-strong', bg: 'band', min: AA, why: 'subject on the top bar' },
   { fg: 'surface', bg: 'celebration-scrim', min: AA_LARGE, why: 'celebration banner on the dimmed board (scrim over bg)' },
 ];
 

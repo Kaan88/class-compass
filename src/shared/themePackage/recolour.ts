@@ -28,7 +28,7 @@ export type RecolourTile = (typeof RECOLOUR_TILES)[number];
 /** How far (OKLab) a package's `surface` may be from the base's for the base's top bar to go with it: hardly visible. */
 export const BAR_SURFACE_DISTANCE = 0.022;
 /** What stands on the top bar's `band` and needs: `DERIVED_CONTRAST_PAIRS` on `band` (tested equal). */
-export const ON_BAR: ReadonlyArray<readonly [ColorToken, number]> = [['text', 7], ['text-muted', 4.5]];
+export const ON_BAR: ReadonlyArray<readonly [ColorToken, number]> = [['text', 7], ['text-muted', 4.5], ['accent-strong', 4.5]];
 
 /**
  * The themes a package may recolour (every built-in), with the darkest and the lightest value each colour channel has in

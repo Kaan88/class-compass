@@ -43,6 +43,9 @@ describe('picture bundle definitions (THM-7)', () => {
     const withBand = { ...theme, bandColor: theme.colors.text, pictures: { topBand: { file: 'assets/topBand.webp' } } };
     expect(validateThemeManifest(withBand).report.errors).toContainEqual(expect.objectContaining({ code: 'CONTRAST', path: 'bandColor' }));
     expect(definitionFromPackage({ ...withBand, bandColor: '#ffffff00' }, 'preview')).toBeNull();
+    // The subject beside the class name is accent-strong: dark text alone does not make a bar colour readable.
+    const subject = { ...withBand, bandColor: '#f7a8c8', colors: { ...theme.colors, text: '#101010', 'text-muted': '#303030', 'accent-strong': '#5060c0' } };
+    expect(validateThemeManifest(subject).report.errors.filter((e) => e.path === 'bandColor').map((e) => e.params?.fg)).toEqual(['accent-strong']);
   });
 
   it('accepts only bounded scene edge geometry and labels an uploaded mascot in both languages', () => {

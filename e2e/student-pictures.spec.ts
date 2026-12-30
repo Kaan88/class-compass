@@ -72,8 +72,10 @@ for (const fixture of Object.keys(FIXTURES))
       try {
         // Each address once: Chromium 161 asks again for a picture the test itself answers (not for one from a server)
         // when its element is drawn anew. The finished themes below come from the server, and there every answer counts.
-        const byUrl = new Map((await pictures()).map((p) => [p.url, p]));
-        const theme = [...byUrl.values()].flatMap((p) => (slotOfUrl(p.url) ? [{ slot: slotOfUrl(p.url)!, bytes: p.bytes }] : []));
+        const answers = new Map<string, number[]>();
+        for (const p of await pictures()) if (slotOfUrl(p.url)) answers.set(p.url, [...(answers.get(p.url) ?? []), p.bytes]);
+        for (const [address, sizes] of answers) expect(sizes.length, `answers for ${address}`).toBeLessThanOrEqual(2);
+        const theme = [...answers].map(([address, sizes]) => ({ slot: slotOfUrl(address)!, bytes: Math.max(...sizes) }));
         // Exactly these: no scene.back, no celebration pose or sprite, no classroom-only slot.
         expect(theme.map((p) => p.slot).sort()).toEqual(homeSlots(level));
         const total = theme.reduce((n, p) => n + p.bytes, 0);
