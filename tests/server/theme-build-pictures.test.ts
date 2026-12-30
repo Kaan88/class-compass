@@ -10,7 +10,7 @@ import { MASCOT_SLOTS, PICTURE_BUDGETS, SLOTS } from '../../src/shared/themePack
 import type { PictureSlot } from '../../src/shared/themePackage/slots.ts';
 import { encodeThemePicture } from '../../src/server/modules/files/themePicture.ts';
 import { validateThemeBundle } from '../../src/server/modules/themes/bundle.ts';
-import { buildPrompt, deriveStrip, finishPicture, UnusablePicture } from '../../src/server/modules/themes/builds/pictures.ts';
+import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, UnusablePicture } from '../../src/server/modules/themes/builds/pictures.ts';
 
 const pkg = ThemePackage.parse(JSON.parse(await readFile(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8')));
 const markers = {
@@ -45,7 +45,15 @@ describe('THM-10 picture prompts', () => {
     }
     expect(req.shape).toBe(['scene.back', 'topBand'].includes(id) ? 'landscape' : 'square');
     expect(req.background).toBe(SLOTS[slot].kind === 'cutout' ? 'transparent' : 'opaque');
-    if (req.background === 'transparent') expect(req.prompt).toContain('one plain, flat colour far from all subject colours');
+    if (req.background === 'transparent') {
+      expect(req.prompt).toContain('Use real transparency for the entire background and every hole.');
+      expect(req.prompt).toMatch(/to every edge and every hole with exactly pure (green \(#00FF00\)|magenta \(#FF00FF\))/u);
+      expect(req.prompt).toContain('No gradient, vignette, cast shadow, or background texture.');
+    }
+    if (isPose || isIllustration) {
+      expect(req.prompt).toContain('from the top of the head or hat to the soles of the feet');
+      expect(req.prompt).toContain('about three quarters of the picture’s height, with clear empty space on all four sides');
+    }
     expect(req.quality).toBe(['scene.back', 'mascot.idle'].includes(id) ? 'high' : /counter|sprites/u.test(id) ? 'low' : 'medium');
     expect(req.references).toEqual(id === 'counter.filled' ? ['counter.empty'] : (isIllustration || (isPose && id !== 'mascot.idle')) ? ['mascot.idle'] : []);
     const longest = buildPrompt(id, pkg, {
@@ -54,6 +62,23 @@ describe('THM-10 picture prompts', () => {
       style: 't'.repeat(BUILD_TEXT_LIMITS.style),
     }, 'n'.repeat(BUILD_TEXT_LIMITS.note));
     expect(longest.prompt.length).toBeLessThan(2500);
+  });
+
+  it.each(['mascot.cheer', 'illustration.startLesson', 'counter.filled'])('only mentions matching the reference for %s if it goes along', (id) => {
+    const yes = buildPrompt(id, pkg, texts, '');
+    const no = buildPrompt(id, pkg, texts, '', { reference: false });
+    expect(yes.prompt).toMatch(/Match the (idle mascot|empty counter)’s design, drawn size/u);
+    expect(no.prompt).not.toMatch(/idle mascot|empty counter|reference/u);
+    expect(no.references).toEqual([]);
+  });
+
+  it.each([
+    ['#00ff00', 'pure magenta (#FF00FF)', '#00FF00'],
+    ['#ff00ff', 'pure green (#00FF00)', '#FF00FF'],
+  ])('chooses only one fallback key away from %s', (color, chosen, other) => {
+    const { prompt } = buildPrompt('mascot.idle', { ...pkg, artPalette: [color, '#abcdef', '#123456', '#000000', '#ffffff'] }, texts, '');
+    expect(prompt).toContain(chosen);
+    expect(prompt).not.toContain(other);
   });
 
   it('uses distinct prompts for the sprites and will not request the derived strip', () => {
@@ -136,6 +161,33 @@ const simpleSprite = (index: number) => sharp(svg(360, 360, [
   '<circle cx="175" cy="182" r="95" fill="#c66072"/><circle cx="150" cy="145" r="25" fill="#f2c1be"/>',
 ][index]!)).png().toBuffer();
 
+const grounds = [
+  { name: 'white', color: '#ffffff', shade: '#cccccc' },
+  { name: 'green', color: '#39dc39', shade: '#259025' },
+  { name: 'magenta', color: '#ff00ff', shade: '#990099' },
+  { name: 'true alpha', color: null, shade: '#627180' },
+] as const;
+const subjects = ['flat', 'vignette', 'soft shadow', 'ring', 'arm gap', 'watercolour'] as const;
+const cutoutCases = subjects.flatMap((subject) => grounds.map((ground) => ({ subject, ground, label: `${subject} / ${ground.name}` })));
+const cutoutSheet = new Map<string, { bytes: Buffer; rejected: boolean }>();
+
+function cutoutSource(subject: typeof subjects[number], { color, shade }: typeof grounds[number]) {
+  const body = `<ellipse cx="256" cy="243" rx="100" ry="118" fill="#d87634"/>
+    <path d="M164 188 L163 96 L222 142 H290 L349 96 L348 188Z" fill="#d87634"/>
+    <circle cx="217" cy="187" r="9" fill="#3b3048"/><circle cx="295" cy="187" r="9" fill="#3b3048"/>
+    <ellipse cx="256" cy="268" rx="56" ry="57" fill="#ffffff"/>`;
+  const ring = '<circle cx="256" cy="256" r="135" fill="none" stroke="#775036" stroke-width="55"/>';
+  const arms = '<rect x="108" y="104" width="147" height="304" rx="38" fill="#d87634"/><path d="M237 160 Q515 230 236 352" fill="none" stroke="#d87634" stroke-width="34"/>';
+  const wash = `<radialGradient id="wash">
+    <stop offset=".93" stop-color="#496aa6"/><stop offset="1" stop-color="#496aa6" stop-opacity="0"/>
+    </radialGradient><circle cx="256" cy="256" r="154" fill="url(#wash)"/>`;
+  const shadow = '<filter id="soft"><feGaussianBlur stdDeviation="17"/></filter><ellipse cx="256" cy="400" rx="147" ry="32" fill="#000" opacity=".39" filter="url(#soft)"/>';
+  const vignette = `<radialGradient id="ground" r=".60"><stop stop-color="${color ?? shade}" stop-opacity="${color ? 1 : .45}"/><stop offset="1" stop-color="${shade}" stop-opacity="${color ? 1 : 0}"/></radialGradient><rect width="512" height="512" fill="url(#ground)"/>`;
+  const art = { flat: body, vignette: vignette + body, 'soft shadow': shadow + body, ring, 'arm gap': arms, watercolour: wash }[subject];
+  const picture = sharp(svg(512, 512, art));
+  return (color ? picture.flatten({ background: color }) : picture).png().toBuffer();
+}
+
 const sources = new Map<string, Buffer>();
 const results = new Map<string, Buffer>();
 
@@ -180,11 +232,88 @@ describe('THM-10 picture finishing', () => {
     const empty = await encodeThemePicture('counter.empty', results.get('counter.empty')!, false);
     const full = await encodeThemePicture('counter.filled', results.get('counter.filled')!, false);
     expect(empty.lock.alphaBox).toEqual(full.lock.alphaBox);
-    // The center matches the background colour in the opaque source, but was enclosed by the subject.
+    // The solid painted ground inside the ring must become an actual hole.
     const pixels = await sharp(empty.bytes).raw().toBuffer();
-    expect(pixels[(64 * 128 + 64) * 4 + 3]).toBe(255);
+    expect(pixels[(64 * 128 + 64) * 4 + 3]).toBe(0);
     expect(pixels[3]).toBe(0);
   });
+
+  it.each(cutoutCases)('keys only the painted ground: $label', async ({ subject, ground, label }) => {
+    const source = await cutoutSource(subject, ground);
+    const request = finishPicture(subject === 'ring' ? 'counter.empty' : 'mascot.idle', source);
+    // Neutral illumination changes are not reliably distinguishable from paint; do not keep their halos.
+    if (ground.name === 'white' && (subject === 'vignette' || subject === 'soft shadow')) {
+      await expect(request).rejects.toMatchObject({ constructor: UnusablePicture });
+      cutoutSheet.set(label, { bytes: source, rejected: true });
+      return;
+    }
+    const bytes = await request;
+    cutoutSheet.set(label, { bytes, rejected: false });
+    const { data, info: { width, height } } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+    const p = (x: number, y: number) => (Math.floor(y * height) * width + Math.floor(x * width)) * 4;
+    const alpha = (x: number, y: number) => data[p(x, y) + 3];
+    expect(alpha(0.01, 0.01)).toBe(0);
+    if (subject === 'ring') {
+      expect(alpha(0.5, 0.5)).toBe(0);
+      expect(alpha(0.5, 0.17)).toBe(255);
+    } else if (subject === 'arm gap') {
+      expect(alpha(0.65, 0.54)).toBe(ground.name === 'white' ? 255 : 0);
+    } else if (subject === 'flat') {
+      // White belly: the original paint is NOT a hole, even on an opaque white background.
+      expect(alpha(0.5, 0.63)).toBe(255);
+      expect(data[p(0.5, 0.63)]).toBeGreaterThan(245);
+    } else if (subject === 'watercolour') {
+      const sourceAlpha = (await sharp(source).ensureAlpha().raw().toBuffer()).filter((a, i) => i % 4 === 3 && a >= 9 && a < 248);
+      if (!ground.color) {
+        expect(sourceAlpha.length / (512 * 512)).toBeGreaterThan(0.01);
+        expect(sourceAlpha.length / (512 * 512)).toBeLessThan(0.05);
+      }
+      const semi = data.filter((a, i) => i % 4 === 3 && a >= 9 && a < 248).length / (width * height);
+      expect(semi).toBeGreaterThan(0.006);
+      let fringe = 0, count = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3]! < 64 || data[i + 3]! > 191) continue;
+        fringe += Math.max(Math.abs(data[i]! - 73), Math.abs(data[i + 1]! - 106), Math.abs(data[i + 2]! - 166));
+        count++;
+      }
+      expect(count).toBeGreaterThan(0);
+      expect(fringe / count).toBeLessThan(5);
+    } else if (ground.color) {
+      // Neither the vignette nor the cast shadow should affect the rendered silhouette.
+      const flat = await finishPicture('mascot.idle', await cutoutSource('flat', ground));
+      const flatMask = (await sharp(flat).raw().toBuffer()).filter((_, i) => i % 4 === 3);
+      const mask = data.filter((_, i) => i % 4 === 3);
+      const deviation = mask.reduce((sum, a, i) => sum + Math.abs(a - flatMask[i]!), 0) / (mask.length * 255);
+      expect(deviation).toBeLessThan(0.006);
+    }
+  });
+
+  it('refuses a painted ground with too many thin translucent stripes, even without any broad haze', async () => {
+    const stripes = Array.from({ length: 26 }, (_, i) => `<rect x="${32 + i * 17}" y="32" width="6" height="448" fill="#e2e2e2"/>`).join('');
+    const source = await sharp(svg(512, 512, `<rect width="512" height="512" fill="white"/>${stripes}
+      <circle cx="256" cy="256" r="95" fill="#aa4836"/>`)).png().toBuffer();
+    await expect(finishPicture('mascot.idle', source)).rejects.toMatchObject({ constructor: UnusablePicture });
+  });
+
+  it.each(['mascot.idle', 'illustration.lockScreen', 'ambient.sprites.0', 'celebration.sprites.0', 'counter.empty', 'frame.cornerAccent'])(
+    'rejects a source cut at the top and bottom or one side, but keeps tips and the whole subject: %s',
+    async (id) => {
+      const vertical = '<path d="M191 -25 H320 L312 535 H199Z" fill="#a85031"/>';
+      const horizontal = '<rect x="-31" y="200" width="352" height="125" fill="#a85031"/>';
+      const onlyTips = '<path d="M256 0 L325 141 L306 512 L195 410 L181 140Z" fill="#a85031"/>';
+      const rounded = '<circle cx="256" cy="256" r="256" fill="#a85031"/>';
+      const whole = '<rect x="191" y="45" width="129" height="420" fill="#a85031"/>';
+      for (const color of ['#ffffff', '#00ff00', null]) {
+        const source = (art: string) => sharp(svg(1024, 1024, `<g transform="scale(2)">${color ? `<rect width="512" height="512" fill="${color}"/>` : ''}${art}</g>`)).png().toBuffer();
+        for (const art of [vertical, horizontal]) await expect(finishPicture(id, await source(art))).rejects.toBeInstanceOf(CutOffPicture);
+        for (const art of [onlyTips, rounded, whole]) {
+          // The round figure nearly fills the canvas but contacts each side at just a small arc.
+          const result = await finishPicture(id, await source(art));
+          expect((await sharp(result).metadata()).hasAlpha).toBe(true);
+        }
+      }
+    },
+  );
 
   it('honours EXIF orientation before cutting out and drops the tag', async () => {
     const input = await sharp(svg(720, 720, '<rect width="720" height="720" fill="#1f72bc"/><rect x="235" y="120" width="240" height="480" fill="#ee843f"/>'))
@@ -219,6 +348,18 @@ describe('THM-10 picture finishing', () => {
     expect(bundle.assets.map(({ lock }) => lock.checks.includes('contrast'))).toEqual([true, true]);
   });
 
+  it('keeps near-white paper grain visible while staying on pale text-safe stock', async () => {
+    const paper = await sharp(svg(512, 512, `<defs><pattern id="grain" width="32" height="32" patternUnits="userSpaceOnUse">
+      <rect width="32" height="32" fill="#fbf7ee"/>
+      <path d="M0 4 Q8 0 16 4 T32 4 V9 Q24 5 16 9 T0 9Z M0 21 Q8 17 16 21 T32 21 V25 Q24 21 16 25 T0 25Z" fill="#e3d6bd"/>
+      </pattern></defs><rect width="512" height="512" fill="url(#grain)"/>`)).png().toBuffer();
+    const bytes = await finishPicture('texture', paper);
+    const { channels } = await sharp(bytes).stats();
+    expect(channels[0]!.stdev).toBeGreaterThan(2);
+    expect(Math.min(...channels.map((c) => c.min))).toBeGreaterThanOrEqual(238);
+    cutoutSheet.set('card texture', { bytes, rejected: false });
+  });
+
   it('keeps the left three quarters of the band flat and decoration visible on the right', async () => {
     const { data, info } = await sharp(results.get('topBand')!).raw().toBuffer({ resolveWithObject: true });
     const at = (x: number, y: number) => (y * info.width + x) * 3;
@@ -230,6 +371,23 @@ describe('THM-10 picture finishing', () => {
       for (const y of [6, 90, 173]) expect(distance(rgb(x, y), ground)).toBeLessThan(5);
     }
     expect(distance(rgb(2710, 118), ground)).toBeGreaterThan(40);
+  });
+
+  it.each([100, 250, 400])('does not crop a band decoration %i source pixels tall', async (height) => {
+    const top = 512 - height / 2;
+    const source = await sharp(svg(1536, 1024, `
+      <rect width="1536" height="1024" fill="#f6e9d1"/>
+      <rect x="1200" y="${top}" width="220" height="${height}" fill="#437362"/>
+      <rect x="1200" y="${top}" width="220" height="12" fill="#c60000"/>
+      <rect x="1200" y="${top + height - 12}" width="220" height="12" fill="#0000c6"/>`)).png().toBuffer();
+    const pixels = await sharp(await finishPicture('topBand', source)).raw().toBuffer();
+    let red = 0, blue = 0;
+    for (let p = 0; p < pixels.length; p += 3) {
+      if (pixels[p]! > 150 && pixels[p + 1]! < 60 && pixels[p + 2]! < 60) red++;
+      if (pixels[p + 2]! > 150 && pixels[p + 1]! < 60 && pixels[p]! < 60) blue++;
+    }
+    expect(red).toBeGreaterThan(100);
+    expect(blue).toBeGreaterThan(100);
   });
 
   it('derives a light strip keeping bottom detail and stays within both set budgets', async () => {
@@ -279,22 +437,26 @@ describe('THM-10 picture finishing', () => {
 const sheet = process.env.CC_THEME_PICTURE_SHEET;
 if (sheet) {
   it('writes the optional contact sheet of synthetic results', async () => {
-    const cellW = 230, cellH = 138, cols = 5;
+    const cellW = 230, cellH = 138, cols = 4;
     const path = sheet;
-    const entries = [...results.entries()];
-    expect(entries).toHaveLength(BUILD_PICTURES.length);
-    const cells = await Promise.all(entries.map(async ([id, bytes], i) => {
+    expect(results.size).toBe(BUILD_PICTURES.length);
+    expect(cutoutSheet.size).toBe(cutoutCases.length + 1);
+    const entries = [
+      ...cutoutSheet.entries(),
+      ...[...results.entries()].map(([id, bytes]) => [id, { bytes, rejected: false }] as const),
+    ];
+    const cells = await Promise.all(entries.map(async ([id, { bytes, rejected }], i) => {
       const left = (i % cols) * cellW, top = Math.floor(i / cols) * cellH;
       const artwork = await sharp(bytes).resize(cellW - 16, cellH - 27, {
         fit: 'contain', background: '#00000000',
       }).png().toBuffer();
       return [
         { input: artwork, left: left + 8, top: top + 6 },
-        { input: svg(cellW, 17, `<text x="9" y="13" fill="#304751" font-size="13" font-family="sans-serif">${id}</text>`), left, top: top + cellH - 19 },
+        { input: svg(cellW, 17, `<text x="9" y="13" fill="#141d24" font-size="13" font-family="sans-serif">${id}${rejected ? ' (refused)' : ''}</text>`), left, top: top + cellH - 19 },
       ];
     }));
     await mkdir(dirname(path), { recursive: true });
-    await sharp({ create: { width: cols * cellW, height: Math.ceil(entries.length / cols) * cellH, channels: 3, background: '#faf6ec' } })
+    await sharp({ create: { width: cols * cellW, height: Math.ceil(entries.length / cols) * cellH, channels: 3, background: '#8795a0' } })
       .composite(cells.flat()).png().toFile(path);
   });
 }

@@ -23,43 +23,170 @@ function colorDistance(pixels: Buffer, p: number, rgb: number[]) {
   return Math.max(Math.abs(pixels[p]! - rgb[0]!), Math.abs(pixels[p + 1]! - rgb[1]!), Math.abs(pixels[p + 2]! - rgb[2]!));
 }
 
-/** Key out a flat background only where connected to the image border. Interior matches are left alone. */
-function removeGround(data: Buffer, { width, height }: Dimensions): boolean {
+/** Painted backgrounds use exact RGB near a neutral key and also follow a strong key's hue into shade. */
+function groundKey(data: Buffer, ground: number[]) {
+  const peak = Math.max(...ground);
+  const strongest = ground.indexOf(peak);
+  const strong = peak - Math.min(...ground) >= 80;
+  return {
+    strong,
+    distance(p: number) {
+      const exact = colorDistance(data, p, ground);
+      if (!strong || data[p + strongest]! < 48) return exact;
+      // Compare with the key at this pixel's brightness. White/grey and other hues stay foreground.
+      const gain = data[p + strongest]! / peak;
+      const shade = Math.max(
+        Math.abs(data[p]! - ground[0]! * gain),
+        Math.abs(data[p + 1]! - ground[1]! * gain),
+        Math.abs(data[p + 2]! - ground[2]! * gain),
+      );
+      return Math.min(exact, shade / gain);
+    },
+  };
+}
+
+function removeGround(data: Buffer, { width, height }: Dimensions, counter: boolean) {
   const border = [];
   for (let x = 0; x < width; x++) border.push(x, (height - 1) * width + x);
   for (let y = 1; y < height - 1; y++) border.push(y * width, y * width + width - 1);
   const ground = medianRgb(data, border.map((i) => i * 4));
+  const key = groundKey(data, ground);
   const hard = 16, soft = 52;
-  if (border.filter((i) => colorDistance(data, i * 4, ground) <= hard).length < border.length * 0.9) return false;
+  const uniform = border.filter((i) => key.distance(i * 4) <= hard).length / border.length;
+  if (uniform < 0.75) return false;
 
   const seen = new Uint8Array(width * height);
   const queue = new Uint32Array(seen.length);
   let tail = 0, cleared = 0;
-  const visit = (i: number) => {
-    if (seen[i]) return;
-    seen[i] = 1;
-    const p = i * 4;
-    const distance = colorDistance(data, p, ground);
-    if (distance >= soft) return;
-    queue[tail++] = i;
-    const opacity = smoothstep((distance - hard) / (soft - hard));
-    data[p + 3] = Math.round(opacity * 255);
-    if (opacity === 0) cleared++;
-    else for (let c = 0; c < 3; c++) {
-      // Unmix the old background color from the partially keyed edge to avoid a colored halo.
-      data[p + c] = Math.round(255 * clamp((data[p + c]! - ground[c]! * (1 - opacity)) / opacity / 255));
-    }
-  };
-  for (const i of border) visit(i);
-  for (let head = 0; head < tail; head++) {
-    const i = queue[head]!;
+  const around = (i: number, visit: (n: number) => void) => {
     const x = i % width;
     if (x > 0) visit(i - 1);
     if (x < width - 1) visit(i + 1);
     if (i >= width) visit(i - width);
     if (i < width * (height - 1)) visit(i + width);
+  };
+  const visit = (i: number) => {
+    if (seen[i]) return;
+    seen[i] = 1;
+    const p = i * 4;
+    const distance = key.distance(p);
+    if (distance >= soft) return;
+    queue[tail++] = i;
+    const opacity = smoothstep((distance - hard) / (soft - hard));
+    data[p + 3] = Math.round(opacity * 255);
+    if (opacity === 0) cleared++;
+  };
+  for (const i of border) visit(i);
+  for (let head = 0; head < tail; head++) around(queue[head]!, visit);
+  if (edgeIsCutOff(data, { width, height })) return 'cutOff';
+  if (uniform < 0.9) return false;
+
+  if (counter || key.strong) {
+    // Do not pick out neutral features (e.g. white eyes or a belly) in ordinary artwork.
+    // Solid colour pockets need a small hard-key core before we feather their edges as well.
+    const checked = seen.slice();
+    const minimum = Math.ceil(seen.length * 0.0005);
+    const pocket = (i: number) => {
+      if (checked[i] || seen[i]) return;
+      checked[i] = 1;
+      if (key.distance(i * 4) <= hard) queue[tail++] = i;
+    };
+    for (let i = 0; i < seen.length; i++) {
+      tail = 0;
+      pocket(i);
+      for (let head = 0; head < tail; head++) around(queue[head]!, pocket);
+      if (tail < minimum) continue;
+      tail = 0;
+      visit(i);
+      for (let head = 0; head < tail; head++) around(queue[head]!, visit);
+    }
   }
-  return cleared >= width * height * 0.05;
+  if (cleared < seen.length * 0.05 || diffuseEdge(data, { width, height })) return false;
+  unmixEdge(data, { width, height }, ground);
+  return !tooMuchPartial(data);
+}
+
+/** A long solid run flush with the source boundary is a cut, not a tip touching it. */
+function edgeIsCutOff(data: Buffer, { width, height }: Dimensions) {
+  const runOn = (first: number, step: number, count: number) => {
+    let run = 0;
+    for (let i = 0; i < count; i++) {
+      run = data[(first + i * step) * 4 + 3]! >= 224 ? run + 1 : 0;
+      if (run >= Math.ceil(count * 0.1)) return true;
+    }
+    return false;
+  };
+  return runOn(0, 1, width) || runOn((height - 1) * width, 1, width)
+    || runOn(0, width, height) || runOn(width - 1, width, height);
+}
+
+/** Do not keep a hazy backdrop or a soft cast shadow as a translucent patch. True alpha bypasses this. */
+function diffuseEdge(data: Buffer, { width, height }: Dimensions) {
+  const semi = (i: number) => {
+    const a = data[i * 4 + 3]!;
+    return a >= 9 && a < 248;
+  };
+  const step = Math.max(2, Math.round(Math.min(width, height) * 0.009));
+  let broad = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = y * width + x;
+    if (!semi(i)) continue;
+    if (x >= step && x < width - step && y >= step && y < height - step
+      && semi(i - step) && semi(i + step) && semi(i - step * width) && semi(i + step * width)) broad++;
+  }
+  return broad > width * height * 0.005 || tooMuchPartial(data);
+}
+
+function tooMuchPartial(data: Buffer) {
+  let partial = 0;
+  for (let p = 3; p < data.length; p += 4) if (data[p]! > 0 && data[p]! < 255) partial++;
+  return partial > data.length / 4 * 0.1;
+}
+
+/** Recover the edge's coverage from nearby paint where it explains the pixel as paint over the key. */
+function unmixEdge(data: Buffer, { width, height }: Dimensions, ground: number[]) {
+  const keyed = Buffer.from(data);
+  const { distance } = groundKey(keyed, ground);
+  const alpha = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height ? keyed[(y * width + x) * 4 + 3]! : 255;
+  const rays = [[-1, 0], [0, -1], [1, 0], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]] as const;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const p = (y * width + x) * 4;
+    const mask = keyed[p + 3]!;
+    if (!mask) continue;
+    // The first few solid pixels of a soft edge can also carry background colour.
+    if (mask === 255 && !rays.some(([dx, dy]) => alpha(x + dx * 8, y + dy * 8) < 248)) continue;
+
+    const painted = distance(p);
+    let best = painted + 8;
+    let coverage = 0;
+    let foreground = -1;
+    for (const [dx, dy] of rays) for (const step of [4, 8, 12, 16]) {
+      const qx = x + dx * step, qy = y + dy * step;
+      if (qx < 0 || qx >= width || qy < 0 || qy >= height || alpha(qx, qy) !== 255) continue;
+      const q = (qy * width + qx) * 4;
+      const score = distance(q) - step * 0.4;
+      if (score <= best) continue;
+      let dot = 0, length = 0;
+      for (let c = 0; c < 3; c++) {
+        const ink = keyed[q + c]! - ground[c]!;
+        dot += (keyed[p + c]! - ground[c]!) * ink;
+        length += ink * ink;
+      }
+      const a = dot / length;
+      if (!Number.isFinite(a) || a <= 0 || a >= 1) continue;
+      if (ground.some((g, c) => Math.abs(g + a * (keyed[q + c]! - g) - keyed[p + c]!) > 10)) continue;
+      best = score;
+      foreground = q;
+      coverage = a;
+    }
+    if (foreground >= 0) {
+      data[p + 3] = Math.round(coverage * 255);
+      for (let c = 0; c < 3; c++) data[p + c] = keyed[foreground + c]!;
+    } else if (mask < 255) {
+      const a = mask / 255;
+      for (let c = 0; c < 3; c++) data[p + c] = Math.round(255 * clamp((keyed[p + c]! - ground[c]! * (1 - a)) / a / 255));
+    }
+  }
 }
 
 function subjectBounds(data: Buffer, { width, height }: Dimensions): Crop | undefined {
@@ -78,9 +205,23 @@ function subjectBounds(data: Buffer, { width, height }: Dimensions): Crop | unde
   return { left, top, width: right - left + 1, height: bottom - top + 1 };
 }
 
-export async function fitCutout(image: Sharp, { w, h }: Size, mascot: boolean, counter: boolean): Promise<Sharp | undefined> {
-  const { data, info } = await image.resize(w, h, { fit: 'inside' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  if (!data.some((v, i) => i % 4 === 3 && v < 255) && !removeGround(data, info)) return undefined;
+export async function fitCutout(image: Sharp, { w, h }: Size, mascot: boolean, counter: boolean): Promise<Sharp | 'cutOff' | undefined> {
+  // Inspect the whole oriented source before trimming. Even a tiny slot needs enough edge detail to tell a tip from a cut.
+  let { data, info } = await image.clone().resize(Math.max(512, w), Math.max(512, h), { fit: 'inside', withoutEnlargement: true })
+    .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let clear = 0;
+  for (let p = 3; p < data.length; p += 4) if (data[p]! < 9) clear++;
+  if (clear >= data.length / 4 * 0.005) {
+    if (edgeIsCutOff(data, info)) return 'cutOff';
+    // The larger preview is only an inspection for genuine alpha; keep its existing slot fit.
+    if (info.width > w || info.height > h || (info.width < w && info.height < h)) {
+      ({ data, info } = await image.resize(w, h, { fit: 'inside' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true }));
+    }
+  } else {
+    const keyed = removeGround(data, info, counter);
+    if (keyed === 'cutOff') return keyed;
+    if (!keyed) return undefined;
+  }
   const bounds = subjectBounds(data, info);
   if (!bounds) return undefined;
 
@@ -118,7 +259,14 @@ function feather(data: Buffer, { w, h }: Size, radius: number, vertical: boolean
 export async function makeTile(fitted: Sharp, size: Size, texture: boolean): Promise<Sharp> {
   const { w, h } = size;
   // Pale opaque stock: under normal light palettes only the low-contrast motifs/grain show through.
-  const pixels = await fitted.removeAlpha().linear(texture ? 0.065 : [0.44, 0.44, 0.44], texture ? 238 : [138, 137, 136]).raw().toBuffer();
+  const opaque = fitted.removeAlpha();
+  const pixels = await (texture ? opaque : opaque.linear([0.44, 0.44, 0.44], [138, 137, 136])).raw().toBuffer();
+  if (texture) {
+    const mean = pixels.reduce((sum, value) => sum + value, 0) / pixels.length;
+    for (let p = 0; p < pixels.length; p++) {
+      pixels[p] = Math.max(238, Math.min(255, Math.round(248 + (pixels[p]! - mean) * 0.25)));
+    }
+  }
   feather(pixels, size, 32, false);
   feather(pixels, size, 32, true);
   // Move the repaired joins to the center. The new wrap meets already-adjacent source pixels.
@@ -157,31 +305,41 @@ export async function makeBand(image: Sharp, { width, height }: Dimensions, { w,
   const preview = await image.clone().resize(160, 100, { fit: 'fill' }).removeAlpha().raw().toBuffer();
   // The background requested in the prompt is all we have: use the dominant colour in the quiet left.
   const ground = medianRgb(preview, Array.from({ length: 40 * 60 }, (_, i) => ((20 + Math.floor(i / 40)) * 160 + i % 40) * 3));
-  const finished = width === w && height === h;
-  const cropWidth = finished ? panelWidth : Math.max(1, Math.round(width * 0.33));
-  const cropHeight = Math.min(height, Math.max(1, Math.round(cropWidth * h / panelWidth)));
-  const rows = Math.max(1, Math.round(cropHeight / height * 100));
-  let top = 0;
-  if (!finished) {
-    // Select the narrow slice near mid-height with the most decoration on the far right.
-    const scores = new Float64Array(101);
-    for (let y = 0; y < 100; y++) {
-      let detail = 0;
-      for (let x = 120; x < 160; x++) detail += Math.max(0, colorDistance(preview, (y * 160 + x) * 3, ground) - 12);
-      scores[y + 1] = scores[y]! + detail;
-    }
-    let best = -Infinity;
-    for (let y = 0; y + rows <= 100; y++) {
-      const distance = Math.abs(y + rows / 2 - 50);
-      if (distance > 26) continue;
-      const weight = (scores[y + rows]! - scores[y]!) / (rows * 40) - distance * 0.2;
-      if (weight > best) { best = weight; top = y; }
-    }
-    top = Math.min(height - cropHeight, Math.round(top / 100 * height));
-  }
-  const panel = await image.clone().extract({ left: width - cropWidth, top, width: cropWidth, height: cropHeight })
-    .resize(panelWidth, h, { fit: 'fill' }).removeAlpha().raw().toBuffer();
   const fade = Math.round(panelWidth / 5);
+  const background = { r: ground[0]!, g: ground[1]!, b: ground[2]! };
+  let panel: Buffer;
+  if (width === w && height === h) {
+    panel = await image.clone().extract({ left: width - panelWidth, top: 0, width: panelWidth, height: h })
+      .removeAlpha().raw().toBuffer();
+  } else {
+    // Find the whole decoration in the right third, rather than selecting a slice through it.
+    let l = 160, r = -1, t = 100, b = -1;
+    for (let y = 0; y < 100; y++) for (let x = 107; x < 160; x++) {
+      if (colorDistance(preview, (y * 160 + x) * 3, ground) <= 16) continue;
+      l = Math.min(l, x);
+      r = Math.max(r, x);
+      t = Math.min(t, y);
+      b = Math.max(b, y);
+    }
+    if (r < 0) return sharp({ create: { width: w, height: h, channels: 3, background } });
+    const left = Math.floor(Math.max(106, l - 1) * width / 160);
+    const top = Math.floor(Math.max(0, t - 1) * height / 100);
+    const crop = {
+      left, top,
+      width: Math.ceil(Math.min(160, r + 2) * width / 160) - left,
+      height: Math.ceil(Math.min(100, b + 2) * height / 100) - top,
+    };
+    const nominal = panelWidth / (width * 0.33);
+    const scale = Math.min(nominal, (panelWidth - fade) / crop.width, h / crop.height);
+    const dw = Math.max(1, Math.round(crop.width * scale));
+    const dh = Math.max(1, Math.round(crop.height * scale));
+    const x = Math.max(fade, Math.min(panelWidth - dw, Math.round((left + crop.width / 2 - width * 0.67) * nominal - dw / 2)));
+    const y = Math.floor((h - dh) / 2);
+    const detail = image.clone().extract(crop).resize(dw, dh, { fit: 'fill' }).removeAlpha();
+    // Materialize the crop before padding; the quiet part of the bar is the same ground throughout.
+    panel = await sharp(await detail.raw().toBuffer(), { raw: { width: dw, height: dh, channels: 3 } })
+      .extend({ left: x, right: panelWidth - dw - x, top: y, bottom: h - dh - y, background }).raw().toBuffer();
+  }
   for (let x = 0; x < fade; x++) {
     const weight = smoothstep(x / fade);
     for (let y = 0; y < h; y++) for (let c = 0; c < 3; c++) {
@@ -191,7 +349,7 @@ export async function makeBand(image: Sharp, { width, height }: Dimensions, { w,
   }
   return sharp(panel, { raw: { width: panelWidth, height: h, channels: 3 } }).extend({
     left: w - panelWidth, right: 0, top: 0, bottom: 0,
-    background: { r: ground[0]!, g: ground[1]!, b: ground[2]! },
+    background,
   });
 }
 

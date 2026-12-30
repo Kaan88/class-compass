@@ -109,9 +109,9 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
   const sprites = slotSprites(def, 'celebration.sprites', level);
   const rootRef = useRef<HTMLDivElement>(null);
   const groupRef = useRef<HTMLDivElement>(null);
-  const began = useRef({ id: -1, at: 0 });
+  const clock = useRef<{ id: number; first: number | null; moment: number | null }>({ id: -1, first: null, moment: null });
   /** Since when the screen is dark (null: it is not), and the turns shown on it. */
-  const dark = useRef<{ since: number; turns: Set<number> } | null>(null);
+  const dark = useRef<{ since: number | null; turns: Set<number> } | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [spots, setSpots] = useState<readonly Sprite[]>([]);
   const [leaving, setLeaving] = useState(false);
@@ -122,7 +122,7 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
     const root = rootRef.current;
     const banner = groupRef.current?.lastElementChild as HTMLElement | null | undefined;
     if (gone || !root || !banner) return;
-    if (began.current.id !== turn.id) began.current = { id: turn.id, at: performance.now() };
+    if (clock.current.id !== turn.id) clock.current = { id: turn.id, first: null, moment: null };
     let now: { plan: Plan; region: Size } | null = null;
     const measure = () => {
       const region = { w: root.clientWidth, h: root.clientHeight };
@@ -132,20 +132,20 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
       const same = now?.region.w === region.w && now.region.h === region.h;
       if (now && !rest && same && (!g || !solids.some((s) => intersects(s, g)))) return;
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      const seen = performance.now() - began.current.at;
+      const seen = clock.current.first === null ? 0 : performance.now() - clock.current.first;
       const meter = wordsMeter(banner);
       const placed = dark.current ? null : fitPlace({ region, solids, font: 1.5 * rem, minFont: 1.2 * rem, lineWidths: [22 * rem, 40 * rem], measure: meter.measure, mascot: hasMascot });
       let next: Plan;
       if (placed) next = { ...placed, mascot: placed.place.mascot, ms: CELEBRATION_MS };
       else if (now?.plan.place && !rest && seen >= MOMENT_MS) {
         // Its place is gone, and it was there as long as a moment is: it ends, the screen does not get dark for it.
-        next = { ...now.plan, ms: seen };
+        next = { ...now.plan, ms: 0 };
       } else {
         const fit = fitMoment({ region, font: Math.min(Math.max(1.4 * rem, region.w * 0.03), 2.5 * rem), lineWidth: 40 * rem, measure: meter.measure, mascot: hasMascot });
         // A turned phone writes the same moment anew; it does not start again.
         next = { ...fit, place: null, ms: now && !now.plan.place ? now.plan.ms : (dark.current ? 0 : Math.round(seen)) + MOMENT_MS };
         if (!rest) {
-          dark.current ??= { since: performance.now(), turns: new Set() };
+          dark.current ??= { since: null, turns: new Set() };
           dark.current.turns.add(turn.id);
         }
       }
@@ -173,26 +173,61 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
   /** Its last part has begun, with or without another turn after it. */
   const goes = useRef(false);
   const ms = plan?.ms;
-  useEffect(() => {
+  const moment = plan?.place === null;
+  useLayoutEffect(() => {
     if (rest || (ms === undefined && !gone)) return;
-    const end = () => queue.end(dark.current ? performance.now() - dark.current.since : 0);
+    const end = () => {
+      const since = dark.current?.since;
+      queue.end(since == null ? 0 : performance.now() - since);
+    };
     if (gone) {
       setLeaving(true);
-      const h = setTimeout(end, FADE_OUT_MS);
+      const at = clock.current.moment;
+      const fade = at === null ? FADE_OUT_MS : Math.max(0, Math.min(FADE_OUT_MS, at + MOMENT_MS - performance.now()));
+      const h = setTimeout(end, fade);
       return () => clearTimeout(h);
     }
-    const left = () => Math.max(0, began.current.at + ms! - performance.now());
-    let h = setTimeout(
-      () => {
+    const turnClock = clock.current;
+    let h: ReturnType<typeof setTimeout> | undefined;
+    let frame: number | undefined;
+    const start = () => {
+      const now = performance.now();
+      turnClock.first ??= now;
+      if (moment) {
+        turnClock.moment ??= now;
+        if (dark.current) dark.current.since ??= now;
+      }
+      const deadline = moment ? turnClock.moment! + MOMENT_MS : turnClock.first + ms!;
+      const left = () => Math.max(0, deadline - performance.now());
+      h = setTimeout(() => {
         const more = !goes.current && queue.fade((dark.current?.turns.size ?? 0) < MOMENT_TURNS);
         goes.current = !more;
         if (!more) setLeaving(true);
         h = setTimeout(() => (more ? queue.next() : end()), left());
-      },
-      Math.max(0, left() - FADE_OUT_MS),
-    );
-    return () => clearTimeout(h);
-  }, [gone, ms, queue, rest, turn.id]);
+      }, Math.max(0, left() - FADE_OUT_MS));
+    };
+    const hidden = () => {
+      if (!document.hidden || frame === undefined) return;
+      cancelAnimationFrame(frame);
+      frame = undefined;
+      start();
+    };
+    // A committed plan may wait behind a stalled main thread before it can actually be drawn.
+    // A hidden tab gets no animation frame, so finish it by timer instead, also if it hides while waiting.
+    if (document.hidden || (moment ? turnClock.moment : turnClock.first) !== null) start();
+    else {
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        start();
+      });
+      document.addEventListener('visibilitychange', hidden);
+    }
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      document.removeEventListener('visibilitychange', hidden);
+      clearTimeout(h);
+    };
+  }, [gone, moment, ms, queue, rest, turn.id]);
 
   const layout = !plan ? 'measuring' : plan.place ? 'placed' : 'moment';
   const side = plan?.place?.side ?? false;

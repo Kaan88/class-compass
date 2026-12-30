@@ -45,6 +45,8 @@ const Box = ({ at, children, solid = true }: { at: string; children?: ReactNode;
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // Frame delivery is immediate for tests that measure from the first draw. The timing tests hold it back explicitly.
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((draw) => { draw(performance.now()); return 0; });
   reducedMotion(false);
   // `data-rect="x y w h"` is an element's box; everything else fills the region (the fixed layers).
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
@@ -101,6 +103,40 @@ describe('celebration of a picture theme (S56c, D-326; THM-8)', () => {
     act(() => void vi.advanceTimersByTime(CELEBRATION_MS - 50));
     expect(view.queryByTestId('celebration')).not.toBeNull();
     act(() => void vi.advanceTimersByTime(60));
+    expect(view.queryByTestId('celebration')).toBeNull();
+  });
+
+  it.each([
+    ['placed', LEFT_HALF, CELEBRATION_MS],
+    ['moment', FULL_BOARD, MOMENT_MS],
+  ] as const)('starts the %s timer only on its first frame after a stall', (layout, solid, duration) => {
+    let draw: FrameRequestCallback | undefined;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => { draw = frame; return 1; });
+    pictureTheme('full');
+    const view = start(<Box at={solid} />);
+    act(() => void vi.advanceTimersByTime(2777));
+    expect(view.getByTestId('celebration').dataset.layout).toBe(layout);
+    expect(view.getByTestId('celebration').hasAttribute('data-leaving')).toBe(false);
+    expect(draw).toBeDefined();
+    act(() => draw!(performance.now()));
+    act(() => void vi.advanceTimersByTime(duration - 50));
+    expect(view.queryByTestId('celebration')).not.toBeNull();
+    act(() => void vi.advanceTimersByTime(60));
+    expect(view.queryByTestId('celebration')).toBeNull();
+  });
+
+  it.each([true, false])('still ends with no frame if the tab is hidden (already hidden: %s)', (alreadyHidden) => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(alreadyHidden);
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame');
+    pictureTheme('full');
+    const view = start(<Box at={FULL_BOARD} />);
+    if (!alreadyHidden) {
+      hidden.mockReturnValue(true);
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      expect(cancel).toHaveBeenCalledWith(1);
+    }
+    act(() => void vi.advanceTimersByTime(1500));
     expect(view.queryByTestId('celebration')).toBeNull();
   });
 
