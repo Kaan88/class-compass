@@ -1,0 +1,52 @@
+import type { FastifyInstance } from 'fastify';
+import * as C from '../../../../shared/contracts/themeBuilds.ts';
+import { BUNDLE_LIMITS } from '../../../../shared/themePackage/bundle.ts';
+import type { AppDeps } from '../../../lib/context.ts';
+import { invalid } from '../../../lib/errors.ts';
+import { rawRoute, route } from '../../../lib/http.ts';
+import { hashThemeAsset } from '../../files/themePicture.ts';
+import {
+  cancelBuildPictures, createThemeBuild, deleteThemeBuild, getThemeBuild, listThemeBuilds,
+  makeBuildPictures, readBuildPicture, saveThemeBuild, startThemeBuildRunner,
+  updateBuildPicture, updateThemeBuild, uploadBuildPicture,
+} from './service.ts';
+
+export function registerThemeBuildRoutes(app: FastifyInstance, deps: AppDeps) {
+  const stop = startThemeBuildRunner(deps, (code) => app.log.warn({ code }, 'theme build'));
+  app.addHook('onClose', stop);
+  route(app, deps, C.listThemeBuilds, listThemeBuilds);
+  route(app, deps, C.getThemeBuild, (ctx, input, { req, reply }) => {
+    const build = getThemeBuild(ctx, input);
+    // The view can also change without a build write (picture budget setting or a file absent after restore).
+    const etag = `"${hashThemeAsset(Buffer.from(JSON.stringify(build)))}"`;
+    reply.header('ETag', etag);
+    if (req.headers['if-none-match'] === etag) reply.code(304).send();
+    return build;
+  });
+  route(app, deps, C.createThemeBuild, createThemeBuild);
+  route(app, deps, C.updateThemeBuild, updateThemeBuild);
+  route(app, deps, C.updateBuildPicture, updateBuildPicture);
+  route(app, deps, C.makeBuildPictures, makeBuildPictures);
+  route(app, deps, C.cancelBuildPictures, cancelBuildPictures);
+  route(app, deps, C.saveThemeBuild, saveThemeBuild);
+  route(app, deps, C.deleteThemeBuild, deleteThemeBuild);
+  rawRoute(app, deps, C.uploadBuildPicture, async (ctx, input, { req }) => {
+    let bytes: Buffer | undefined;
+    const badUpload = () => invalid('Upload a single picture file within the size limit', { reason: 'BUILD_PICTURE_UPLOAD' });
+    try {
+      for await (const part of req.parts({ limits: { fileSize: BUNDLE_LIMITS.zip + 1, parts: 2, files: 1, fields: 0 } })) {
+        if (bytes || part.type !== 'file' || part.fieldname !== 'file') throw badUpload();
+        bytes = await part.toBuffer();
+        if (part.file.truncated) throw badUpload();
+      }
+    } catch { throw badUpload(); }
+    if (!bytes) throw badUpload();
+    return uploadBuildPicture(ctx, input, bytes);
+  }, { rateLimit: { max: 10, timeWindow: '1 minute' } });
+  rawRoute(app, deps, C.themeBuildPicture, (ctx, input, { reply }) => {
+    reply.header('Cache-Control', 'no-store');
+    const bytes = readBuildPicture(ctx, input);
+    reply.type('image/webp').header('X-Content-Type-Options', 'nosniff').header('Content-Security-Policy', 'sandbox').send(bytes);
+    return {};
+  });
+}

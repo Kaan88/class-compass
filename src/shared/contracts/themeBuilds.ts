@@ -96,7 +96,7 @@ export const listThemeBuilds = endpoint({
     notReady: z.enum(['noConnection', 'notReady', 'notTested']).nullable(),
   }),
 });
-export const getThemeBuild = endpoint({ method: 'GET', path: '/api/admin/theme-builds/:id', access: 'admin', input: Id, output: ThemeBuild });
+export const getThemeBuild = endpoint({ method: 'GET', path: '/api/admin/theme-builds/:id', access: 'admin', background: true, input: Id, output: ThemeBuild });
 /** Starts a build; nothing is sent to a provider. 409 `THEME_KEY_TAKEN`; 400 `NAME_IN_PROMPT`. */
 export const createThemeBuild = endpoint({ method: 'POST', path: '/api/admin/theme-builds', access: 'admin', input: z.object({ source: Source, texts: BuildTexts }), output: ThemeBuild });
 export const updateThemeBuild = endpoint({

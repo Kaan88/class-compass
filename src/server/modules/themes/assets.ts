@@ -103,12 +103,12 @@ export function withThemeFiles<T>(ctx: RequestContext, assets: InspectedAsset[],
 }
 
 export function saveAssetRefs(ctx: RequestContext, key: string, revision: number, assets: InspectedAsset[], ids: ReadonlyMap<string, string>) {
-  for (const { id, lock } of assets) {
+  for (const { id, lock, origin = 'uploaded' } of assets) {
     const fileId = ids.get(lock.sha256);
     if (!fileId) throw new Error('Theme picture file missing');
     ctx.db.insert(themeAssets).values({
       themeKey: key, revision, slot: id, fileId, sha256: lock.sha256, lockJson: lock,
-      origin: 'uploaded', createdBy: requireUser(ctx).id, createdAt: ctx.now(),
+      origin, createdBy: requireUser(ctx).id, createdAt: ctx.now(),
     }).run();
   }
 }

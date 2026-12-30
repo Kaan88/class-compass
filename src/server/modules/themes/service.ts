@@ -157,7 +157,7 @@ export function getTheme(ctx: RequestContext, input: In<typeof C.getCustomTheme>
   return { summary: summary(ctx.db, r), package: withAssets(pkg, ctx.db, r.key, selectedRevision), report, selectedRevision };
 }
 
-const isStored = (db: Db, key: string) => db.select({ key: customThemes.key }).from(customThemes).where(eq(customThemes.key, key)).get() !== undefined;
+export const isStored = (db: Db, key: string) => db.select({ key: customThemes.key }).from(customThemes).where(eq(customThemes.key, key)).get() !== undefined;
 
 /** Checks a package; nothing is stored. `exists` says whether saving it would replace a theme. */
 export function validateTheme(ctx: RequestContext, input: In<typeof C.validateCustomTheme>) {
@@ -167,7 +167,7 @@ export function validateTheme(ctx: RequestContext, input: In<typeof C.validateCu
 }
 
 /** Validates and returns the package, or throws 400 `THEME_INVALID` with the report. */
-function validOrThrow(source: string): { pkg: ThemePackage; report: ThemeReportDto; bytes: number } {
+export function validOrThrow(source: string): { pkg: ThemePackage; report: ThemeReportDto; bytes: number } {
   const { report, pkg } = validateThemePackage(source);
   if (!pkg) throw invalid('The theme package has errors', { reason: 'THEME_INVALID', errors: report.errors.slice(0, 20) });
   return { pkg, report, bytes: report.stats.bytes };
@@ -339,7 +339,7 @@ export function themeRevision(db: Db, key: string): number | null {
 }
 
 /** Store a candidate without moving the public pointer. A concurrent replacement cannot overwrite a draft. */
-export function saveBundleDraft(ctx: RequestContext, pkg: ThemePackage, report: ThemeReportDto, assets: InspectedAsset[], expected?: number): CustomThemeSummary {
+export function saveBundleDraft(ctx: RequestContext, pkg: ThemePackage, report: ThemeReportDto, assets: InspectedAsset[], expected?: number, onSaved?: (theme: CustomThemeSummary) => void): CustomThemeSummary {
   const db = ctx.db;
   const user = requireUser(ctx);
   assertPackageKey(pkg.key);
@@ -371,7 +371,9 @@ export function saveBundleDraft(ctx: RequestContext, pkg: ThemePackage, report: 
     }
     audit(db, ctx.actor, { action: 'theme.bundleDraft', entity: 'custom_theme', entityId: pkg.key, after: { revision, bytes, publishedRevision } }, now);
     notifyThemeApproval(ctx, { themeKey: pkg.key, waitingSince: before && (before.status === 'draft' || before.revision !== before.publishedRevision && before.formatVersion === 2) ? before.createdAt : now, actorUserId: user.id });
-    return summary(db, rowOf(db, pkg.key));
+    const saved = summary(db, rowOf(db, pkg.key));
+    onSaved?.(saved);
+    return saved;
   });
 }
 

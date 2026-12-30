@@ -28,6 +28,9 @@ const OWNERS: Record<string, string[]> = {
   classPointStepPictures: ['modules/classPoints/characters.ts'],
   classPointChoices: ['modules/classPoints/characters.ts'],
   themeAssets: ['modules/themes/assets.ts'],
+  themeBuilds: ['modules/themes/builds/service.ts'],
+  themeBuildPictures: ['modules/themes/builds/service.ts'],
+  themeBuildJobs: ['modules/themes/builds/service.ts'],
   themeRevisions: ['modules/themes/assets.ts', 'modules/themes/service.ts'],
 };
 

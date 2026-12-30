@@ -135,6 +135,11 @@ Use a backup **including uploads** for a full restore; the database-only pre-mig
 To put the same theme on another server (test, then production), import the original `.cctheme` on each one:
 a server re-encodes pictures it does not know, so a chain of exports and imports loses quality at every step.
 
+**Theme build work (S61).** Pictures not yet saved to a theme draft live in `DATA_DIR/theme-work/`, outside
+uploads and their backups. After a restore, a missing working picture appears empty. The server purges
+builds untouched for 30 days and working folders without a build on startup and daily. Running picture
+calls are never retried after a restart: their cost is uncertain and the reservation is retained.
+
 ### Recover a previous theme release (S59, API only)
 
 Only a signed-in school administrator (PIN unlocked in classroom mode) can do this. Obtain the theme key

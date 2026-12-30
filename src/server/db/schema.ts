@@ -9,6 +9,8 @@
  */
 import { sql } from 'drizzle-orm';
 import { check, foreignKey, integer, primaryKey, real, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import type { ThemePackage } from '../../shared/themePackage/schema.ts';
+import { BUILD_CHOICES, BUILD_FAILURES, type BuildTexts } from '../../shared/contracts/themeBuilds.ts';
 import type { AiEffort } from '../../shared/aiConnections.ts';
 import { DEFAULT_SOUND_VOLUME, DEFAULT_WEATHER, TIME_UP_SOUNDS } from '../../shared/classDisplay.ts';
 import { DEVICE_BROWSERS, DEVICE_SYSTEMS } from '../lib/device.ts';
@@ -1865,6 +1867,50 @@ export const themeAssets = sqliteTable('theme_assets', {
   foreignKey({ columns: [t.themeKey, t.revision], foreignColumns: [themeRevisions.themeKey, themeRevisions.revision] }).onDelete('cascade'),
   index('theme_assets_file_idx').on(t.fileId),
   index('theme_assets_sha_idx').on(t.sha256),
+]);
+
+// ---------------------------------------------------------------- theme builds (S61, D-345, D-346)
+export const themeBuilds = sqliteTable('theme_builds', {
+  id: text('id').primaryKey(),
+  key: text('key').notNull().unique(),
+  packageJson: text('package_json', { mode: 'json' }).$type<ThemePackage>().notNull(),
+  textsJson: text('texts_json', { mode: 'json' }).$type<BuildTexts>().notNull(),
+  version: integer('version').notNull().default(1),
+  savedRevision: integer('saved_revision'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+export const themeBuildPictures = sqliteTable('theme_build_pictures', {
+  buildId: text('build_id').notNull().references(() => themeBuilds.id, { onDelete: 'cascade' }),
+  picture: text('picture').notNull(),
+  // Null is automatic: use the base until a picture is ready, then use the own picture.
+  choice: text('choice', { enum: BUILD_CHOICES }),
+  note: text('note').notNull().default(''),
+  uploadedAfterSeq: integer('uploaded_after_seq').notNull().default(0),
+  sha: text('sha'),
+  file: text('file'),
+  origin: text('origin', { enum: ['generated', 'uploaded', 'derived'] }),
+}, (t) => [primaryKey({ columns: [t.buildId, t.picture] })]);
+
+export const themeBuildJobs = sqliteTable('theme_build_jobs', {
+  seq: integer('seq').primaryKey({ autoIncrement: true }),
+  buildId: text('build_id').notNull().references(() => themeBuilds.id, { onDelete: 'cascade' }),
+  picture: text('picture').notNull(),
+  requestedBy: text('requested_by').references(() => users.id, { onDelete: 'set null' }),
+  requestId: text('request_id').notNull(),
+  // Only the first row carries the unique idempotency key, even for an all-skipped request.
+  opId: text('op_id').unique(),
+  state: text('state', { enum: ['queued', 'making', 'ready', 'failed', 'skipped'] }).notNull(),
+  model: text('model'),
+  prompt: text('prompt'),
+  reservedDay: text('reserved_day'),
+  refunded: integer('refunded', { mode: 'boolean' }).notNull().default(false),
+  failure: text('failure', { enum: BUILD_FAILURES }),
+}, (t) => [
+  index('theme_build_jobs_build_idx').on(t.buildId, t.seq),
+  index('theme_build_jobs_queue_idx').on(t.state, t.seq),
+  uniqueIndex('theme_build_jobs_one_making').on(t.buildId).where(sql`${t.state} = 'making'`),
 ]);
 
 // ---------------------------------------------------------------- classroom board layout (S14b)

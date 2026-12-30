@@ -11,6 +11,7 @@ import { SOURCE_SWEEP_MS, sweepUnusedImportSources } from './modules/import/swee
 import { LESSON_SWEEP_MS, sweepForgottenLessons } from './modules/lessons/autoEnd.ts';
 import { setSettleErrorReporter } from './modules/lessons/service.ts';
 import { runNotificationTick, TICK_MS as NOTIFICATION_TICK_MS } from './modules/notifications/digest.ts';
+import { purgeThemeBuilds } from './modules/themes/builds/service.ts';
 import { setThemeEmailReporter } from './modules/notifications/themeEmails.ts';
 import { flushSignInEvents, SIGN_IN_FLUSH_MS } from './modules/auth/signInAlerts.ts';
 import { migrateWithSnapshot, writeServerLock } from './ops/backup.ts';
@@ -69,7 +70,18 @@ importSourceSweep();
 const importSourceSweepTimer = setInterval(importSourceSweep, SOURCE_SWEEP_MS);
 importSourceSweepTimer.unref();
 // Bytes of deleted files whose unlink failed after the row was committed (D-223 second review): retried at start-up and every 30 minutes.
-const deletedBytesSweep = () => void sweepDeletedFileBytes({ db, config }).catch((err: unknown) => app.log.warn({ err }, 'deleted file clean-up failed'));
+let nextThemeWorkSweep = -Infinity;
+const deletedBytesSweep = () => {
+  if (now() >= nextThemeWorkSweep) {
+    try {
+      purgeThemeBuilds({ db, config, now });
+      nextThemeWorkSweep = now() + 86_400_000;
+    } catch {
+      app.log.warn('theme build clean-up failed');
+    }
+  }
+  void sweepDeletedFileBytes({ db, config }).catch((err: unknown) => app.log.warn({ err }, 'deleted file clean-up failed'));
+};
 deletedBytesSweep();
 const deletedBytesSweepTimer = setInterval(deletedBytesSweep, DELETED_BYTES_SWEEP_MS);
 deletedBytesSweepTimer.unref();

@@ -111,4 +111,4 @@ export async function inspectBundleZip(zip: Buffer, isStoredHash?: IsStoredHash)
     return { pkg: null, report: bundleFailure(error), assets: [] };
   }
 }
-export type InspectedAsset = Awaited<ReturnType<typeof inspectThemeAssets>>[number];
+export type InspectedAsset = Awaited<ReturnType<typeof inspectThemeAssets>>[number] & { origin?: 'generated' | 'uploaded' };

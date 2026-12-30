@@ -3,6 +3,7 @@ import { BUNDLE_LIMITS } from '../../../shared/themePackage/bundle.ts';
 import { invalid } from '../../lib/errors.ts';
 import { hasStoredThemePicture, readThemePicture } from './assets.ts';
 import { inspectBundleZip } from './bundle.ts';
+import { registerThemeBuildRoutes } from './builds/routes.ts';
 import { BundleFault, bundleFailure } from './bundleReport.ts';
 import * as C from '../../../shared/contracts/themes.ts';
 import type { AppDeps } from '../../lib/context.ts';
@@ -10,6 +11,7 @@ import { rawRoute, route } from '../../lib/http.ts';
 import { availableThemes, createTheme, deleteTheme, getTheme, listThemes, proposeTheme, publicTheme, replaceTheme, setThemeStatus, validateTheme, exportBundle, publishRevision, saveBundleDraft } from './service.ts';
 
 export function registerThemeRoutes(app: FastifyInstance, deps: AppDeps) {
+  registerThemeBuildRoutes(app, deps);
   route(app, deps, C.listCustomThemes, (ctx) => listThemes(ctx));
   // Registered before `/:key` routes so "validate" is never read as a key.
   route(app, deps, C.validateCustomTheme, (ctx, input) => validateTheme(ctx, input));
