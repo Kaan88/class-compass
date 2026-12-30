@@ -39,6 +39,8 @@ import './board.css';
 
 /** Fallback polling while disconnected or retrying a load (D-134). */
 export const BOARD_POLL_MS = 10_000;
+const BOARD_LOAD_MS = 15_000;
+const BOARD_LIVE_GRACE_MS = 2_000;
 /** How long one page of tied names or class totals stays (D-365). */
 export const BOARD_PAGE_MS = 12_000;
 const CURSOR_IDLE_MS = 3_000;
@@ -50,6 +52,7 @@ type Phase = 'opening' | 'ready' | 'gone' | 'retry';
 function useLiveBoard(active: boolean, onGone: () => void) {
   const [board, setBoard] = useState<Board | null>(null);
   const [live, setLive] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     if (!active) return;
@@ -65,38 +68,63 @@ function useLiveBoard(active: boolean, onGone: () => void) {
     let version: string | null = null;
     let announced: string | null = null;
     let changes = 0;
+    let request: AbortController | null = null;
+
+    const read = async () => {
+      const controller = new AbortController();
+      request = controller;
+      const { signal } = controller;
+      const timeout = setTimeout(() => controller.abort(), BOARD_LOAD_MS);
+      try {
+        const aborted = new Promise<never>((_, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+        return await Promise.race([callConditional(boardEndpoint, {}, etag, signal), aborted]);
+      } finally {
+        clearTimeout(timeout);
+        request = null;
+      }
+    };
 
     const load = async () => {
       if (stopped || loading) return;
       loading = true;
       needsLoad = true;
-      setLive(false);
-      const before = changes;
+      // Leave a healthy stamp alone during quick updates, even if a newer signal needs a follow-up.
+      const slow = setTimeout(() => { if (!stopped) setLive(false); }, BOARD_LIVE_GRACE_MS);
       try {
-        const r = await callConditional(boardEndpoint, {}, etag);
-        if (stopped) return;
-        // If the stream observed a change during this GET, do not show a reply that predates it.
-        // The next GET starts after the signal, so its answer can also be newer than that signal.
-        if (changes !== before && announced !== (r.notModified ? version : r.data.version)) {
-          loading = false;
-          void load();
+        while (!stopped) {
+          const before = changes;
+          const r = await read();
+          if (stopped) return;
+          // If the stream observed a change during this GET, do not show a reply that predates it.
+          // The next GET starts after the signal, so its answer can also be newer than that signal.
+          if (changes !== before && announced !== (r.notModified ? version : r.data.version)) continue;
+          if (!r.notModified) {
+            etag = r.etag;
+            version = r.data.version;
+            setBoard(r.data);
+          }
+          needsLoad = false;
+          setLoadFailed(false);
+          setLive(streamOpen && versionSeen);
           return;
         }
-        if (!r.notModified) {
-          etag = r.etag;
-          version = r.data.version;
-          setBoard(r.data);
-        }
-        needsLoad = false;
-        setLive(streamOpen && versionSeen);
       } catch (e) {
         if (stopped) return;
-        // Without a current answer, the module might have been switched off. Do not keep names on screen.
-        setBoard(null);
-        etag = version = null;
-        if (e instanceof ApiError && e.status === 401) onGone();
+        setLive(false);
+        setLoadFailed(true);
+        const status = e instanceof ApiError ? e.status : null;
+        // An access failure takes the names and their validator off the screen together.
+        if (status === 401 || status === 403 || status === 404) {
+          setBoard(null);
+          etag = version = null;
+        }
+        if (status === 401) onGone();
+      } finally {
+        clearTimeout(slow);
+        loading = false;
       }
-      loading = false;
     };
 
     const open = () => {
@@ -141,10 +169,11 @@ function useLiveBoard(active: boolean, onGone: () => void) {
       stopped = true;
       clearTimeout(timer);
       clearInterval(poll);
+      request?.abort();
       es?.close();
     };
   }, [active, onGone]);
-  return { board, live };
+  return { board, live, loadFailed };
 }
 
 const dayMs = (iso: string) => Date.parse(`${iso}T12:00:00Z`);
@@ -459,7 +488,8 @@ function BoardView({ board, live }: { board: Board; live: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const shape = useBoardShape();
   const tick = usePageTick();
-  useFitText(heading, JSON.stringify([shape, theme.key, theme.typography, title, board.week, locale, live, board.updatedAt]));
+  const updated = board.updatedAt ? t('speakers.board.updated', { time: formatDate(board.updatedAt, locale, board.timezone, { hour: '2-digit', minute: '2-digit' }) }) : null;
+  useFitText(heading, JSON.stringify([shape, theme.key, theme.typography, title, board.week, locale, live, updated]));
   const at = { shape, changed: changed > 0, waiting };
   const one = studentPages(first, 1, shape);
   const two = studentPages(second, 2, shape);
@@ -479,7 +509,7 @@ function BoardView({ board, live }: { board: Board; live: boolean }) {
             <p className="cc-board__live" data-live={live ? 'yes' : 'no'} role="status">
               <span className="cc-board__live-dot" aria-hidden="true" />
               {live ? t('speakers.board.live') : t('speakers.board.reconnecting')}
-              {board.updatedAt ? <span> · {t('speakers.board.updated', { time: formatDate(board.updatedAt, locale, board.timezone, { hour: '2-digit', minute: '2-digit' }) })}</span> : null}
+              {updated ? <span> · {updated}</span> : null}
             </p>
           </div>
         </header>
@@ -565,7 +595,8 @@ export function BoardApp({ token }: { token: string | null }) {
     return () => clearTimeout(timer);
   }, [token]);
   const gone = useCallback(() => setPhase('gone'), []);
-  const { board, live } = useLiveBoard(phase === 'ready', gone);
+  const { board, live, loadFailed } = useLiveBoard(phase === 'ready', gone);
+  const shownPhase = phase === 'ready' && !board && loadFailed ? 'retry' : phase;
   const locale: Locale = board?.language ?? 'en';
   // Nothing of a theme is drawn before the board says which one it has: it would be the default theme's pictures,
   // loaded for nothing (S58a). A message without a board stands on the default theme.
@@ -581,8 +612,8 @@ export function BoardApp({ token }: { token: string | null }) {
   return (
     <I18nProvider locale={locale}>
       {themeKnown ? <ThemeScene documentFlag /> : null}
-      {themeKnown || phase === 'gone' || phase === 'retry' ? <ThemeBackdrop /> : null}
-      <Inner phase={phase} board={themeKnown ? board : null} live={live} />
+      {themeKnown || shownPhase === 'gone' || shownPhase === 'retry' ? <ThemeBackdrop /> : null}
+      <Inner phase={shownPhase} board={themeKnown ? board : null} live={live} />
       <CelebrationLayer />
     </I18nProvider>
   );

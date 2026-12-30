@@ -110,16 +110,20 @@ export async function callConditional<I extends z.ZodType, O extends z.ZodType>(
   ep: Endpoint<I, O>,
   input: z.input<I>,
   etag: string | null,
+  signal?: AbortSignal,
 ): Promise<{ notModified: true } | { notModified: false; data: z.infer<O>; etag: string | null; receivedAt: number; requestedAt: number }> {
   const { url, init } = buildRequest(ep, input);
   if (etag) init.headers = { ...init.headers, 'if-none-match': etag };
+  if (signal) init.signal = signal;
   // `requestedAt` is the local time the request left: the server answered somewhere between it and `receivedAt`, so a cue's age is
   // counted from here (conservative for transit) without ever comparing a device clock with the server's.
   const requestedAt = Date.now();
   const res = await fetch(url, init);
+  signal?.throwIfAborted();
   if (gated(res)) throw gateInFront();
   if (res.status === 304) return { notModified: true };
   const body = await res.json().catch(() => null);
+  signal?.throwIfAborted();
   if (!res.ok) throw failure(ep as unknown as Endpoint, res, body);
   return { notModified: false, data: body as z.infer<O>, etag: res.headers.get('etag'), receivedAt: Date.now(), requestedAt };
 }
