@@ -10,7 +10,7 @@ import { useI18n } from '../lib/i18n.tsx';
 import { whenIdle } from '../lib/whenIdle.ts';
 import { drawsAt, ILLUSTRATION_POSE_FALLBACK, minLevel, SLOTS, type DecoLevel, type PictureSlot } from '../../shared/themePackage/slots.ts';
 import { MASCOT_POSES } from '../../shared/themePackage/tokens.ts';
-import { animationName, isTrustedPictureUrl } from './css.ts';
+import { animationName, isThemePictureUrl } from './css.ts';
 import { customThemesVersion, isThemeWaiting, subscribeCustomThemes, themeOf } from './registry.ts';
 import { forcedDecoLevel, reviewVersion, subscribeReview } from './reviewState.ts';
 import { SOUND_PRIORITY, soundStatus, sounds, type SoundSnapshot, type SoundStatus } from './soundManager.ts';
@@ -88,7 +88,7 @@ export function useDecoLevel(explicit?: ThemeKey): DecoLevel {
  */
 export function slotPicture(def: ThemeDefinition, slot: Exclude<PictureSlot, 'ambient.sprites' | 'celebration.sprites'>, level: DecoLevel): string | null {
   const url = def.pictures[slot];
-  if (!url || !isTrustedPictureUrl(url) || !drawsAt(SLOTS[slot].level, level)) return null;
+  if (!url || !isThemePictureUrl(def, url) || !drawsAt(SLOTS[slot].level, level)) return null;
   return url;
 }
 

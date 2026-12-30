@@ -85,6 +85,10 @@ export function isTrustedPictureUrl(url: string): boolean {
   return testHooksOn() && REVIEW_PICTURE_URL.test(url);
 }
 
+/** Only the admin preview builder attaches checked build image addresses to a definition. */
+export const isThemePictureUrl = (def: Pick<ThemeDefinition, 'custom'>, url: string): boolean =>
+  isTrustedPictureUrl(url) || (def.custom?.status === 'preview' && def.custom.buildPictures?.has(url) === true);
+
 /** The custom property of a picture slot (`mascot.idle` → `--cc-pic-mascot-idle`). */
 export const pictureVar = (slot: SinglePictureSlot): string => `--cc-pic-${slot.replace('.', '-')}`;
 
@@ -93,10 +97,10 @@ export const pictureVar = (slot: SinglePictureSlot): string => `--cc-pic-${slot.
  * definition has one that passes `isTrustedPictureUrl` (built-ins and, later, published theme pictures),
  * `none` otherwise. The value never comes from `safeValue`'s path, which stays closed to `url(`.
  */
-export function pictureVars(def: Pick<ThemeDefinition, 'pictures'>): Array<[string, string]> {
+export function pictureVars(def: Pick<ThemeDefinition, 'pictures' | 'custom'>): Array<[string, string]> {
   return SINGLE_PICTURE_SLOTS.map((slot): [string, string] => {
     const url = def.pictures[slot];
-    return [pictureVar(slot), url && isTrustedPictureUrl(url) ? `url("${url}")` : 'none'];
+    return [pictureVar(slot), url && isThemePictureUrl(def, url) ? `url("${url}")` : 'none'];
   });
 }
 

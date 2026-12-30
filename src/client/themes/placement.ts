@@ -4,7 +4,7 @@
  */
 import type { Rect } from '../../domain/themePlacement.ts';
 import { drawsAt, SLOTS, type DecoLevel, type SpriteSlot } from '../../shared/themePackage/slots.ts';
-import { isTrustedPictureUrl } from './css.ts';
+import { isThemePictureUrl } from './css.ts';
 import { SOLID_SELECTOR } from './solid.ts';
 import type { ThemeDefinition } from './types.ts';
 
@@ -104,5 +104,5 @@ export function watchLayout(root: Element, targets: () => Iterable<Element>, mea
 /** The trusted pictures of a sprite slot that the level draws ([] when the slot is empty: plain, D-320). */
 export function slotSprites(def: ThemeDefinition, slot: SpriteSlot, level: DecoLevel): readonly string[] {
   if (!drawsAt(SLOTS[slot].level, level)) return [];
-  return (def.pictures[slot] ?? []).filter(isTrustedPictureUrl).slice(0, SLOTS[slot].count);
+  return (def.pictures[slot] ?? []).filter((url) => isThemePictureUrl(def, url)).slice(0, SLOTS[slot].count);
 }

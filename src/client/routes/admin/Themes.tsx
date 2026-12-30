@@ -10,7 +10,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Th from '../../../shared/contracts/themes.ts';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
 import '../../../shared/i18n/areas/theming.ts';
@@ -153,7 +153,7 @@ export function IssueText({ issue }: { issue: Issue }) {
   );
 }
 
-function ReportView({ report }: { report: Report }) {
+export function ReportView({ report, build = false }: { report: Report; build?: boolean }) {
   const { t } = useI18n();
   const titleId = useId();
   return (
@@ -161,7 +161,7 @@ function ReportView({ report }: { report: Report }) {
       <h3 className="cc-h3" id={titleId}>
         {t('themes.report.heading')}
       </h3>
-      {report.ok ? <Alert kind="success">{t('themes.report.ok')}</Alert> : <Alert kind="danger">{t('themes.report.errors', { count: report.errors.length })}</Alert>}
+      {report.ok ? <Alert kind="success">{t(build ? 'themes.build.savedDraft' : 'themes.report.ok')}</Alert> : <Alert kind="danger">{t(build ? 'themes.build.saveProblems' : 'themes.report.errors', { count: report.errors.length })}</Alert>}
       {report.errors.length ? (
         <ul className="cc-theme-issues" data-testid="theme-report-errors">
           {report.errors.map((e, i) => (
@@ -212,7 +212,7 @@ function ClassroomSample({ motion }: { motion: AmbientMode }) {
           <CounterBar value={4} max={10} label={t('catalog.sampleCounter')} pieces />
         </div>
       </div>
-      <StudentGrid count={SAMPLE.length} label={t('themes.preview.classroom')}>
+      <StudentGrid count={SAMPLE.length} label={t('themes.engine.box.core.students')}>
         {SAMPLE.map((s) => (
           <StudentCard key={s.id} student={s} weeklyCount={s.weeklyCount} level={levelOf(s.weeklyCount)} onAdd={() => undefined} />
         ))}
@@ -686,7 +686,27 @@ function ImportPanel({ onSaved, themes }: { onSaved: (key: string) => void; them
   );
 }
 
+const ThemeBuild = lazy(() => import('./ThemeBuild.tsx'));
+
 export function ThemesPage() {
+  const { t } = useI18n();
+  const { build } = useSearch({ strict: false }) as { build?: string };
+  const navigate = useNavigate();
+  const [saved, setSaved] = useState<{ key: string; report: Report } | null>(null);
+  const builds = (
+    <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+      <ThemeBuild key={build ?? ''} id={build} onSaved={(key, report) => {
+        setSaved({ key, report });
+        void navigate({ to: '/admin/themes', search: { draft: key }, replace: true });
+      }} />
+    </Suspense>
+  );
+  return build
+    ? <main className="cc-page cc-stack">{builds}</main>
+    : <ThemesCatalogue builds={builds} saved={saved} />;
+}
+
+function ThemesCatalogue({ builds, saved }: { builds: ReactNode; saved: { key: string; report: Report } | null }) {
   const { t, locale } = useI18n();
   const run = useRun();
   const qc = useQueryClient();
@@ -811,6 +831,7 @@ export function ThemesPage() {
       <h1 className="cc-h1">{t('themes.title')}</h1>
       <p className="cc-muted">{t('themes.intro')}</p>
       {draftGone ? <Alert kind="warning">{t('themes.draftGone', { key: draftGone })}</Alert> : null}
+      {builds}
 
       <section className="cc-card cc-stack" aria-labelledby="builtin-themes-title">
         <h2 className="cc-h2" id="builtin-themes-title">
@@ -959,7 +980,9 @@ export function ThemesPage() {
         />
       ) : null}
 
-      {bundleReview && shown === previewKey(bundleReview.key) && bundleReport ? <ReportView report={bundleReport} /> : null}
+      {saved && shown === previewKey(saved.key)
+        ? <ReportView report={saved.report} build />
+        : bundleReview && shown === previewKey(bundleReview.key) && bundleReport ? <ReportView report={bundleReport} /> : null}
 
       <ImportPanel themes={themes} onSaved={(key) => void showPreview(key)} />
 

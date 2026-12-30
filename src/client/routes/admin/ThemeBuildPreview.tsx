@@ -1,0 +1,80 @@
+import { useLayoutEffect, useState } from 'react';
+import { BUILD_PICTURES, themeBuildPicture, type BuildPicture, type ThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
+import { SHA256 } from '../../../shared/themePackage/bundle.ts';
+import { isPictureSlot, PICTURE_SLOTS, type PictureSlot, type ThemePictures } from '../../../shared/themePackage/slots.ts';
+import { urlFor } from '../../lib/api.ts';
+import { useI18n } from '../../lib/i18n.tsx';
+import { definitionFromPackage } from '../../themes/custom.tsx';
+import { removeCustomTheme, setCustomTheme } from '../../themes/registry.ts';
+import type { ThemeDefinition } from '../../themes/types.ts';
+import { ThemePackagePreview } from './Themes.tsx';
+
+export function ownPicture(id: string, picture: BuildPicture): string | undefined {
+  // Only an ID path segment, a known picture and a verified digest can reach img or CSS.
+  if (!id || id.length > 64 || id === '.' || id === '..' || !id.isWellFormed() ||
+      !BUILD_PICTURES.includes(picture.id) || picture.sha?.length !== 64 || !SHA256.test(picture.sha)) return undefined;
+  return urlFor(themeBuildPicture, { id, picture: picture.id, sha: picture.sha });
+}
+
+export function pictureSlot(id: string): { slot: PictureSlot; index: number } | undefined {
+  const suffix = /\.([0-2])$/u.exec(id);
+  const slot = suffix ? id.slice(0, -2) : id;
+  return isPictureSlot(slot) ? { slot, index: suffix ? Number(suffix[1]) : 0 } : undefined;
+}
+
+export function borrowedPicture(base: ThemeDefinition | null, id: string): string | undefined {
+  const info = pictureSlot(id);
+  if (!info) return undefined;
+  const source = base?.pictures[info.slot];
+  return typeof source === 'string' ? source : source?.[info.index];
+}
+
+export function buildPreview(base: ThemeDefinition, id: string, work: BuildPicture[]): ThemeDefinition {
+  const chosen = new Map(work.map((picture) => [picture.id, picture]));
+  const own = new Set<string>();
+  const pictures: ThemePictures = {};
+  const choose = (key: string) => {
+    const picture = chosen.get(key);
+    if (picture?.choice === 'own') {
+      const url = ownPicture(id, picture);
+      if (url) own.add(url);
+      return url;
+    }
+    return picture?.choice === 'base' ? borrowedPicture(base, key) : undefined;
+  };
+  for (const slot of PICTURE_SLOTS) {
+    if (slot === 'ambient.sprites' || slot === 'celebration.sprites') {
+      pictures[slot] = BUILD_PICTURES.filter((key) => key.startsWith(`${slot}.`)).map(choose).filter((url) => url !== undefined);
+    } else {
+      const url = choose(slot);
+      if (url) pictures[slot] = url;
+    }
+  }
+  const custom = base.custom!;
+  const { sceneEdges, derivedTokens, ...def } = base;
+  const band = chosen.get('topBand')?.choice === 'own' ? base.colors.surface : derivedTokens?.band;
+  return {
+    ...def, pictures,
+    ...(sceneEdges && pictures['scene.back'] && chosen.get('scene.back')?.choice === 'base' ? { sceneEdges } : {}),
+    ...(band && pictures.topBand ? { derivedTokens: { band } } : {}),
+    ...(Object.entries(pictures).some(([slot, url]) => slot.startsWith('mascot.') && typeof url === 'string' && own.has(url))
+      ? { mascotNameKey: 'themes.imported.mascot' as const } : {}),
+    custom: { ...custom, buildPictures: own },
+  };
+}
+
+export const buildBase = (pkg: ThemeBuild['package']): ThemeDefinition | null => definitionFromPackage(pkg, 'preview');
+
+export function BuildPreview({ definition }: { definition: ThemeDefinition | null }) {
+  const { t } = useI18n();
+  const [registered, setRegistered] = useState<string | null>(null);
+  const key = definition?.key;
+  useLayoutEffect(() => () => { if (key) removeCustomTheme(key); }, [key]);
+  useLayoutEffect(() => {
+    if (definition) setCustomTheme(definition);
+    setRegistered(definition?.key ?? null);
+  }, [definition]);
+  return definition && registered === definition.key
+    ? <ThemePackagePreview themeKey={registered} />
+    : definition ? null : <p role="status">{t('themes.build.previewUnavailable')}</p>;
+}

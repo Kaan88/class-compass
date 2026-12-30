@@ -181,5 +181,11 @@ export interface ThemeDefinition {
    * Set for an imported theme package (S14g): where it came from and its own names. Built-in themes
    * leave it out. Components never branch on it (use `useThemeLabels`).
    */
-  custom?: { base: BuiltinThemeKey; labels: ThemeLabels; status: 'draft' | 'enabled' | 'disabled' | 'preview' };
+  custom?: {
+    base: BuiltinThemeKey;
+    labels: ThemeLabels;
+    status: 'draft' | 'enabled' | 'disabled' | 'preview';
+    /** Exact local image addresses constructed by the admin build preview, never from package JSON. */
+    buildPictures?: ReadonlySet<string>;
+  };
 }
