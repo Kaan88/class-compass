@@ -57,6 +57,28 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath }: {
     }
   }
 
+  async function saveWithFallback() {
+    if (!data?.saveWithFallback || inFlight.current || q.isError) return;
+    inFlight.current = true;
+    setBusy(true);
+    setSaveBlocked(false);
+    setError(null);
+    try {
+      const result = await call(C.saveAssistantTheme, { ...input, version: data.version, acceptFallback: true });
+      setSaveBlocked(!result.saved);
+    } catch (reason) {
+      setError(errorText(t, reason));
+    } finally {
+      await refetch();
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  const refused = data?.failures.length ?? 0;
+  const charged = data?.failures.filter((p) => p.charged).length ?? 0;
+  const repeated = data?.failures.filter((p) => p.repeated).map((p) => p.name) ?? [];
+  const fallback = data?.saveWithFallback;
   const step = !data || data.mascot !== "ready" && !data.image ? "stepMascot"
     : data.save !== "waiting" ? "stepSave" : "stepOther";
   return (
@@ -69,13 +91,31 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath }: {
           <p role="status">{t(`assistantChat.flow.mascot.${data.mascot}`)}{" "}
             {t("assistantChat.flow.progress", { ready: data.ready, total: data.total })}</p>
           {data.image ? <img className="cc-assistant__mascot" src={data.image} alt={t("themes.build.picture.mascot.idle")} decoding="async" /> : null}
-          {data.failures.length ? (
+          {!data.working && refused > 0 ? (
+            <p role="status">
+              {t(refused === 1 ? "assistantChat.flow.refusedOne" : "assistantChat.flow.refused", { count: refused })}{" "}
+              {t(charged === 1 ? "assistantChat.flow.chargedOne" : "assistantChat.flow.charged", { count: charged })}{" "}
+              {t("assistantChat.flow.noAutoRetry")}
+            </p>
+          ) : null}
+          {refused > 0 ? (
             <ul className="cc-assistant__items">
               {data.failures.map((p) => <li key={p.name}><strong>{p.name}</strong>{p.reason ? `: ${p.reason}` : null}</li>)}
             </ul>
           ) : null}
+          {!data.working && data.save !== "saved" && repeated.length > 0 ? (
+            <div className="cc-stack">
+              <p>{t("assistantChat.flow.repeatRefusal", { pictures: repeated.join(", ") })}</p>
+              {buildPath ? <a className={buttonClass("secondary")} href={buildPath}>{t("assistantChat.flow.changeExtraWords")}</a> : null}
+            </div>
+          ) : null}
           {data.save === "saved" ? (
-            <p role="status">{t("assistantChat.flow.saved")}</p>
+            <>
+              <p role="status">{t("assistantChat.flow.saved")}</p>
+              {data.saveWarnings.length ? (
+                <ul className="cc-assistant__items">{data.saveWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+              ) : null}
+            </>
           ) : (
             <>
               {data.save === "blocked" || saveBlocked ? <Alert>{t("assistantChat.flow.notSaved")}</Alert> : null}
@@ -84,7 +124,19 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath }: {
                 <p>{t(!data.maker ? "assistantChat.flow.makerUnavailable" : "assistantChat.flow.allowanceUnavailable")}</p>
               ) : null}
               {data.actions.some((a) => a.kind === "other") ? <p>{t("assistantChat.flow.autoSave")}</p> : null}
+              {fallback ? (
+                <div id="assistant-theme-fallback">
+                  <p>{fallback.basePictures.length ? t(fallback.basePictures.length === 1 ? "assistantChat.flow.basePicturesOne" : "assistantChat.flow.basePictures",
+                    { count: fallback.basePictures.length, pictures: fallback.basePictures.join(", ") }) : t("assistantChat.flow.keepPictures")}</p>
+                  {fallback.baseMascot ? <p>{t("assistantChat.flow.baseMascot")}</p> : null}
+                </div>
+              ) : null}
               <div className="cc-row">
+                {fallback ? (
+                  <Button isDisabled={busy} aria-describedby="assistant-theme-fallback" onPress={() => void saveWithFallback()}>
+                    {t("assistantChat.flow.saveNow")}
+                  </Button>
+                ) : null}
                 {data.actions.map((a) => (
                   <Button key={a.kind} isDisabled={busy} variant={a.kind === "other" || data.mascot !== "ready" ? "primary" : "secondary"}
                     onPress={() => void make(a)}>

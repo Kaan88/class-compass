@@ -455,11 +455,12 @@ export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantT
   const args = parsed?.ok && isRecord(parsed.data) ? parsed.data : call.arguments;
   const plan = tool?.name === THEME_BUILD_MAKE ? call.picturePlan : undefined;
   const start = tool?.name === 'theme_build_start' ? (call as ThemeStartCall).startFlow : undefined;
-  const changes = readOnly || call.state === 'refused' ? [] : call.name === THEME_BUILD_MAKE
+  const startFailure = tool?.name === 'theme_build_start' ? (call as ThemeStartCall).themeStartFailure : undefined;
+  const changes = readOnly || call.state === 'refused' || startFailure ? [] : call.name === THEME_BUILD_MAKE
     ? plan ? picturePlanLines(look, plan) : []
     : [...changeLines(look, call.name, args, writtenAt),
       ...(start?.prompt ? [line('picturePrompts', 'list', '', [start.prompt])] : [])];
-  const theme = !!tool && THEME_PREVIEW_TOOLS.includes(call.name) && call.state !== 'refused' && !call.invalidArguments
+  const theme = !!tool && THEME_PREVIEW_TOOLS.includes(call.name) && call.state !== 'refused' && !call.invalidArguments && !startFailure
     && (call.name !== 'theme_build_change' || args.package !== undefined);
   let path: string | undefined;
   if (tool?.name.startsWith('theme_build_') && result && !result.isError && result.content.startsWith(RESULT_PREFIX)) {
@@ -475,7 +476,8 @@ export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantT
     ...(plan ? { pictureCount: plan.pictures.length, pictureLeft: plan.left, pictureLimited: plan.limited, pictureWaiting: plan.waiting } : {}),
     ...(start ? { pictureCount: 1, pictureLeft: start.left, target: pickText(start.name, look.locale) } : {}),
     ...(start?.buildId ? { themeFlow: true, themeBuildPath: themeBuildPath(start.buildId) } : path ? { themeBuildPath: path } : {}),
-    ...((call.state === 'refused' || result?.isError) && !!tool && (call.invalidArguments || tool.input.safeParse((resolved?.ok ? resolved.args : call.arguments)).success === false)
+    ...(startFailure ? { themeStartFailure: startFailure } : {}),
+    ...((call.state === 'refused' || result?.isError) && !!tool && (call.state === 'refused' && startFailure || call.invalidArguments || tool.input.safeParse((resolved?.ok ? resolved.args : call.arguments)).success === false)
       ? { argumentRefusal: true } : {}),
   };
 }
@@ -493,7 +495,7 @@ export function callTheme(ctx: RequestContext, input: { chatId: string; messageI
   const chat = loadChat(ctx, input.chatId);
   const msg = ctx.db.select().from(assistantMessages).where(and(eq(assistantMessages.id, input.messageId), eq(assistantMessages.chatId, chat.id))).get();
   const call = msg?.role === 'assistant' ? (msg.toolCallsJson ?? []).find((c) => c.id === input.callId) : undefined;
-  if (!call || !THEME_PREVIEW_TOOLS.includes(call.name) || call.state === 'refused' || call.invalidArguments || !assistantToolByName(user.role, call.name)) throw notFound('Theme');
+  if (!call || !THEME_PREVIEW_TOOLS.includes(call.name) || call.state === 'refused' || (call as ThemeStartCall).themeStartFailure || call.invalidArguments || !assistantToolByName(user.role, call.name)) throw notFound('Theme');
   const resolved = resolveAttachmentArgs(ctx.db, chat.id, call.name, call.arguments);
   const pkg = resolved.ok ? resolved.args.package : undefined;
   if (pkg === undefined || pkg === null) throw notFound('Theme');

@@ -67,7 +67,7 @@ import { DRAWING_STYLE, prepareThemeBuildMake, THEME_BUILD_MAKE } from '../mcp/t
 import { getSchoolSettings } from '../school/policy.ts';
 import type { Run, RunRegistry } from './runs.ts';
 import { unavailableReason } from './settings.ts';
-import { quoteThemeStart, THEME_BUILD_START, type ThemeStartCall } from './themeFlow.ts';
+import { quoteThemeStart, themeStartFailure, themeStartRefusal, THEME_BUILD_START, type ThemeStartCall } from './themeFlow.ts';
 import { alreadySaid, answerCode, appendMessage, callView, CardLookup, historyFor, messagesOf, resolveAttachmentArgs, type ChatRow, type MessageRow, type StoredNote } from './store.ts';
 
 /** When to summarise the earlier part of a chat (estimated tokens of the messages) and how much to keep as it is. Tests lower them. */
@@ -681,13 +681,16 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
         let refusal = refusalOf(db, s.chatId, tool, c, i, p);
         let picturePlan: AssistantToolCallJson['picturePlan'];
         let startFlow: ThemeStartCall['startFlow'];
+        let startFailure: ThemeStartCall['themeStartFailure'];
         if (!refusal && tool?.name === THEME_BUILD_START) {
           const resolved = resolveAttachmentArgs(db, s.chatId, tool.name, c.arguments);
           try {
             if (resolved.ok) startFlow = quoteThemeStart(ctx, resolved.args);
             else refusal = resolved.content;
           } catch (err) {
-            refusal = err instanceof AppError ? err.message : 'Not done: the server could not prepare the start card.';
+            const reason = err instanceof AppError ? themeStartFailure(err) : 'START_FAILED';
+            if (reason !== 'START_FAILED') startFailure = reason;
+            refusal = err instanceof AppError && !startFailure ? err.message : themeStartRefusal(reason);
           }
         }
         if (!refusal && tool?.name === THEME_BUILD_MAKE) {
@@ -708,6 +711,7 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
           arguments: c.arguments,
           ...(picturePlan ? { picturePlan } : {}),
           ...(startFlow ? { startFlow } : {}),
+          ...(startFailure ? { themeStartFailure: startFailure } : {}),
           ...(c.invalidArguments ? { invalidArguments: true as const } : {}),
           ...(c.signature ? { signature: c.signature } : {}),
           state: refusal || !tool ? 'refused' : tool.readOnly ? 'auto' : 'pending',

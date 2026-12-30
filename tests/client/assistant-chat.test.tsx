@@ -113,6 +113,62 @@ afterEach(() => {
 
 describe('S62 theme-build cards (THM-10)', () => {
   it.each([
+    ['en', /already in use/u, /without school, class or personal names/u],
+    ['tr', /zaten kullanımda/u, /okul, sınıf veya kişi adı kullanmayın/u],
+  ] as const)('explains a failed approved start on the card in %s', async (locale, keyTaken, nameInPrompt) => {
+    const current = detail();
+    const msg = current.messages[1]!;
+    answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({ messages: [{
+      ...msg, calls: ['THEME_KEY_TAKEN', 'NAME_IN_PROMPT'].map((failure) => ({
+        ...pendingCall, id: failure, tool: 'theme_build_start', state: 'approved', failed: true,
+        themeStartFailure: failure, pictureCount: 1, target: 'Owl Tower', changes: [],
+      })),
+    }] });
+    wrap(<AssistantChatPage area="admin" search={{ chat: CHAT }} />, locale);
+    const cards = await screen.findAllByTestId('assistant-card-decided');
+    expect(cards.map((c) => c.textContent)).toEqual([expect.stringMatching(keyTaken), expect.stringMatching(nameInPrompt)]);
+  });
+
+  it('THM-10: failed pictures show the paid result, repeat advice and an explicitly free draft save', async () => {
+    const current = detail();
+    const endpoint = '/api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build';
+    const buildPath = '/admin/themes?build=owl';
+    const msg = current.messages[1]!;
+    let saved = false;
+    answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({ messages: [{
+      ...msg, calls: [{ ...pendingCall, id: 'start-owl', tool: 'theme_build_start', state: 'approved',
+        failed: false, themeFlow: true, themeBuildPath: buildPath, pictureCount: 1, changes: [] }],
+    }] });
+    answers[`GET ${endpoint}`] = () => ({
+      version: 9, maker: 'maker', left: { today: 10, month: 30, build: 4 }, mascot: 'ready', image: null,
+      ready: 23, total: 25, working: 0, otherNeeded: 2, missing: ['Celebration picture 2', 'Sleepy mascot'],
+      failures: [
+        { name: 'Celebration picture 2', reason: 'Cut off', charged: true, repeated: true },
+        { name: 'Sleepy mascot', reason: 'Not made', charged: false, repeated: false },
+      ],
+      actions: saved ? [] : [{ kind: 'other', pictures: ['celebration.sprites.1', 'mascot.sleepy'], names: ['Celebration picture 2', 'Sleepy mascot'] }],
+      save: saved ? 'saved' : 'waiting',
+      saveWithFallback: saved ? null : { basePictures: ['Celebration picture 2', 'Sleepy mascot'], baseMascot: true },
+      saveWarnings: saved ? ['Example ground-picture warning'] : [],
+    });
+    answers[`POST ${endpoint}/save`] = () => { saved = true; return { saved: true }; };
+    wrap(<AssistantChatPage area="admin" search={{ chat: CHAT }} />);
+    const save = await screen.findByRole('button', { name: 'Save private draft now (free)' });
+    expect(screen.getByRole('button', { name: 'Make the other 2 pictures (paid)' })).toBeTruthy();
+    expect(screen.getByText(/2 pictures were refused.*1 of these attempts counted as a paid try.*won’t retry/u)).toBeTruthy();
+    expect(screen.getByText(/same reason: Celebration picture 2/u)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /change extra words/u }).getAttribute('href')).toBe(buildPath);
+    expect(screen.getByText(/2 places will use the base theme’s pictures: Celebration picture 2, Sleepy mascot/u)).toBeTruthy();
+    expect(screen.getByText(/base theme’s mascot for all five poses/u)).toBeTruthy();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    fireEvent.click(save);
+    expect(await screen.findByText('Example ground-picture warning')).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([{
+      path: endpoint + '/save', method: 'POST', input: { chatId: CHAT, messageId: BOT_MSG, callId: 'start-owl', version: 9, acceptFallback: true },
+    }]);
+  });
+
+  it.each([
     ['en', '3 pictures will be made. The school pays for each picture.', 'Look at the pictures', '1 item', 'Show what is sent', /the base picture stays/u],
     ['tr', '3 resim oluşturulacak. Okul her resim için ücret öder.', 'Resimlere bak', '1 öğe', 'Gönderilecek talimatları göster', /temel temanın resmi kalır/u],
   ] as const)('labels the cost, omitted pictures and folded instructions in %s without polling an old start card', async (locale, cost, link, singular, instructions, fallback) => {

@@ -121,6 +121,8 @@ test('Assistant: one explicit Yes, refused and ready mascot, server-counted paid
       const other = flow.getByRole('button', { name: /Make the other|Kalan .* resmi oluştur/u });
       await expect(retry).toBeVisible();
       await expect(flow.getByRole('status').first()).toContainText(/attempt failed|denemesi başarısız/u);
+      await expect(flow.getByText(lang === 'en' ? /1 of these attempts counted as a paid try/u : /1’i ücretli deneme olarak sayıldı/u)).toBeVisible();
+      await expect(flow.getByText(lang === 'en' ? /won’t retry these pictures on its own/u : /kendiliğinden yeniden denemez/u)).toBeVisible();
       await expect(other).toHaveCount(0);
       await capture(page, flow, 'mascot-refused', lang);
       await retry.click();

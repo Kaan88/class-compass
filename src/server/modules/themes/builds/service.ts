@@ -53,7 +53,7 @@ function onePictureAtATime<T>(work: () => Promise<T>): Promise<T> {
 const referencePicture = (picture: string) => C.needsIdleMascot(picture) ? 'mascot.idle' : picture === 'counter.filled' ? 'counter.empty' : null;
 type PictureMaker = Extract<ReturnType<typeof pictureReadiness>, { ready: true }>;
 const canSendReference = ({ row, model }: PictureMaker) => row.modelsJson.some((m) => m.name === model && m.imageReference === true);
-const makerTag = (maker: PictureMaker) => hashThemeAsset(Buffer.from(JSON.stringify([maker.row.id, maker.model, canSendReference(maker)])));
+export const makerTag = (maker: PictureMaker) => hashThemeAsset(Buffer.from(JSON.stringify([maker.row.id, maker.model, canSendReference(maker)])));
 
 function plannedReference(ctx: AppDeps, id: string, picture: string, rows: Map<string, Picture>, queued: Map<string, number>, supportsReference: boolean) {
   const anchor = referencePicture(picture);
@@ -156,7 +156,7 @@ export async function getThemeBuild(ctx: RequestContext, { id }: In<typeof C.get
   return { ...build, bandColor: band ? await bandGround(band) : null };
 }
 
-function assertFreeKey(db: Db, key: string) {
+export function assertFreeKey(db: Db, key: string) {
   if (isStored(db, key) || db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.key, key)).get()) {
     throw conflict('A theme or build with this key exists', { reason: 'THEME_KEY_TAKEN' });
   }

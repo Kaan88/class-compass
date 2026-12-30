@@ -1,19 +1,20 @@
 /** THM-10: the Assistant's two human decisions. No model or model-supplied arguments on the picture buttons. */
-import { eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/assistantChat.ts';
 import * as B from '../../../shared/contracts/themeBuilds.ts';
 import { validateThemePackage } from '../../../shared/themePackage/validate.ts';
 import { tx } from '../../db/client.ts';
-import { assistantMessages, themeBuildJobs, themeBuilds, type AssistantToolCallJson } from '../../db/schema.ts';
-import { hashThemeAsset } from '../files/themePicture.ts';
+import { assistantMessages, customThemes, themeBuildJobs, themeBuildPictures, themeBuilds, type AssistantToolCallJson } from '../../db/schema.ts';
 import { requireUser, type RequestContext } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../../lib/errors.ts';
+import { translate } from '../../lib/i18n.ts';
 import { pictureAllowance, pictureReadiness } from '../aiConnections/service.ts';
 import { buildFailureWords, outstandingBuildPictures } from '../mcp/tools.ts';
 import { buildPrompt } from '../themes/builds/pictures.ts';
-import { createThemeBuild, getThemeBuild, makeBuildPictures, saveThemeBuild } from '../themes/builds/service.ts';
+import { promptGuard } from '../themes/builds/privacy.ts';
+import { assertFreeKey, createThemeBuild, getThemeBuild, makeBuildPictures, makerTag, saveThemeBuild } from '../themes/builds/service.ts';
 import { assertAvailable } from './settings.ts';
 import { buildPictureLabel, loadChat } from './store.ts';
 
@@ -24,7 +25,19 @@ type Quote = {
   buildId?: string; autoSave?: boolean;
 };
 // Stored in the existing call's JSON, not the provider history and not a new database column.
-export type ThemeStartCall = AssistantToolCallJson & { startFlow?: Quote };
+type StartFailure = z.infer<typeof C.ThemeStartFailure>;
+export type ThemeStartCall = AssistantToolCallJson & { startFlow?: Quote; themeStartFailure?: StartFailure };
+
+export function themeStartFailure(error: AppError): StartFailure {
+  const reason = (error.details as { reason?: unknown } | undefined)?.reason;
+  return reason === 'NAME_IN_PROMPT' || reason === 'THEME_KEY_TAKEN' ? reason : 'START_FAILED';
+}
+
+export function themeStartRefusal(reason: StartFailure): string {
+  const fix = reason === 'NAME_IN_PROMPT' ? 'Use generic picture descriptions, without school, class or personal names.'
+    : reason === 'THEME_KEY_TAKEN' ? 'Choose an unused theme key.' : 'Check the design and the build page before proposing a new start.';
+  return `Not done (${reason}): no theme was started or picture queued. ${fix}`;
+}
 type CallRef = z.infer<typeof C.assistantThemeFlow.input>;
 type FlowView = z.infer<typeof C.assistantThemeFlow.output>;
 
@@ -35,10 +48,10 @@ export function quoteThemeStart(ctx: RequestContext, args: Record<string, unknow
   if (B.picturesAvailable(left) < 1) throw invalid('There is no picture allowance left. Nothing was started.');
   const { pkg } = validateThemePackage(typeof args.package === 'string' ? args.package : JSON.stringify(args.package));
   if (!pkg) throw invalid('The theme design did not pass validation.');
-  // The same opaque maker tag the build endpoint will require at queue time (D-346).
-  const reference = ready.row.modelsJson.some((m) => m.name === ready.model && m.imageReference === true);
-  const maker = hashThemeAsset(Buffer.from(JSON.stringify([ready.row.id, ready.model, reference])));
   const texts = B.createThemeBuild.input.shape.texts.parse(args.texts);
+  promptGuard(ctx.db)(...Object.values(texts));
+  assertFreeKey(ctx.db, pkg.key);
+  const maker = makerTag(ready);
   const { prompt } = buildPrompt(MASCOT, pkg, texts, '', { reference: false });
   return { key: pkg.key, name: pkg.name, maker, left, opId: newId(), prompt };
 }
@@ -86,9 +99,33 @@ function loadFlow(ctx: RequestContext, ref: CallRef) {
   return { quote, id: quote.buildId, user };
 }
 
+/** Use only known warning codes and slot labels, never raw validation diagnostics. */
+function savedWarnings(ctx: RequestContext, b: B.ThemeBuild): string[] {
+  if (b.savedRevision === null) return [];
+  const row = ctx.db.select({ report: customThemes.reportJson }).from(customThemes)
+    .where(and(eq(customThemes.key, b.key), eq(customThemes.revision, b.savedRevision))).get();
+  const warnings = row?.report.warnings;
+  if (!Array.isArray(warnings)) return [];
+  const { locale } = requireUser(ctx);
+  return warnings.flatMap((warning) => {
+    if (warning?.code === 'BUILD_PARTIAL_MASCOT') return [translate(locale, 'themes.issue.BUILD_PARTIAL_MASCOT')];
+    if (warning?.code === 'BUILD_GROUND_LEFT_OUT') {
+      const slot: unknown = warning.params?.slot;
+      if (slot === 'pattern' || slot === 'texture' || slot === 'topBand') {
+        return [translate(locale, 'themes.issue.BUILD_GROUND_LEFT_OUT', { slot: buildPictureLabel(locale, slot) })];
+      }
+    }
+    return [];
+  });
+}
+
 function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   const { locale } = requireUser(ctx);
   const offered = b.pictures.filter((p) => B.pictureOffered(p.id, { scheme: b.package.scheme === 'dark' ? 'dark' : 'light' }));
+  // The projected choice 'base' also means "no own file yet"; only a stored choice is a decision.
+  const decisions = new Set(ctx.db.select({ id: themeBuildPictures.picture, choice: themeBuildPictures.choice })
+    .from(themeBuildPictures).where(eq(themeBuildPictures.buildId, b.id)).all()
+    .filter((p) => p.choice === 'none' || p.choice === 'base').map((p) => p.id));
   const pending = outstandingBuildPictures(b);
   const idle = offered.find((p) => p.id === MASCOT);
   const mascot = !idle ? 'empty' : idle.state === 'queued' || idle.state === 'making' ? 'working'
@@ -98,7 +135,7 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   const actions: FlowView['actions'] = [];
   const left = B.picturesAvailable(b.left);
   const other = offered.filter((p) => p.id !== MASCOT && !B.DERIVED_PICTURES.includes(p.id) &&
-    (pending.includes(p) || p.state === 'failed' && p.choice !== 'none'));
+    !decisions.has(p.id) && (pending.includes(p) || p.state === 'failed'));
   if (!b.working && b.key === quote.key && b.maker && b.savedRevision === null) {
     if (idle && left >= 1) actions.push({ kind: 'mascot', pictures: [MASCOT], names: [label(MASCOT)] });
     // The build queue orders the empty counter before the filled one and waits for the reference.
@@ -107,14 +144,37 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
       actions.push({ kind: 'other', pictures: other.map((p) => p.id), names: other.map((p) => label(p.id)) });
     }
   }
-  const missing = offered.filter((p) => !p.sha || p.choice !== 'own' || p.state === 'failed');
+  const scene = offered.find((p) => p.id === 'scene.back');
+  const missing = offered.filter((p) => !decisions.has(p.id) && (!p.sha || p.state === 'failed') &&
+    !(p.id === 'scene.strip' && decisions.has('scene.back')));
+  // A strip is derived; it is not a second outstanding job if its scene failed.
+  const onlyFailures = missing.length > 0 && missing.every((p) =>
+    p.state === 'failed' || p.id === 'scene.strip' && scene?.state === 'failed');
   const save = b.key !== quote.key ? 'blocked' : b.savedRevision !== null ? 'saved'
     : quote.autoSave && !b.working && !missing.length ? 'ready' : 'waiting';
+  let saveWithFallback: FlowView['saveWithFallback'] = null;
+  if (save === 'waiting' && !b.working && onlyFailures && mascot === 'ready' && idle?.choice === 'own') {
+    // Match buildBundle: a mix of mascot choices falls back to the base for all five poses.
+    const poses = offered.filter((p) => p.id.startsWith('mascot.'));
+    const baseMascot = new Set(poses.map((p) => p.choice)).size > 1;
+    const basePictures = offered.filter((p) => p.choice === 'base' || baseMascot && poses.includes(p)).map((p) => label(p.id));
+    saveWithFallback = { basePictures, baseMascot };
+  }
+  const failed = offered.filter((p) => p.state === 'failed' && !decisions.has(p.id));
+  const jobs = failed.length ? ctx.db.select({
+    picture: themeBuildJobs.picture, failure: themeBuildJobs.failure, reservedDay: themeBuildJobs.reservedDay, refunded: themeBuildJobs.refunded,
+  }).from(themeBuildJobs).where(and(eq(themeBuildJobs.buildId, b.id), eq(themeBuildJobs.state, 'failed')))
+    .orderBy(desc(themeBuildJobs.seq)).all() : [];
+  const failures = failed.map((p) => {
+    const matching = jobs.filter((job) => job.picture === p.id && job.failure === p.failure);
+    const latest = matching[0];
+    return { name: label(p.id), reason: buildFailureWords(p, locale),
+      charged: !!latest && latest.reservedDay !== null && !latest.refunded, repeated: matching.length > 1 };
+  });
   actions.sort((a, b) => Number(a.kind === 'mascot') - Number(b.kind === 'mascot'));
   return { version: b.version, maker: b.maker, left: b.left, mascot, image, ready: b.ready, total: b.total, working: b.working, otherNeeded: other.length,
-    missing: missing.map((p) => label(p.id)), failures: offered.filter((p) => p.state === 'failed').map((p) => ({
-      name: label(p.id), reason: buildFailureWords(p, locale),
-    })), actions, save };
+    missing: missing.map((p) => label(p.id)), failures, actions, save, saveWithFallback,
+    saveWarnings: save === 'saved' ? savedWarnings(ctx, b) : [] };
 }
 
 export async function themeFlowStatus(ctx: RequestContext, ref: CallRef) {
@@ -154,7 +214,8 @@ export async function saveThemeFlow(ctx: RequestContext, input: z.infer<typeof C
   if (view.save === 'saved') return { saved: true };
   const row = ctx.db.select().from(themeBuilds).where(eq(themeBuilds.id, id)).get();
   if (row?.savedRevision != null && row.key === quote.key) return { saved: true };
-  if (view.save !== 'ready' || view.version !== input.version || row?.version !== view.version) return { saved: false };
+  const allowed = input.acceptFallback ? view.saveWithFallback !== null : view.save === 'ready';
+  if (!allowed || view.version !== input.version || row?.version !== view.version) return { saved: false };
   // No replacement argument, only the first save. If two tabs race during bundling, the service's
   // version check inhibits the later write. If another draft already exists it cannot be replaced.
   try {

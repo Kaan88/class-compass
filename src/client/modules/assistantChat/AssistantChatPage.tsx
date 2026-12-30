@@ -1077,7 +1077,7 @@ function ActivityLine({ call: c }: { call: AssistantCallView }) {
   const { t } = useI18n();
   const text =
     c.state === "refused"
-      ? t("assistantChat.state.refused")
+      ? c.themeStartFailure ? t(`assistantChat.startFailure.${c.themeStartFailure}`) : t("assistantChat.state.refused")
       : c.failed
         ? t("assistantChat.activity.failed", { tool: toolLabel(t, c.tool) })
         : c.target
@@ -1154,7 +1154,7 @@ function ChangeCard({ call: c }: { call: AssistantCallView }) {
       ? c.failed === null
         ? t("assistantChat.state.approvedRunning")
         : c.failed
-          ? t("assistantChat.state.approvedFailed")
+          ? c.themeStartFailure ? t(`assistantChat.startFailure.${c.themeStartFailure}`) : t("assistantChat.state.approvedFailed")
           : t(c.themeFlow ? "assistantChat.flow.started" : "assistantChat.state.approved")
       : c.state === "declined"
         ? t("assistantChat.state.declined")
