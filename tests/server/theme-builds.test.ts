@@ -136,16 +136,19 @@ function holdCalls() {
 
 const THROTTLED = 'an invented bronze trim';
 function holdThrottledCalls() {
-  const calls: { tracked: boolean; answered: boolean; send: (refusal?: string) => void }[] = [];
+  const calls: { tracked: boolean; answered: boolean; send: (refusal?: string, status?: number | 'lost answer') => void }[] = [];
   fake.override = (req, res) => {
     if (!req.path.includes('/images/')) return false;
     const entry = {
       tracked: !!req.body?.prompt?.includes(THROTTLED), answered: false,
-      send: (refusal?: string) => {
+      send: (refusal?: string, status: number | 'lost answer' = 429) => {
         if (entry.answered) return;
         entry.answered = true;
-        if (refusal) res.writeHead(429, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code: refusal } }));
-        else fake.answer(req, res);
+        if (status === 'lost answer') res.destroy();
+        else if (refusal) {
+          const error = refusal === 'background' ? { code: 'unsupported_value', param: 'background' } : { code: refusal };
+          res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error }));
+        } else fake.answer(req, res);
       },
     };
     calls.push(entry);
@@ -368,8 +371,18 @@ describe('S61 theme build server', () => {
       res.writeHead(400).end('{}');
       return true;
     };
+    const preview = picture(b, 'counter.filled');
+    expect(preview.reference).toBe('missing');
+    expect(preview.prompt).not.toContain('Match the empty counter');
     const queued: ThemeBuild = await ok(make(b, ['counter.filled', 'counter.empty']));
-    expect(picture(queued, 'counter.filled').reference).toBe('sent');
+    const [anchor, dependent] = jobs(b.id);
+    expect(anchor?.picture).toBe('counter.empty');
+    expect(dependent).toMatchObject({ picture: 'counter.filled', referenceSeq: anchor?.seq });
+    const planned = picture(queued, 'counter.filled');
+    expect(planned.reference).toBe('sent');
+    expect(planned.prompt).toBe(dependent?.prompt);
+    expect(planned.prompt).toContain('Match the empty counter');
+    expect(planned.prompt).not.toBe(preview.prompt);
     const finished = await complete(b.id);
     expect(picture(finished, 'counter.empty').failure).toBe('provider');
     expect(picture(finished, 'counter.filled')).toMatchObject({ failure: 'cancelled', attempts: 0 });
@@ -472,6 +485,76 @@ describe('S61 theme build server', () => {
     expect(posted()).toHaveLength(PICTURES_AT_ONCE + (resumed ? 2 : 0));
     expect(jobs(b.id)).toHaveLength(slots.length);
     expect(trackedJob().state).toBe(resumed ? 'ready' : 'failed');
+  });
+
+  it.each(['Stop before 429', 'HTTP 402 before 429', 'Stop before background refusal'] as const)(
+    'does not resend an in-flight refusal after cancellation: %s', async (scenario) => {
+      let b = await create();
+      const slots = ['mascot.idle', ...independent.filter((id) => id !== 'mascot.idle').slice(0, 2)];
+      // All in flight: cancellation cannot be inferred from a cancelled queue row.
+      b = await ok(s.admin.patch(pic(b.id, 'mascot.idle'), { note: THROTTLED }));
+      const before = totalUsage(), calls = holdThrottledCalls();
+      const creditRefusal = scenario === 'HTTP 402 before 429';
+      const backgroundRefusal = scenario === 'Stop before background refusal';
+      try {
+        await ok(make(b, slots));
+        await vi.waitFor(() => expect(calls).toHaveLength(slots.length));
+        expect(totalUsage() - before).toBe(slots.length);
+        if (creditRefusal) {
+          calls.find((c) => !c.tracked)!.send('payment_required', 402);
+          await vi.waitFor(() => expect(jobs(b.id).slice(1).filter((job) => job.failure === 'rateLimited')).toHaveLength(1));
+        } else {
+          const stopped: ThemeBuild = await ok(s.admin.post(`${route(b.id)}/cancel`));
+          expect(stopped.working).toBe(slots.length);
+        }
+
+        calls.find((c) => c.tracked)!.send(backgroundRefusal ? 'background' : 'rate_limit_exceeded', backgroundRefusal ? 400 : 429);
+        await vi.waitFor(() => expect(jobs(b.id)[0]?.refunded || calls.length > slots.length).toBe(true));
+        expect(calls).toHaveLength(slots.length);
+        expect(jobs(b.id)[0]).toMatchObject({ state: 'failed', failure: backgroundRefusal ? 'provider' : 'rateLimited', refunded: true });
+        expect(totalUsage() - before).toBe(creditRefusal ? 1 : 2);
+      } finally {
+        fake.override = null;
+        calls.forEach((c) => c.send());
+      }
+      const done = await complete(b.id);
+      expect(slots.slice(1).filter((id) => picture(done, id).state === 'ready')).toHaveLength(creditRefusal ? 1 : 2);
+      expect(done.used).toBe(creditRefusal ? 1 : 2);
+      expect(posted()).toHaveLength(slots.length);
+    },
+  );
+
+  it('keeps a queued 429 put-back refunded across crash recovery without re-sending it', async () => {
+    let b = await create();
+    const slots = independent.slice(0, PICTURES_AT_ONCE + 1), opId = randomUUID();
+    b = await ok(s.admin.patch(pic(b.id, slots[0]!), { note: THROTTLED }));
+    const before = totalUsage(), calls = holdThrottledCalls();
+    try {
+      await ok(make(b, slots, opId));
+      await vi.waitFor(() => expect(calls).toHaveLength(PICTURES_AT_ONCE));
+      calls.find((c) => c.tracked)!.send('rate_limit_exceeded');
+      await vi.waitFor(() => expect(jobs(b.id)[0]).toMatchObject({ state: 'queued', refunded: true }));
+      expect(totalUsage() - before).toBe(PICTURES_AT_ONCE - 1);
+      const snapshot = jobs(b.id);
+      await env.app.close();
+      // Restore the durable queue as it looked before graceful shutdown, to exercise startup recovery.
+      for (const { seq, state, failure } of snapshot) {
+        env.db.update(themeBuildJobs).set({ state, failure }).where(eq(themeBuildJobs.seq, seq)).run();
+      }
+      env.app = await buildApp(env.deps);
+      await env.app.ready();
+      const restored = await get(b.id);
+      expect(picture(restored, slots[0]!)).toMatchObject({ failure: 'cancelled', attempts: 1 });
+      for (const id of slots.slice(1, -1)) expect(picture(restored, id).failure).toBe('uncertain');
+      expect(picture(restored, slots.at(-1)!)).toMatchObject({ failure: 'cancelled', attempts: 0 });
+      expect(restored.used).toBe(PICTURES_AT_ONCE - 1);
+      expect(totalUsage() - before).toBe(PICTURES_AT_ONCE - 1);
+      expect((await ok(make(b, slots, opId))).working).toBe(0);
+      expect(posted()).toHaveLength(PICTURES_AT_ONCE);
+    } finally {
+      fake.override = null;
+      calls.forEach((c) => c.send());
+    }
   });
 
   it('does not put back a HTTP 429 when no other job is running', async () => {
@@ -706,6 +789,32 @@ describe('S61 theme build server', () => {
     expect(posted()).toHaveLength(1);
   });
 
+  it.each([408, 500, 'lost answer'] as const)('cancels only its own request on an uncertain provider answer: %s', async (outcome) => {
+    let b = await create();
+    const before = totalUsage(), slots = independent.slice(0, PICTURES_AT_ONCE + 2);
+    const tracked = slots[0]!, waiting = slots[PICTURES_AT_ONCE]!, unrelated = slots[PICTURES_AT_ONCE + 1]!;
+    b = await ok(s.admin.patch(pic(b.id, tracked), { note: THROTTLED }));
+    const calls = holdThrottledCalls();
+    try {
+      await ok(make(b, slots.slice(0, -1)));
+      await ok(make(await get(b.id), [unrelated]));
+      await vi.waitFor(() => expect(calls).toHaveLength(PICTURES_AT_ONCE));
+      const call = calls.find((entry) => entry.tracked)!;
+      call.send('provider_error', outcome);
+      await vi.waitFor(() => expect(jobs(b.id)[0]?.failure).toBe('uncertain'));
+      expect(jobs(b.id)[0]).toMatchObject({ state: 'failed', refunded: false });
+      expect(jobs(b.id)[PICTURES_AT_ONCE]).toMatchObject({ picture: waiting, failure: 'cancelled', reservedDay: null });
+    } finally {
+      fake.override = null;
+      calls.forEach((c) => c.send());
+    }
+    const done = await complete(b.id);
+    for (const id of [...slots.slice(1, PICTURES_AT_ONCE), unrelated]) expect(picture(done, id).state).toBe('ready');
+    expect(done.used).toBe(PICTURES_AT_ONCE + 1);
+    expect(totalUsage() - before).toBe(PICTURES_AT_ONCE + 1);
+    expect(posted()).toHaveLength(PICTURES_AT_ONCE + 1);
+  });
+
   it('keeps paid pictures counted on a write failure and stops buying the queued part of that request', async () => {
     const b = await create(), before = totalUsage();
     const slots = independent.slice(0, PICTURES_AT_ONCE + 1);
@@ -810,6 +919,29 @@ describe('S61 theme build server', () => {
     await ok(make(edited, ['illustration.lockScreen']));
     expect(picture(await complete(b.id), 'illustration.lockScreen').state).toBe('ready');
     expect(posted()[0]?.body.prompt).toMatch(/\bart\b/iu);
+  });
+
+  it('allows capitalised artwork words with a name prefix but still blocks whole Turkish endings', async () => {
+    for (const name of ['Can', 'Su', 'Ada', 'Deniz', 'Ali', 'Elif']) {
+      await addStudent(s.teacherA, s.c3a.id, { fullName: `${name} Fablewood` });
+    }
+    const b = await create(), slot = pic(b.id, 'counter.empty');
+    // Check each input independently so a false positive does not hide the rest.
+    const words = ['Canlı renkler', 'Suluboya, pastel tonlar', 'Denizaltı', 'Denizci bir kedi', 'Candle light', 'Sunshine', 'Canoe', 'Alice in a garden'];
+    expect(await Promise.all(words.map(async (note) => (await s.admin.patch(slot, { note })).status))).toEqual(words.map(() => 200));
+    for (const marker of ['Elifin', 'Denizin', 'Canla', 'Adanın']) {
+      assertNameRefusal(await s.admin.patch(slot, { note: marker }), marker);
+    }
+  });
+
+  it('blocks name parts split by straight and curly apostrophes, but not single letters', async () => {
+    await addStudent(s.teacherA, s.c3a.id, { fullName: "O'Brien Fablewood" });
+    await addStudent(s.teacherA, s.c3a.id, { fullName: 'D’Marlowe Fablewood' });
+    const b = await create(), slot = pic(b.id, 'counter.empty');
+    expect((await s.admin.patch(slot, { note: 'O ve D biçimli kabuklar' })).status).toBe(200);
+    for (const marker of ["O'Brien", 'O’Brien', 'Brien', 'D’Marlowe', "D'Marlowe", 'Marlowe']) {
+      assertNameRefusal(await s.admin.patch(slot, { note: marker }), marker);
+    }
   });
 
   it('separates two administrators’ daily counts and shares the monthly limit', async () => {

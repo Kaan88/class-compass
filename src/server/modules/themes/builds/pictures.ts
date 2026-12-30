@@ -188,7 +188,9 @@ export function finishPicture(picture: string, source: Buffer): Promise<Buffer> 
     const minimum = buildPictureMinimum(slot);
     if (width < minimum.w || height < minimum.h) throw new UnusablePicture('Source picture is too small');
     if (kind === 'cutout') {
-      const cutout = await fitCutout(image, size, slot.startsWith('mascot.'), slot.startsWith('counter.'));
+      const cutout = await fitCutout(image, size, {
+        mascot: slot.startsWith('mascot.'), counter: slot.startsWith('counter.'), clearHoles: slot === 'counter.empty',
+      });
       if (cutout === 'cutOff') throw new CutOffPicture('Subject is cut off at the source picture edge');
       if (!cutout) throw new UnusablePicture('No usable cut-out found');
       return encode(slot, cutout);

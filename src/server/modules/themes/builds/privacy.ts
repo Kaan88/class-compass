@@ -7,7 +7,7 @@ import { getSchoolSettings } from '../../school/policy.ts';
 
 const PSEUDONYM = new RegExp(PSEUDONYM_TEXT.source, 'u');
 const CAPITAL_WORD = /(?<![\p{L}\p{M}\p{N}])[\p{Lu}\p{Lt}][\p{L}\p{M}\p{N}]*/gu;
-const CASE_END = new RegExp(SUFFIX + '$', 'u');
+const CASE_END = new RegExp('^' + SUFFIX + '$', 'u');
 const CLASS_CODE = /(?<![\p{L}\p{M}\p{N}])(\p{N}+)[\s/\p{Pd}]*(\p{L})(?![\p{L}\p{M}\p{N}])/gu;
 const classCode = (digits: string, letter: string) => digits + foldSameLength(letter);
 const normal = (s: string) => s.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
@@ -30,7 +30,7 @@ export function promptGuard(db: Db) {
   const names = [...labels.map((r) => r.fullName), ...people.map((r) => r.fullName).filter((name) => /\S\s+\S/u.test(name))];
   const full = new NameScrubber(names.map((name) => row(normal(name), 'full')));
   const parts = new Set(people.flatMap((p) => [p.fullName, p.givenNames ?? '', p.familyName ?? '']
-    .flatMap((name) => normal(name).split(/[\s\p{Pd}]+/u))).filter((part) => [...part].length > 1).map(foldSameLength));
+    .flatMap((name) => normal(name).split(/[\s\p{Pd}'’]+/u))).filter((part) => [...part].length > 1).map(foldSameLength));
   // The shared scrubber skips one-character names. Treat a one-character class/school label
   // as printed (so a class called "A" does not match the English article "a").
   const shortLabels = new Set(labels.map((label) => normal(label.fullName).trim()).filter((name) => [...name].length === 1));

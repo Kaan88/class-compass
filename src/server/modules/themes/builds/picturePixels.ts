@@ -45,7 +45,7 @@ function groundKey(data: Buffer, ground: number[]) {
   };
 }
 
-function removeGround(data: Buffer, { width, height }: Dimensions, counter: boolean) {
+function removeGround(data: Buffer, { width, height }: Dimensions, clearHoles: boolean) {
   const border = [];
   for (let x = 0; x < width; x++) border.push(x, (height - 1) * width + x);
   for (let y = 1; y < height - 1; y++) border.push(y * width, y * width + width - 1);
@@ -81,7 +81,7 @@ function removeGround(data: Buffer, { width, height }: Dimensions, counter: bool
   if (edgeIsCutOff(data, { width, height })) return 'cutOff';
   if (uniform < 0.9) return false;
 
-  if (counter || key.strong) {
+  if (clearHoles || key.strong) {
     // Do not pick out neutral features (e.g. white eyes or a belly) in ordinary artwork.
     // Solid colour pockets need a small hard-key core before we feather their edges as well.
     const checked = seen.slice();
@@ -205,7 +205,9 @@ function subjectBounds(data: Buffer, { width, height }: Dimensions): Crop | unde
   return { left, top, width: right - left + 1, height: bottom - top + 1 };
 }
 
-export async function fitCutout(image: Sharp, { w, h }: Size, mascot: boolean, counter: boolean): Promise<Sharp | 'cutOff' | undefined> {
+export async function fitCutout(image: Sharp, { w, h }: Size, { mascot, counter, clearHoles }: {
+  mascot: boolean; counter: boolean; clearHoles: boolean;
+}): Promise<Sharp | 'cutOff' | undefined> {
   // Inspect the whole oriented source before trimming. Even a tiny slot needs enough edge detail to tell a tip from a cut.
   let { data, info } = await image.clone().resize(Math.max(512, w), Math.max(512, h), { fit: 'inside', withoutEnlargement: true })
     .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -218,7 +220,7 @@ export async function fitCutout(image: Sharp, { w, h }: Size, mascot: boolean, c
       ({ data, info } = await image.resize(w, h, { fit: 'inside' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true }));
     }
   } else {
-    const keyed = removeGround(data, info, counter);
+    const keyed = removeGround(data, info, clearHoles);
     if (keyed === 'cutOff') return keyed;
     if (!keyed) return undefined;
   }

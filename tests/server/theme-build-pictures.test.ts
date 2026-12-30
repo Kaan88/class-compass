@@ -238,6 +238,20 @@ describe('THM-10 picture finishing', () => {
     expect(pixels[3]).toBe(0);
   });
 
+  it('preserves a painted white centre of a filled counter but clears the opening of an empty one', async () => {
+    const source = await sharp(svg(512, 512, `
+      <rect width="512" height="512" fill="white"/>
+      <circle cx="256" cy="256" r="150" fill="#3b3761"/>
+      <circle cx="256" cy="256" r="105" fill="white"/>`)).png().toBuffer();
+    for (const [id, expectedAlpha] of [['counter.filled', 255], ['counter.empty', 0]] as const) {
+      const { data, info } = await sharp(await finishPicture(id, source)).raw().toBuffer({ resolveWithObject: true });
+      const centre = (Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * 4;
+      expect(data[centre + 3], id).toBe(expectedAlpha);
+      if (expectedAlpha) expect(data.subarray(centre, centre + 3)).toEqual(Buffer.from([255, 255, 255]));
+      expect(data[3]).toBe(0);
+    }
+  });
+
   it.each(cutoutCases)('keys only the painted ground: $label', async ({ subject, ground, label }) => {
     const source = await cutoutSource(subject, ground);
     const request = finishPicture(subject === 'ring' ? 'counter.empty' : 'mascot.idle', source);

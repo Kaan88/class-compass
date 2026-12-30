@@ -217,7 +217,7 @@ export function updateBuildPicture(ctx: RequestContext, input: In<typeof C.updat
   return getThemeBuild(ctx, input);
 }
 
-const runners = new WeakMap<Db, () => void>();
+const runners = new WeakMap<Db, { wake: () => void; noRetry: Set<number> }>();
 
 export function makeBuildPictures(ctx: RequestContext, input: In<typeof C.makeBuildPictures>) {
   const requestedBy = admin(ctx);
@@ -268,14 +268,21 @@ export function makeBuildPictures(ctx: RequestContext, input: In<typeof C.makeBu
     bump(ctx, build.id);
     logChange(ctx, build.id, 'make', { count: queued.length, pictures: queued });
   });
-  runners.get(ctx.db)?.();
+  runners.get(ctx.db)?.wake();
   return getThemeBuild(ctx, input);
 }
 
 function cancelQueued(db: Db, id: string, requestId?: string) {
-  return db.update(themeBuildJobs).set({ state: 'failed', failure: 'cancelled' }).where(and(
-    eq(themeBuildJobs.buildId, id), eq(themeBuildJobs.state, 'queued'), requestId === undefined ? undefined : eq(themeBuildJobs.requestId, requestId),
-  )).run().changes;
+  const scope = and(eq(themeBuildJobs.buildId, id), requestId === undefined ? undefined : eq(themeBuildJobs.requestId, requestId));
+  const changes = db.update(themeBuildJobs).set({ state: 'failed', failure: 'cancelled' })
+    .where(and(scope, eq(themeBuildJobs.state, 'queued'))).run().changes;
+  // Let calls in flight settle, but never send them again. Restart recovery fails them anyway.
+  const noRetry = runners.get(db)?.noRetry;
+  if (noRetry) {
+    const making = db.select({ seq: themeBuildJobs.seq }).from(themeBuildJobs).where(and(scope, eq(themeBuildJobs.state, 'making'))).all();
+    for (const { seq } of making) noRetry.add(seq);
+  }
+  return changes;
 }
 
 export function cancelBuildPictures(ctx: RequestContext, input: In<typeof C.cancelBuildPictures>) {
@@ -508,7 +515,7 @@ function callFailure(error: unknown): Failure {
 
 type PictureDiagnostic = Pick<AiCallError, 'failure' | 'detail' | 'httpStatus' | 'providerHint'> & { model: string };
 
-async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry: PictureDiagnostic) => void, waitForAnother: () => boolean) {
+async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry: PictureDiagnostic) => void, noRetry: Set<number>, waitForAnother: () => boolean) {
   const { db } = deps;
   const user = job.requestedBy ? db.select().from(users).where(eq(users.id, job.requestedBy)).get() : null;
   if (!user || user.role !== 'admin' || user.disabledAt !== null) {
@@ -590,13 +597,14 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry:
         log({ failure, detail, httpStatus, providerHint, model });
       }
       const failure = callFailure(error);
-      const retry = failure === 'provider' && background === 'transparent' && !signal.aborted &&
+      const canRetry = !signal.aborted && !noRetry.has(job.seq);
+      const retry = failure === 'provider' && background === 'transparent' && canRetry &&
         (row.type === 'openai' || row.type === 'openaiCompatible') && isGptImageModel(model) &&
         error instanceof AiCallError && error.httpStatus === 400 && !mayHaveCharged(error) && error.providerHint?.split(' ').includes('background') &&
         user.id === db.select({ id: users.id }).from(users).where(and(eq(users.id, user.id), eq(users.role, 'admin'), sql`${users.disabledAt} is null`)).get()?.id &&
         db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.id, build.id)).get();
       const uncharged = !mayHaveCharged(error);
-      const putBack = uncharged && !signal.aborted && error instanceof AiCallError && error.sent &&
+      const putBack = uncharged && canRetry && error instanceof AiCallError && error.sent &&
         error.httpStatus === 429 && !creditRefusal(error) && waitForAnother();
       tx(db, () => {
         if (uncharged) {
@@ -605,7 +613,7 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry:
             .where(eq(themeBuildJobs.seq, job.seq)).run();
         }
         if (putBack) bump(ctx, job.buildId);
-        else if (!retry) failJob(ctx, job, failure);
+        else if (!retry) failJob(ctx, job, failure, failure === 'uncertain');
       });
       if (putBack) return 'putBack';
       if (!retry) return;
@@ -635,6 +643,7 @@ export function startThemeBuildRunner(deps: AppDeps, report: (code: string, deta
   recover(true);
 
   const running = new Map<number, Promise<void>>();
+  const noRetry = new Set<number>();
   const putBacks = new Map<number, number>();
   let waitingFor = new Set<number>();
   const pauseForAnother = (seq: number) => {
@@ -674,7 +683,7 @@ export function startThemeBuildRunner(deps: AppDeps, report: (code: string, deta
           )).orderBy(themeBuildJobs.seq).get();
           if (!job) break;
           let putBack = false;
-          const task = runJob(deps, job, abort.signal, (detail) => report('THEME_BUILD_PROVIDER_FAILURE', detail), () => pauseForAnother(job.seq))
+          const task = runJob(deps, job, abort.signal, (detail) => report('THEME_BUILD_PROVIDER_FAILURE', detail), noRetry, () => pauseForAnother(job.seq))
             .then((result) => { putBack = result === 'putBack'; }).catch(() => {
             report('THEME_BUILD_JOB_FAILED');
             try {
@@ -687,6 +696,7 @@ export function startThemeBuildRunner(deps: AppDeps, report: (code: string, deta
             } catch { report('THEME_BUILD_STATE_FAILED'); }
           }).finally(() => {
             running.delete(job.seq);
+            noRetry.delete(job.seq);
             if (!putBack) {
               putBacks.delete(job.seq);
               if (waitingFor.has(job.seq)) waitingFor.clear();
@@ -698,7 +708,7 @@ export function startThemeBuildRunner(deps: AppDeps, report: (code: string, deta
       } catch { report('THEME_BUILD_QUEUE_FAILED'); }
     });
   };
-  runners.set(db, wake);
+  runners.set(db, { wake, noRetry });
   return async () => {
     abort.abort();
     runners.delete(db);
