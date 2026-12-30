@@ -21,7 +21,7 @@ import type { ServerResponse } from 'node:http';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { assistantMessages, auditEvents, classes, customThemes, users } from '../../src/server/db/schema.ts';
-import { capabilityLines } from '../../src/server/modules/assistantChat/agent.ts';
+import { ASSISTANT_TUNING, capabilityLines } from '../../src/server/modules/assistantChat/agent.ts';
 import { settleRuns } from '../../src/server/modules/assistantChat/routes.ts';
 import { messageText } from '../../src/server/modules/assistantChat/service.ts';
 import { audit } from '../../src/server/lib/audit.ts';
@@ -30,6 +30,7 @@ import { callView, CardLookup, changeLines } from '../../src/server/modules/assi
 import { THEME_PURGE_ACTION } from '../../src/server/modules/themes/service.ts';
 import { assistantPrivacy, assistantTools, runAssistantTool, toolSchema } from '../../src/server/modules/mcp/assistant.ts';
 import * as aiHttp from '../../src/server/modules/aiConnections/http.ts';
+import { usageOf } from '../../src/server/modules/aiConnections/service.ts';
 import { prepareThemeBuildMake } from '../../src/server/modules/mcp/tools.ts';
 import { themeBuildPath } from '../../src/shared/contracts/themeBuilds.ts';
 import { translate } from '../../src/shared/i18n/index.ts';
@@ -41,7 +42,7 @@ import { PACKAGE_LIMITS } from '../../src/shared/themePackage/limits.ts';
 import { SOUND_EVENTS } from '../../src/shared/themePackage/tokens.ts';
 import { scopesForRole, TEACHER_SCOPES } from '../../src/shared/mcp.ts';
 import { FAKE_KEYS, FakeProvider } from '../ai-fake.ts';
-import { lastToolResult, script } from '../assistant-fake.ts';
+import { lastToolResult, openAiReply, script } from '../assistant-fake.ts';
 import { makeEnv, type Client, type TestEnv } from '../helpers.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
@@ -57,6 +58,7 @@ const themeWith = (key: string, en = 'Autumn Leaves', tr = 'Sonbahar Yaprakları
 let env: TestEnv;
 let s: School;
 let fake: FakeProvider;
+let connectionId: string;
 
 beforeAll(async () => {
   fake = new FakeProvider();
@@ -78,7 +80,8 @@ beforeAll(async () => {
   env = await makeEnv({}, { aiProviderUrls: { anthropic: base, openai: `${base}/v1`, gemini: base, openrouter: `${base}/api/v1`, chatgpt: `${base}/chatgpt`, chatgptToken: `${base}/chatgpt/token` } });
   s = await buildSchool(env);
   const conn = await ok(s.admin.post('/api/admin/ai-connections', { type: 'openai', name: 'School model', models: ['fake-chat'], apiKey: FAKE_KEYS.openai, kvkkConfirmed: true }));
-  await ok(s.admin.put('/api/admin/ai-connection-settings', { defaultConnectionId: conn.id, defaultModel: 'fake-chat' }));
+  connectionId = conn.id;
+  await ok(s.admin.put('/api/admin/ai-connection-settings', { defaultConnectionId: connectionId, defaultModel: 'fake-chat' }));
 });
 afterAll(async () => {
   await settleRuns(env.app);
@@ -183,11 +186,23 @@ describe('the scope rule (D-196)', () => {
 });
 
 describe('long theme work in one answer (S62, D-347)', () => {
-  const ask = async (text: string) => {
-    const chat = await ok(s.admin.post(`${API}/chats`, {}));
-    return events(s.admin, (await ok(s.admin.post(`${API}/chats/${chat.id}/messages`, { text }))).runId);
+  let previousIp: string | undefined;
+  beforeAll(() => {
+    // Keep these messages out of the per-address limit used by the attachment tests.
+    previousIp = s.admin.ip;
+    s.admin.ip = '192.0.2.62';
+  });
+  afterAll(() => {
+    s.admin.ip = previousIp;
+  });
+
+  const newChat = () => ok(s.admin.post(`${API}/chats`, {}));
+  const ask = async (text: string, chatId?: string) => {
+    const id = chatId ?? (await newChat()).id;
+    return events(s.admin, (await ok(s.admin.post(`${API}/chats/${id}/messages`, { text }))).runId);
   };
-  const look = () => ({ calls: [{ name: 'theme_schema', args: {} }] });
+  const schemas = (count: number) => ({ calls: Array.from({ length: count }, () => ({ name: 'theme_schema', args: {} })) });
+  const look = () => schemas(1);
 
   it('a model that calls one tool per reply gets from the guide to its card without being asked again', async () => {
     await withAssistant(async () => {
@@ -204,13 +219,129 @@ describe('long theme work in one answer (S62, D-347)', () => {
 
   it('a model that never stops calling tools is still stopped, and never loses the request it works on', async () => {
     await withAssistant(async () => {
-      const seen = script(fake, [look]);
+      // Use a small result so this tests the round limit independently of the size limit.
+      const seen = script(fake, [() => ({ calls: [{ name: 'theme_build_status', args: {} }] })]);
       expect(endOf(await ask('Go on for ever.'))).toMatchObject({ end: 'complete', reason: 'ASSISTANT_MAX_ROUNDS' });
-      // Far over the size at which older messages are summarised: the running turn is not summarised away.
       expect(seen).toHaveLength(ASSISTANT_MAX_ROUNDS);
       for (const r of seen) expect(r.body.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content)).toEqual(['Go on for ever.']);
       expect(seen.at(-1)!.body.messages.filter((m: any) => m.role === 'tool')).toHaveLength(ASSISTANT_MAX_ROUNDS - 1);
     });
+  });
+
+  it.each([1, 10])('caps the running turn with %i schema calls per round, preserving the request and tool results', async (count) => {
+    await withAssistant(async () => {
+      const chat = await newChat();
+      const request = 'Look up the theme schema.';
+      const seen = script(fake, [() => schemas(count)]);
+      expect(endOf(await ask(request, chat.id))).toMatchObject({ end: 'complete', reason: 'ASSISTANT_MAX_ROUNDS' });
+      expect(seen.length).toBeGreaterThan(1);
+      expect(seen.length).toBeLessThan(count === 1 ? ASSISTANT_MAX_ROUNDS : 3);
+      for (const [i, r] of seen.entries()) {
+        expect(r.body.tools).toBeDefined(); // No compaction of the running turn.
+        expect(r.body.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content)).toEqual([request]);
+        expect(r.body.messages.filter((m: any) => m.role === 'tool')).toHaveLength(i * count);
+      }
+      // Try a new message with an empty summary so we can inspect the entire history after the limit.
+      const next = script(fake, [(body) => body.tools ? { text: 'We can continue.' } : {}]);
+      expect(endOf(await ask('Continue.', chat.id))).toMatchObject({ end: 'complete', reason: null });
+      const history = next.at(-1)!.body.messages;
+      const calls = history.flatMap((m: any) => (m.tool_calls ?? []).map((c: any) => c.id));
+      const results = history.filter((m: any) => m.role === 'tool').map((m: any) => m.tool_call_id);
+      expect(calls).toHaveLength(seen.length * count);
+      expect(results).toEqual(calls);
+    });
+  });
+
+  it('counts the work before Yes as part of the resumed answer', async () => {
+    await withAssistant(async () => {
+      const chat = await newChat();
+      const seen = script(fake, [
+        () => schemas(10),
+        () => ({ calls: [{ id: 'draft', name: 'import_theme_draft', args: { package: themeWith('resume-limit') } }] }),
+        () => schemas(10),
+        () => ({ text: 'This request would be too large.' }),
+      ]);
+      const before = await ask('Prepare a recolour.', chat.id);
+      expect(endOf(before).end).toBe('awaiting');
+      const card = before.find((e) => e.call?.id === 'draft');
+      const resumed = await ok(s.admin.post(`${API}/chats/${chat.id}/messages/${card.messageId}/calls/draft`, { approve: true }));
+      expect(endOf(await events(s.admin, resumed.runId))).toMatchObject({ end: 'complete', reason: 'ASSISTANT_MAX_ROUNDS' });
+      expect(seen).toHaveLength(3);
+      expect(seen[2]!.body.messages.filter((m: any) => m.role === 'tool')).toHaveLength(11);
+      expect(lastToolResult(seen[2]!.body)).toMatchObject({ key: 'resume-limit', status: 'draft' });
+    });
+  });
+
+  it.each(['tool round', 'compaction'])('rechecks the monthly budget after a %s (D-179)', async (step) => {
+    const old = { ...ASSISTANT_TUNING };
+    Object.assign(ASSISTANT_TUNING, { compactAtTokens: 100, keepRecentTokens: 20 });
+    try {
+      await withAssistant(async () => {
+        const chat = await newChat();
+        if (step === 'compaction') {
+          script(fake, [() => ({ text: 'An earlier answer.' })]);
+          await ask(`Earlier message. ${'x'.repeat(500)}`, chat.id);
+        }
+        const { monthInputTokens, monthOutputTokens } = usageOf(env.deps, connectionId, null);
+        const path = `/api/admin/ai-connections/${connectionId}`;
+        await ok(s.admin.patch(path, { monthlyTokenBudget: monthInputTokens + monthOutputTokens + 1 }));
+        try {
+          const seen = script(fake, [(body) => body.tools ? look() : { text: 'Summary.' }]);
+          expect(endOf(await ask('Read the schema.', chat.id))).toMatchObject({ end: 'error', reason: 'AI_NO_CONNECTION' });
+          expect(seen).toHaveLength(1);
+          expect(Boolean(seen[0]!.body.tools)).toBe(step === 'tool round');
+        } finally {
+          await ok(s.admin.patch(path, { monthlyTokenBudget: null }));
+        }
+      });
+    } finally {
+      Object.assign(ASSISTANT_TUNING, old);
+    }
+  });
+
+  it('honours Stop in a later tool round', async () => {
+    await withAssistant(async () => {
+      const chat = await newChat();
+      const pending = Promise.withResolvers<() => void>();
+      let calls = 0;
+      fake.override = (r, res) => {
+        if (!r.path.endsWith('/chat/completions')) return false;
+        calls += 1;
+        if (calls === 2) pending.resolve(() => openAiReply(res, look()));
+        else openAiReply(res, look());
+        return true;
+      };
+      const { runId } = await ok(s.admin.post(`${API}/chats/${chat.id}/messages`, { text: 'Read the schema.' }));
+      const reply = await pending.promise;
+      try {
+        await ok(s.admin.post(`${API}/runs/${runId}/cancel`));
+      } finally {
+        reply();
+      }
+      expect(endOf(await events(s.admin, runId))).toMatchObject({ end: 'cancelled', reason: null });
+      expect(calls).toBe(2);
+    });
+  });
+
+  it('tries an empty summary only once per answer even when the model calls several tools', async () => {
+    const old = { ...ASSISTANT_TUNING };
+    Object.assign(ASSISTANT_TUNING, { compactAtTokens: 100, keepRecentTokens: 20 });
+    try {
+      await withAssistant(async () => {
+        const chat = await newChat();
+        script(fake, [() => ({ text: 'An earlier answer.' })]);
+        await ask(`An earlier message. ${'x'.repeat(500)}`, chat.id);
+        let rounds = 0;
+        const seen = script(fake, [(body) => !body.tools ? {} : rounds++ < 2 ? look() : { text: 'Done.' }]);
+        expect(endOf(await ask('Read the schema.', chat.id))).toMatchObject({ end: 'complete', reason: null });
+        expect(seen.filter((r) => !r.body.tools)).toHaveLength(1);
+        const replies = seen.filter((r) => r.body.tools);
+        expect(replies).toHaveLength(3);
+        expect(replies.at(-1)!.body.messages.filter((m: any) => m.role === 'user')).toHaveLength(2);
+      });
+    } finally {
+      Object.assign(ASSISTANT_TUNING, old);
+    }
   });
 });
 
@@ -228,6 +359,25 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
       expect((await prepareThemeBuildMake(envOf, { id: BUILD_ID, group: 'missing' })).pictures).toEqual(['pattern', 'scene.back']);
       expect((await prepareThemeBuildMake(envOf, { id: BUILD_ID, pictures: ['topBand'] })).pictures).toEqual(['topBand']);
       await expect(prepareThemeBuildMake(envOf, { id: BUILD_ID, pictures: ['texture'] })).rejects.toThrow('not offered');
+      expect(builds.make).not.toHaveBeenCalled();
+    } finally {
+      builds.restore();
+    }
+  });
+
+  it('offers other mascot poses when the resting mascot is set to No picture', async () => {
+    const builds = mockThemeBuildEndpoints();
+    try {
+      const idle = builds.b.pictures.find((p) => p.id === 'mascot.idle')!;
+      Object.assign(idle, { state: 'empty', sha: null, choice: 'none' });
+      builds.b.pictures.push({ ...idle, id: 'mascot.cheer', choice: 'base', reference: 'missing' });
+      const user = env.db.select().from(users).where(eq(users.id, s.adminUser.id)).get()!;
+      const ctx = { ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } as const };
+      const toolEnv = { app: env.app, ctx };
+      expect(await prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' }))
+        .toMatchObject({ pictures: ['mascot.cheer'], waiting: false });
+      idle.choice = 'base';
+      await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow('Make the resting mascot first');
       expect(builds.make).not.toHaveBeenCalled();
     } finally {
       builds.restore();
@@ -288,10 +438,28 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
         expect((await attempt()).isError).toBe(false);
         expect(builds.make).toHaveBeenLastCalledWith({ id: BUILD_ID, pictures: plan.pictures, opId: plan.opId, version: builds.b.version, maker: plan.maker });
 
+        // Another batch uses part of the allowance while this card is open. Retry the original two,
+        // even though four could now be made: another picture has also become eligible.
+        const left = builds.b.left;
+        builds.b.left = { today: 4, month: 4, build: 4 };
+        builds.b.pictures.find((slot) => slot.id === 'texture')!.state = 'empty';
+        builds.b.version++;
+        conflict();
+        const previous = builds.make.mock.calls.length;
+        expect((await attempt()).isError).toBe(false);
+        expect(builds.make.mock.calls.slice(previous)).toEqual([
+          [{ id: BUILD_ID, pictures: ['pattern', 'topBand'], opId: plan.opId, version: plan.version, maker: plan.maker }],
+          [{ id: BUILD_ID, pictures: ['pattern', 'topBand'], opId: plan.opId, version: builds.b.version, maker: plan.maker }],
+        ]);
+        builds.b.left = left;
+
         const changed = builds.b.pictures.find((slot) => slot.id === 'pattern')!;
         for (const [edit, reason] of [
           [{ prompt: 'A changed request' }, 'BUILD_CHANGED'],
           [{ state: 'ready' }, 'BUILD_CHANGED'],
+          [{ reference: 'missing' }, 'BUILD_CHANGED'],
+          [{ choice: 'none' }, 'BUILD_CHANGED'],
+          [{ sha: SHA_MARKER }, 'BUILD_CHANGED'],
           [{ id: 'texture' }, 'BUILD_CHANGED'],
           [{ maker: 'another-maker' }, 'BUILD_MAKER_CHANGED'],
           [{ left: { ...builds.b.left, today: 1 } }, 'BUILD_LIMIT_CHANGED'],

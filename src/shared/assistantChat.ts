@@ -46,6 +46,8 @@ export const ASSISTANT_CHATS_MAX = 500;
  * from a model that calls one tool per reply; going on after a stop may read the guide again (D-347).
  */
 export const ASSISTANT_MAX_ROUNDS = 24;
+/** Estimated input tokens from the newest user message onward, including its tool work (D-347). */
+export const ASSISTANT_MAX_TURN_TOKENS = 120_000;
 /** Tool calls the server runs from one model reply (more are refused). */
 export const ASSISTANT_MAX_CALLS_PER_ROUND = 10;
 

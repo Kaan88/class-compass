@@ -11,7 +11,7 @@
  *    (`runAssistantTool`: callEndpoint, the privacy gate, audit with `via_token_id` = `assistant:<chat>`);
  *    a tool that changes anything is stored as `pending` and the run ends with `awaiting`: only the
  *    teacher's Yes on its card runs it (`answerCall`), with the arguments the server holds.
- * 4. Rounds repeat until the model answers without tools (or `ASSISTANT_MAX_ROUNDS`).
+ * 4. Rounds repeat until the model answers without tools or reaches a round or running-turn size limit.
  *
  * Output limit (2026-11-12, D-196 note): a reply may use `ASSISTANT_TUNING.maxOutputTokens`, because a
  * theme package is long and a model that thinks first spends part of the limit on hidden reasoning (DeepSeek
@@ -37,13 +37,14 @@
  * says `EFFORT_LEFT_OUT`). With a level, an Anthropic
  * reply's thinking blocks go back with its tool results during the run (`thinkingById`).
  *
- * Bound: a round sends at most 12 requests. The limits are 65,536, 32,768, 16,384, 8,192 and 4,096, each asked at
+ * Bound: a round sends at most 12 answer requests, plus at most one summary request per run. The output limits are
+ * 65,536, 32,768, 16,384, 8,192 and 4,096, each asked at
  * most twice (10), plus one retry without thinking blocks (once per run) and one after an early end (once per
  * round). All of them come before anything was shown, and the limit and a left-out level stay for the next rounds.
  */
 import type { FastifyInstance } from 'fastify';
 import { and, eq, isNull } from 'drizzle-orm';
-import { ASSISTANT_MAX_CALLS_PER_ROUND, ASSISTANT_MAX_ROUNDS, PSEUDONYM_TEXT } from '../../../shared/assistantChat.ts';
+import { ASSISTANT_MAX_CALLS_PER_ROUND, ASSISTANT_MAX_ROUNDS, ASSISTANT_MAX_TURN_TOKENS, PSEUDONYM_TEXT } from '../../../shared/assistantChat.ts';
 import { localDate } from '../../../domain/dates.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { assistantChats, assistantMessages, sessions, users, type AssistantToolCallJson } from '../../db/schema.ts';
@@ -71,8 +72,12 @@ import { alreadySaid, answerCode, appendMessage, callView, CardLookup, historyFo
 /** When to summarise the earlier part of a chat (estimated tokens of the messages) and how much to keep as it is. Tests lower them. */
 export const ASSISTANT_TUNING = { compactAtTokens: 40_000, keepRecentTokens: 12_000, maxOutputTokens: 65_536 };
 
-/** A rough token estimate (about four characters a token) for the compaction decision. */
-const estimate = (msgs: ChatMessage[]) => Math.ceil(msgs.reduce((n, m) => n + m.content.length + ('toolCalls' in m && m.toolCalls ? JSON.stringify(m.toolCalls).length : 0) + 20, 0) / 4);
+/** A rough token estimate (about four characters a token). Thinking blocks replace the whole assistant message. */
+const estimate = (msgs: ChatMessage[]) => Math.ceil(msgs.reduce((n, m) => {
+  const size = m.role !== 'assistant' ? m.content.length : m.thinkingTurn ? JSON.stringify(m.thinkingTurn).length
+    : m.content.length + (m.reasoning?.length ?? 0) + (m.toolCalls ? JSON.stringify(m.toolCalls).length : 0);
+  return n + size + 20;
+}, 0) / 4);
 
 type Usage = { inputTokens: number; outputTokens: number };
 /** Failures where the provider was never asked (no key, address refused, the connection paused, over budget or not available). */
@@ -254,7 +259,7 @@ class TextStream {
  * is summarised by the model (no tools; the summary is stored as sent, pseudonyms and all) and only the
  * recent part goes on as messages. The cut is always before a teacher's message, so a tool call and its
  * result stay together. The newest teacher's message and all work on it stay as they are, however long: a run
- * must never lose the request it is working on.
+ * must never lose the request it is working on. Returns true if a summary was requested, even if empty.
  */
 async function maybeCompact(
   deps: AppDeps,
@@ -265,9 +270,9 @@ async function maybeCompact(
   signal: AbortSignal,
   scrub: (r: MessageRow) => string,
   summaryFor: (chat: ChatRow, rows: MessageRow[]) => string | null,
-): Promise<ChatRow> {
+): Promise<boolean> {
   const history = historyFor(chat, rows);
-  if (estimate(history) + Math.ceil((chat.summary?.length ?? 0) / 4) <= ASSISTANT_TUNING.compactAtTokens) return chat;
+  if (estimate(history) + Math.ceil((chat.summary?.length ?? 0) / 4) <= ASSISTANT_TUNING.compactAtTokens) return false;
   const live = rows.filter((r) => r.seq > chat.summarySeq);
   // Keep the newest messages within the budget, starting at a teacher's message.
   let kept = 0;
@@ -278,7 +283,7 @@ async function maybeCompact(
     if (kept > ASSISTANT_TUNING.keepRecentTokens && cutIndex < live.length) break;
     cutIndex = i;
   }
-  if (cutIndex <= 0) return chat;
+  if (cutIndex <= 0) return false;
   const older = live.slice(0, cutIndex);
   const transcript = older
     .map((r) => (r.role === 'user' ? `Teacher: ${scrub(r)}` : r.role === 'assistant' ? `Assistant: ${scrub(r)}` : `Tool ${r.toolName ?? ''} result: ${scrub(r).slice(0, 2000)}`))
@@ -311,10 +316,11 @@ async function maybeCompact(
     // Counted also when the summary failed, was blocked or was stopped (an estimate when no usage arrived).
     recordTokens(deps, conn.connection.id, user.id, usageOrEstimate(usage, { system, messages }, { text: summary, reasoningChars }, failed));
   }
-  if (!summary.trim()) return chat;
-  const summarySeq = older[older.length - 1]!.seq;
-  deps.db.update(assistantChats).set({ summary: summary.trim(), summarySeq }).where(eq(assistantChats.id, chat.id)).run();
-  return { ...chat, summary: summary.trim(), summarySeq };
+  if (summary.trim()) {
+    const summarySeq = older[older.length - 1]!.seq;
+    deps.db.update(assistantChats).set({ summary: summary.trim(), summarySeq }).where(eq(assistantChats.id, chat.id)).run();
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------- the loop
@@ -427,6 +433,7 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
   let maxTokens = Math.max(ASSISTANT_TUNING.maxOutputTokens, DEFAULT_MAX_TOKENS);
   // The round already asked again after the provider stopped its stream early (`STREAM_ENDED`, once per round).
   let retriedRound = -1;
+  let triedCompaction = false;
   /**
    * The model's hidden reasoning for each assistant message with tool calls in this run, by message id
    * (D-203): DeepSeek requires it back on those messages during the tool loop. Kept only for the
@@ -469,15 +476,25 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
       if (stop) return finish('error', stop);
       // Paused, over budget or removed since the message was sent: stop before the next request.
       connection = connectionForUse(ctx, connection.id, model).row;
-      let chat = db.select().from(assistantChats).where(eq(assistantChats.id, s.chatId)).get();
+      const chat = db.select().from(assistantChats).where(eq(assistantChats.id, s.chatId)).get();
       if (!chat) return finish('error', 'NOT_FOUND');
-      chat = await maybeCompact(ctx, chat, messagesOf(db, chat.id), { connection, model }, user, run.abort.signal, scrub, summaryFor);
       const rows = messagesOf(db, chat.id);
       const keepReasoning = sendsReasoningBack(connection.type);
       const system = systemPrompt(ctx, user, p.mode, summaryFor(chat, rows));
       if (system !== lastSystem) thinkingById.clear();
       lastSystem = system;
       const history = historyFor(chat, rows.map(forProvider), keepReasoning ? reasoningById : undefined, thinkingById);
+      // Include work from before a Yes on a card. Stop before sending, not by dropping calls or results.
+      const turnStart = history.findLastIndex((m) => m.role === 'user');
+      if (estimate(history.slice(Math.max(0, turnStart))) > ASSISTANT_MAX_TURN_TOKENS) {
+        return finish('complete', 'ASSISTANT_MAX_ROUNDS');
+      }
+      if (!triedCompaction && await maybeCompact(ctx, chat, rows, { connection, model }, user, run.abort.signal, scrub, summaryFor)) {
+        triedCompaction = true;
+        // Compaction uses tokens and may have taken a while. Recheck all gates before the reply.
+        round -= 1;
+        continue;
+      }
       const messageId = newId();
       const text = new TextStream(p, (t) => a.registry.emit(run, { type: 'text', messageId, text: t }));
       const calls: ToolCall[] = [];
