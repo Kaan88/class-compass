@@ -238,6 +238,9 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
       maker.releaseBar();
 
       await expect(ready(card('Empty counter piece'))).toBeVisible({ timeout: 60_000 });
+      // A picture that finishes between the page's last refresh and the press changes the build: the server then
+      // answers 409 and the page repeats the request (tests/client/admin-theme-builds.test.tsx). Ask on a settled build.
+      await expect(page.getByText(/pictures waiting or being made$/u)).toHaveCount(0, { timeout: 60_000 });
       await make(button(card('Filled counter piece'), 'Make: Filled counter piece'), 1);
       await expect(count(BUILD_PICTURES.length - 1)).toBeVisible({ timeout: 60_000 });
       await expect(page.getByText(/pictures waiting or being made$/u)).toHaveCount(0, { timeout: 60_000 });
