@@ -3,7 +3,7 @@
  * key: the slot comes from the active theme (the class theme on the classroom display, a ThemeScope
  * for previews and the catalogue).
  */
-import { createContext, useContext, useEffect, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import type { ThemeKey } from '../../shared/themes.ts';
 import { getDisplay, motionAllowed, soundsAllowed, useDisplay, type DisplayState } from '../lib/display.ts';
 import { useI18n } from '../lib/i18n.tsx';
@@ -182,7 +182,8 @@ export function Mascot({
   const level = useDecoLevel(theme);
   const anim = useThemeMotion(motion ?? 'celebrate', Boolean(motion), def.key);
   const src = slotPicture(def, `mascot.${pose}`, level);
-  if (!src) return null;
+  const [failed, onError] = usePictureError(src);
+  if (!src || failed) return null;
   return (
     <img
       className={['cc-mascot', anim.className].filter(Boolean).join(' ')}
@@ -191,6 +192,7 @@ export function Mascot({
       data-animate={anim.style.animation ? 'true' : 'false'}
       style={anim.style}
       src={src}
+      onError={onError}
       width={size}
       height={size}
       alt={label ?? ''}
@@ -224,6 +226,13 @@ export function useWarmMascot(which: 'all' | 'celebrate' = 'all', theme?: ThemeK
   }, [key]);
 }
 
+/** A failed decoration takes no space. A different address can be tried. */
+export function usePictureError(src: string | null) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (failed !== null && failed !== src) setFailed(null);
+  return [failed !== null && failed === src, () => setFailed(src)] as const;
+}
+
 /**
  * A theme illustration (lock screen, empty state, threshold, start/end lesson, celebration). Always decorative. The
  * slot at the app's size from Balanced (S56a, D-320); without art, the theme's own mascot pose (lock screen sleepy,
@@ -236,6 +245,8 @@ export function ThemeIllustration({ name, theme, width = 200, motion }: { name: 
   const anim = useThemeMotion(motion ?? 'celebrate', Boolean(motion), def.key);
   const slot = `illustration.${name}` as const;
   const src = slotPicture(def, slot, level);
+  const [failed, onError] = usePictureError(src);
+  if (failed) return null;
   if (src) {
     const painted = (
       <img
@@ -245,6 +256,7 @@ export function ThemeIllustration({ name, theme, width = 200, motion }: { name: 
         data-animate={anim.style.animation ? 'true' : 'false'}
         style={anim.style}
         src={src}
+        onError={onError}
         width={width}
         height={(width * 140) / 200}
         alt=""

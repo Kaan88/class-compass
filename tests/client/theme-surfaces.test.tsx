@@ -25,7 +25,7 @@ import { ScorerApp } from '../../src/client/scorer/ScorerApp.tsx';
 import StudentStrip from '../../src/client/student/StudentStrip.tsx';
 import { ThemeStrip } from '../../src/client/student/StudentApp.tsx';
 import { STRIP_DEFAULTS, themeTokens } from '../../src/client/themes/css.ts';
-import { ThemeIllustration } from '../../src/client/themes/index.tsx';
+import { Mascot, ThemeIllustration } from '../../src/client/themes/index.tsx';
 import { THEMES } from '../../src/client/themes/registry.ts';
 import { forcedDecoLevel, setReviewState, type ReviewPatch } from '../../src/client/themes/reviewState.ts';
 import { ThemeScene } from '../../src/client/themes/Scene.tsx';
@@ -267,6 +267,47 @@ describe('student page strip and idle mascot (THM-7)', () => {
     expect(Object.fromEntries(themeTokens(THEMES.explorer))).toMatchObject({ '--cc-strip-strength': String(STRIP_DEFAULTS.strength), '--cc-strip-position': '80%' });
     expect(vars({})).toMatchObject({ '--cc-strip-strength': String(STRIP_DEFAULTS.strength), '--cc-strip-position': `${STRIP_DEFAULTS.position}%` });
     expect(vars({ stripStrength: 1, stripPosition: 20 })).toMatchObject({ '--cc-strip-strength': '1', '--cc-strip-position': '20%' });
+  });
+});
+
+describe('failed decorative pictures (THM-7)', () => {
+  it('hides a failed mascot or illustration until it has a different URL', () => {
+    pictureTheme('full');
+    const { container } = render(<><Mascot pose="idle" /><ThemeIllustration name="emptyState" /></>);
+    fireEvent.error(container.querySelector('.cc-mascot')!);
+    fireEvent.error(container.querySelector('.cc-illustration')!);
+    expect(container.innerHTML).toBe('');
+    act(() => pictureTheme('full'));
+    expect(container.innerHTML).toBe('');
+    act(() => pictureTheme('full', { pictures: { 'mascot.idle': P('new-idle'), 'illustration.emptyState': P('new-empty') } }));
+    expect([...container.querySelectorAll('img')].map((img) => img.getAttribute('src'))).toEqual([P('new-idle'), P('new-empty')]);
+    act(() => pictureTheme('full'));
+    expect([...container.querySelectorAll('img')].map((img) => img.getAttribute('src'))).toEqual([PICTURES['mascot.idle'], PICTURES['illustration.emptyState']]);
+  });
+
+  it('collapses a scene-only strip after an error and draws the replacement', () => {
+    const { container, rerender } = render(<StudentStrip scene={P('strip')} mascot={false} />);
+    fireEvent.error(container.querySelector('img')!);
+    expect(container.innerHTML).toBe('');
+    rerender(<StudentStrip scene={P('new-strip')} mascot={false} />);
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(P('new-strip'));
+  });
+
+  it('leaves just working decoration in the strip and collapses it if both pictures fail', () => {
+    pictureTheme('full');
+    const css = document.createElement('style');
+    css.textContent = readFileSync('src/client/styles/themes/surfaces.css', 'utf8');
+    document.head.append(css);
+    try {
+      const { container } = render(<StudentStrip scene={P('strip')} mascot />);
+      fireEvent.error(container.querySelector('.cc-student-strip__scene')!);
+      expect(container.querySelector('.cc-mascot')).not.toBeNull();
+      expect(getComputedStyle(screen.getByTestId('student-strip')).display).toBe('flex');
+      fireEvent.error(container.querySelector('.cc-mascot')!);
+      expect(getComputedStyle(screen.getByTestId('student-strip')).display).toBe('none');
+    } finally {
+      css.remove();
+    }
   });
 });
 

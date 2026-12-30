@@ -104,6 +104,10 @@
   mask-image: linear-gradient(to right, transparent, black min(3rem, 7%), black calc(100% - min(3rem, 7%)), transparent), linear-gradient(to bottom, transparent, black 1.25rem, black calc(100% - 1.25rem), transparent);
   mask-composite: intersect;
 }
+.cc-student-strip__mascot:empty,
+.cc-student-strip:has(> .cc-student-strip__mascot:only-child:empty) {
+  display: none;
+}
 .cc-student-strip__mascot {
   flex: none;
   margin-inline: auto 0.4rem;
