@@ -127,8 +127,8 @@ function savedWarnings(ctx: RequestContext, b: B.ThemeBuild): string[] {
 function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   const { locale } = requireUser(ctx);
   const idleChoice = b.pictures.find((p) => p.id === MASCOT)?.choice;
-  const offered = b.pictures.filter((p) => !B.poseSkipped(p.id, idleChoice) &&
-    B.pictureOffered(p.id, { scheme: b.package.scheme === 'dark' ? 'dark' : 'light' }));
+  const look = { scheme: b.package.scheme === 'dark' ? 'dark' : 'light' } as const;
+  const offered = b.pictures.filter((p) => !B.poseSkipped(p.id, idleChoice) && B.pictureOffered(p.id, look));
   const decisions = decidedPictures(ctx.db, b.id);
   const pending = outstandingBuildPictures(b);
   const idle = offered.find((p) => p.id === MASCOT);
@@ -159,7 +159,8 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   const onlyFailures = missing.length > 0 && missing.every((p) =>
     p.state === 'failed' || p.id === 'scene.strip' && scene?.state === 'failed');
   const save = b.key !== quote.key ? 'blocked' : b.savedRevision !== null ? 'saved'
-    : quote.autoSave && !b.working && !missing.length ? 'ready' : 'waiting';
+    : !b.working && !missing.length && quote.autoSave ? 'ready'
+      : !b.working && !missing.length && idle?.choice === 'none' && !idle.sha ? 'manual' : 'waiting';
   let saveWithFallback: FlowView['saveWithFallback'] = null;
   if (save === 'waiting' && !b.working && onlyFailures && mascot === 'ready' && idle?.choice === 'own') {
     const plan = B.buildMascotPlan((id) => offered.some((p) => p.id === id && p.choice === 'own' && p.sha));
@@ -221,7 +222,7 @@ export async function saveThemeFlow(ctx: RequestContext, input: z.infer<typeof C
   if (view.save === 'saved') return { saved: true };
   const row = buildSaveState(ctx.db, id);
   if (row?.savedRevision != null && row.key === quote.key) return { saved: true };
-  const allowed = input.acceptFallback ? view.saveWithFallback !== null : view.save === 'ready';
+  const allowed = input.acceptFallback ? view.saveWithFallback !== null : view.save === 'ready' || view.save === 'manual';
   if (!allowed || view.version !== input.version || row?.version !== view.version) return { saved: false };
   // No replacement argument, only the first save. If two tabs race during bundling, the service's
   // version check inhibits the later write. If another draft already exists it cannot be replaced.

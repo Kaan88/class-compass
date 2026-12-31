@@ -570,7 +570,26 @@ export function readBuildPicture(ctx: RequestContext, input: In<typeof C.themeBu
 /** The Assistant's only reader for working pictures. Never follow a saved asset or refused thumbnail. */
 export function readBuildPictureForLook(ctx: RequestContext, id: string, picture: string): Buffer | 'uploaded' | 'missing' | 'not offered' {
   const build = accessBuild(ctx, id);
-  const rows = picturesOf(ctx.db, id);
+  return eligibleLookPicture(ctx, build, picturesOf(ctx.db, id), picture);
+}
+
+/** A bounded discovery result, without prompts, owners or asset references. */
+export function listBuildsForLook(ctx: RequestContext, limit: number) {
+  const user = buildActor(ctx);
+  return ctx.db.select().from(themeBuilds)
+    .where(user.role === 'admin' ? undefined : eq(themeBuilds.ownerUserId, user.id))
+    .orderBy(desc(themeBuilds.updatedAt), themeBuilds.id).limit(limit).all().map((build) => {
+      const rows = picturesOf(ctx.db, build.id);
+      const picturesReady = [...rows.keys()].some((picture) => {
+        try { return Buffer.isBuffer(eligibleLookPicture(ctx, build, rows, picture)); }
+        catch { return false; }
+      });
+      return { id: build.id, name: build.packageJson.name, picturesReady };
+    });
+}
+
+function eligibleLookPicture(ctx: RequestContext, build: Build, rows: Map<string, Picture>, picture: string) {
+  const id = build.id;
   const p = rows.get(picture);
   if (!p || !C.pictureOffered(picture, { scheme: build.packageJson.scheme ?? 'light' }) || C.poseSkipped(picture, rows.get('mascot.idle')?.choice) ||
       p.choice === 'none' || p.choice === 'base') return 'not offered';

@@ -48,7 +48,7 @@ click on **Admin → Themes**.
 
 When you ask how theme pictures look, the in-app Assistant can send built-in and generated theme
 pictures to the **chat provider**, if that model passed the picture test. Teachers can ask about their
-own builds only. Uploaded, refused and restored pictures never go to the chat provider; external AI apps
+own builds only. You do not need the build ID: to find a theme by name, the chat provider can receive a short list of recent builds you can open, with their names, IDs and whether they have pictures the Assistant can inspect. Uploaded, refused and restored pictures never go to the chat provider; external AI apps
 get only status and review links. Looking does not make, save or publish pictures. Normal chat usage applies.
 
 Only the school's tested picture connection receives the picture descriptions, colours and any references

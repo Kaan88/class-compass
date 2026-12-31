@@ -48,7 +48,7 @@ olarak kaydedin. Yayımlama işlemini her zaman **Yönetim → Temalar** sayfas�
 
 Tema resimlerinin nasıl göründüğünü sorduğunuzda, model resim denemesini geçmişse uygulamadaki Asistan
 hazır tema resimlerini ve yapay zekâyla oluşturulan resimleri **sohbet sağlayıcısına** gönderebilir.
-Öğretmenler yalnızca kendi tema çalışmaları hakkında soru sorabilir. Yüklenen, reddedilen veya kayıtlı
+Öğretmenler yalnızca kendi tema çalışmaları hakkında soru sorabilir. Temanın kimlik numarasını bilmeniz gerekmez. Asistan, temayı adına göre bulmak için açabildiğiniz son çalışmalardan kısa bir listeyi sohbet sağlayıcısına gönderebilir: listede tema adları, kimlik numaraları ve Asistanın inceleyebileceği resim olup olmadığı yer alır. Yüklenen, reddedilen veya kayıtlı
 temadan geri getirilen resimler sohbet sağlayıcısına gönderilmez. Harici yapay zekâ uygulamaları yalnızca
 durum bilgisiyle inceleme bağlantılarını alır. Resimlere bakmak yeni resim oluşturmaz, bir şey kaydetmez
 veya yayımlamaz. Normal sohbet kullanımı olarak hesaplanır.

@@ -223,7 +223,7 @@ export const assistantThemeFlow = endpoint({
     saveWithFallback: z.object({ basePictures: z.array(z.string()), restingPictures: z.array(z.string()) }).nullable(),
     saveWarnings: z.array(z.string()),
     actions: z.array(z.object({ kind: ThemeFlowBatch, pictures: z.array(BuildPictureId), names: z.array(z.string()), prompts: z.array(z.string().nullable()) })),
-    save: z.enum(['waiting', 'ready', 'saved', 'blocked']),
+    save: z.enum(['waiting', 'ready', 'manual', 'saved', 'blocked']),
   }),
 });
 export const makeAssistantThemePictures = endpoint({

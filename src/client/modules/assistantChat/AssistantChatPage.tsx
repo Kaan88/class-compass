@@ -156,6 +156,7 @@ function reveal(el: Element | null, block: ScrollLogicalPosition = "nearest") {
 }
 
 export function failureText(t: T, code: string | null): string {
+  if (code === "ASSISTANT_VISION_CHANGED") return t("assistantChat.visionChanged");
   if (code && (AI_FAILURES as readonly string[]).includes(code))
     return t(`aiConn.failure.${code}` as MessageKey);
   if (code && hasMessage(`error.${code}`))

@@ -230,7 +230,7 @@ A recolour package is optional.
 Or ask **Admin → Assistant**, for example, “Make a theme about a fox in an autumn forest.” The Assistant
 designs the colours, frame and sounds and asks before making a batch. The school pays for each picture.
 Start with the idle mascot. Use **Look at the pictures** to review it before asking for the other poses,
-the scene and the rest. If your Assistant model passed the picture test, you can ask it how the built-in or generated pictures look. It cannot see uploaded or refused pictures, and looking does not make or save pictures. Save as a draft on the build page.
+the scene and the rest. If your Assistant model passed the picture test, you can ask it how the built-in or generated pictures look. Name the theme; you do not need the build ID. It cannot see uploaded or refused pictures, and looking does not make or save pictures. Save as a draft on the build page.
 Preview and publish it yourself on **Admin → Themes**. The build is deleted 30 days after its last change;
 a saved draft is kept separately.
 

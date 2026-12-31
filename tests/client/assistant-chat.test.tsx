@@ -10,6 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '../../src/shared/i18n/areas/staff.ts';
 import type { Locale } from '../../src/shared/i18n/index.ts';
 
 const calls: Array<{ path: string; method: string; input: any }> = [];
@@ -110,7 +111,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each([
+  ['en', 'Look at theme pictures', 'The connection or its ability to read pictures changed during this answer. Send your message again.'],
+  ['tr', 'Tema resimlerine bak', 'Yanıt hazırlanırken bağlantı ya da modelin resimleri inceleme özelliği değişti. Mesajınızı yeniden gönderin.'],
+] as const)('THM-11 F2/F8: labels picture activity and explains a lost vision mark in %s', async (locale, label, stopped) => {
+  const msg = detail().messages[1]!;
+  answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({ messages: [{
+    ...msg, calls: [{ ...pendingCall, tool: 'look_at_theme_pictures', readOnly: true, state: 'auto', changes: [], failed: false, target: null }],
+  }] });
+  wrap(<AssistantChatPage search={{ chat: CHAT }} />, locale);
+  expect((await screen.findByTestId('assistant-activity')).textContent).toContain(label);
+  expect(failureText((key) => translate(locale, key), 'ASSISTANT_VISION_CHANGED')).toBe(stopped);
+});
+
 describe('S62 theme-build cards (THM-10)', () => {
+  it('F5: waits for a press on the free save when the resting mascot was left out', async () => {
+    const endpoint = '/api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build';
+    const msg = detail().messages[1]!;
+    answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({ messages: [{
+      ...msg, calls: [{ ...pendingCall, id: 'start-owl', tool: 'theme_build_start', state: 'approved',
+        failed: false, themeFlow: true, themeBuildPath: '/admin/themes?build=owl', pictureCount: 1, changes: [] }],
+    }] });
+    let saved = false;
+    answers[`GET ${endpoint}`] = () => ({
+      version: 9, maker: null, left: { today: 10, month: 30, build: 4 }, mascot: 'empty', image: null,
+      ready: 19, total: 19, working: 0, otherNeeded: 0, missing: [], uncertain: [], failures: [],
+      actions: [], save: saved ? 'saved' : 'manual', saveWithFallback: null, saveWarnings: [],
+    });
+    answers[`POST ${endpoint}/save`] = () => { saved = true; return { saved: true }; };
+    wrap(<AssistantChatPage area="admin" search={{ chat: CHAT }} />);
+    const save = await screen.findByRole('button', { name: 'Save private draft now (free)' });
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+    fireEvent.click(save);
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toEqual([{
+      path: endpoint + '/save', method: 'POST', input: { chatId: CHAT, messageId: BOT_MSG, callId: 'start-owl', version: 9, acceptFallback: false },
+    }]));
+  });
   it.each([
     ['en', /already in use/u, /without school, class or personal names/u],
     ['tr', /zaten kullanımda/u, /okul, sınıf veya kişi adı kullanmayın/u],

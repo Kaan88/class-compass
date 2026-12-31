@@ -136,6 +136,16 @@ it('THM-9: the switch gates requests; own build and picture responses are allow-
   expect((await ok(school.teacherB.get(TEACHER))).builds).toEqual([]);
 });
 
+it('THM-10 D5/F7: a teacher cannot queue another pose with no resting mascot', async () => {
+  await switchPictures(true);
+  const b = await seedBuild();
+  await ok(school.teacherA.patch(`${TEACHER}/${b.id}/pictures/mascot.idle`, { choice: 'none' }));
+  const reply = await make(await get(b.id), ['mascot.cheer']);
+  expect(reply.body).toMatchObject({ error: { details: { reason: 'BUILD_PICTURE_NOT_OFFERED' } } });
+  expect(jobs(b.id)).toEqual([]);
+  expect(hooks.picture).not.toHaveBeenCalled();
+});
+
 it('THM-9: disabling and re-enabling pictures cannot revive queued work or unsent reservations', async () => {
   await switchPictures(true);
   const b = await seedBuild();
@@ -552,7 +562,7 @@ it('THM-10 N7/C3: checks one-character class references before dispatch and corr
   }
   expect(hooks.chat).not.toHaveBeenCalled();
   const guard = promptGuard(env.db, { singleLetterLabels: false });
-  for (const text of ['A class', 'a class', 'A classes', 'a classes', 'Look here. A class in a harbour', 'For my class: a quiet harbour', 'a classy jazz club', 'A classroom', 'a classical garden', 'a sınıflandırma']) {
+  for (const text of ['A class', 'a class', 'A classes', 'a classes', 'Look here. A class in a harbour', 'A theme\nA class by the sea', 'We imagine “A class by the sea”', 'We imagine ‘A class by the sea’', 'We imagine "A class by the sea"', 'We imagine ("A class by the sea")', 'For my class: a quiet harbour', 'a classy jazz club', 'A classroom', 'a classical garden', 'a sınıflandırma']) {
     expect(() => guard([text]), text).not.toThrow();
   }
   env.db.update(classes).set({ name: 'B' }).where(eq(classes.id, classIds[0]!.id)).run();

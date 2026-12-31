@@ -230,7 +230,7 @@ Bir tema **resimli paket (.cctheme)** ya da **renk paketi (.json)** olarak geleb
 İsterseniz **Yönetim → Asistan** sayfasına “Sonbahar ormanında bir tilki teması hazırla” yazın. Asistan renkleri,
 çerçeveyi ve sesleri tasarlar; bir grup resim oluşturmadan önce onay ister. Okul her resim için ücret öder.
 Önce maskotun durduğu pozu hazırlayın. Diğer pozları, sahneyi ve kalan resimleri istemeden önce
-**Resimlere bak** bağlantısından maskotu inceleyin. Asistanınızın modeli resim denemesini geçtiyse hazır tema resimleri veya yapay zekâyla oluşturulan resimler hakkında görüşünü sorabilirsiniz. Yüklenen ya da reddedilen resimleri göremez; inceleme sırasında yeni resim oluşturmaz veya bir şey kaydetmez. Temayı hazırladığınız sayfada
+**Resimlere bak** bağlantısından maskotu inceleyin. Asistanınızın modeli resim denemesini geçtiyse hazır tema resimleri veya yapay zekâyla oluşturulan resimler hakkında görüşünü sorabilirsiniz. Temanın adını yazmanız yeterli; kimlik numarası gerekmez. Yüklenen ya da reddedilen resimleri göremez; inceleme sırasında yeni resim oluşturmaz veya bir şey kaydetmez. Temayı hazırladığınız sayfada
 taslak olarak kaydedin. Önizleme ve yayımlama işlemlerini **Yönetim → Temalar** sayfasında kendiniz yapın.
 Tema çalışması son değişiklikten 30 gün sonra silinir; kaydedilen taslak ayrı tutulur.
 

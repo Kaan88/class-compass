@@ -70,6 +70,7 @@ export const tr = {
   'themes.build.scene': "Sahne",
   'themes.build.sceneHint': "Örnek: Ormanın içinde sessiz bir açıklık.",
   'themes.build.style': "Çizim tarzı",
+  'assistantChat.visionChanged': 'Yanıt hazırlanırken bağlantı ya da modelin resimleri inceleme özelliği değişti. Mesajınızı yeniden gönderin.',
   'assistantChat.tool.look_at_theme_pictures': 'Tema resimlerine bak',
   'assistantChat.look.colors': 'Renkler',
   'assistantChat.look.artPalette': 'Resimlerin renk paleti',

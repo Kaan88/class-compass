@@ -32,7 +32,7 @@ function hasShortClass(value: string, labels: ReadonlySet<string>) {
     const gap = folded.slice(end, following.index);
     const original = value.slice(words[i]!.index, end);
     const before = value.slice(0, words[i]!.index);
-    const sentenceStart = /(?:^|[.!?])\s*$/u.test(before);
+    const sentenceStart = /(?:^|[.!?\r\n\u2028\u2029])\s*$|(?:^|[\s\p{Ps}:])['"]\s*$|\p{Pi}\s*$/u.test(before);
     // English articles are not class labels. Keep explicit labels such as "our A class" and "Class A".
     const articleBefore = isLabel && (original === 'a' || original === 'A' && sentenceStart) &&
       /^\s+$/u.test(gap) && ENGLISH_CLASS.test(following[0]);

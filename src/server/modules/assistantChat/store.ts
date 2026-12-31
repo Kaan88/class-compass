@@ -43,6 +43,7 @@ import { ATTACHMENT_TOOLS, assistantPseudonymsOf, assistantToolByName, parseAssi
 import { foldSameLength, NameScrubber, studentScrubKeys } from '../mcp/privacy.ts';
 import { BUILD_APPEARANCE, THEME_BUILD_MAKE, themeBuildCardPath } from '../mcp/tools.ts';
 import { beforeThemePurge } from '../themes/service.ts';
+import { LOOK_AT_THEME_PICTURES, lookInput } from './themePictures.ts';
 
 export type ChatRow = typeof assistantChats.$inferSelect;
 export type MessageRow = typeof assistantMessages.$inferSelect;
@@ -447,6 +448,7 @@ function picturePlanLines(look: CardLookup, plan: NonNullable<AssistantToolCallJ
 /** A stored call as the browser sees it (`result`: its tool row, when it ran; `writtenAt`: its message's time, for a stored chat). */
 export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantToolCallJson, result: MessageRow | undefined, chatId: string, writtenAt?: number): CallView {
   const tool = assistantToolByName(look.role, call.name);
+  const namedLook = call.name === LOOK_AT_THEME_PICTURES;
   const readOnly = tool?.readOnly ?? true;
   // The arguments as the tool will get them (an attached file read by its reference; parsed: trimmed,
   // defaults), so the card shows what is written.
@@ -471,14 +473,15 @@ export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantT
     }
   }
   return {
-    id: call.id, tool: tool ? call.name : 'unknown', readOnly, state: call.state, target: targetOf(look, args),
+    id: call.id, tool: tool || namedLook ? call.name : 'unknown', readOnly, state: call.state, target: targetOf(look, args),
     changes, failed: result ? result.isError : null, theme,
     ...(plan ? { pictureCount: plan.pictures.length, pictureLeft: plan.left, pictureLimited: plan.limited, pictureWaiting: plan.waiting } : {}),
     ...(start ? { pictureCount: 1, pictureLeft: start.left, target: pickText(start.name, look.locale),
       ...(call.state === 'pending' && start.look ? { themeStartLook: start.look } : {}) } : {}),
     ...(start?.buildId ? { themeFlow: true, themeBuildPath: themeBuildPath(start.buildId) } : path ? { themeBuildPath: path } : {}),
     ...(startFailure ? { themeStartFailure: startFailure } : {}),
-    ...((call.state === 'refused' || result?.isError) && !!tool && (call.state === 'refused' && startFailure || call.invalidArguments || tool.input.safeParse((resolved?.ok ? resolved.args : call.arguments)).success === false)
+    ...((call.state === 'refused' || result?.isError) && (tool || namedLook) && (call.state === 'refused' && startFailure || call.invalidArguments ||
+      (namedLook ? lookInput : tool!.input).safeParse(resolved?.ok ? resolved.args : call.arguments).success === false)
       ? { argumentRefusal: true } : {}),
   };
 }
@@ -691,7 +694,9 @@ export function exportChats(ctx: RequestContext, p: AssistantPrivacy) {
         at: new Date(m.createdAt).toISOString(),
         text: m.text,
         status: m.status,
-        actions: m.calls.map((x) => ({ tool: x.tool, state: x.state, about: x.target, changes: x.changes })),
+        actions: m.calls.map((x) => ({ tool: x.tool, state: x.state, about: x.target, changes: x.changes,
+          ...(x.tool === LOOK_AT_THEME_PICTURES ? { label: translate(user.locale, 'assistantChat.tool.look_at_theme_pictures') } : {}),
+        })),
       })),
     })),
   };

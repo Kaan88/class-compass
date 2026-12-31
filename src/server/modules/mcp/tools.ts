@@ -468,7 +468,7 @@ const readinessWords = {
 } as const;
 // The API may quote asset references in bundle report messages. Keep the diagnostics, not the references.
 // Build prose is also user input, not a place for image URLs or inline image data.
-const withoutAssetRefs = (s: string) =>
+export const withoutAssetRefs = (s: string) =>
   s.replace(/(?:https?:\/\/|data:image\/|\/api\/admin\/theme-builds\/[^\s]+\/pictures\/|\/theme-assets\/)[^\s"'<>]+|\b[\da-f]{64}\b|[^\s"'<>]+\.(?:webp|png|jpe?g)(?:\?[^\s"'<>]*)?/giu, '[asset withheld]');
 const buildIdentity = (id: string) => ({ id, path: B.themeBuildPath(id) });
 const summarizeBuild = (b: B.ThemeBuildSummary) => ({

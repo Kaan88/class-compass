@@ -66,14 +66,14 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
     }
   }
 
-  async function saveWithFallback() {
-    if (!data?.saveWithFallback || inFlight.current || q.isError) return;
+  async function saveManually(acceptFallback: boolean) {
+    if (!data || (acceptFallback ? !data.saveWithFallback : data.save !== "manual") || inFlight.current || q.isError) return;
     inFlight.current = true;
     setBusy(true);
     setSaveBlocked(false);
     setError(null);
     try {
-      const result = await call(C.saveAssistantTheme, { ...input, version: data.version, acceptFallback: true });
+      const result = await call(C.saveAssistantTheme, { ...input, version: data.version, acceptFallback });
       setSaveBlocked(!result.saved);
     } catch (reason) {
       setError(errorText(t, reason));
@@ -90,7 +90,7 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
   const fallback = data?.saveWithFallback;
   const batchBlock = data && pictureLimitBlock(data.left, data.mascot === "ready" ? data.otherNeeded : 1);
   const remakeBlock = data?.mascot === "ready" ? pictureLimitBlock(data.left, data.otherNeeded + 1) : null;
-  const step = !data || data.mascot !== "ready" && !data.image ? "stepMascot"
+  const step = data?.save === "manual" ? "stepSave" : !data || data.mascot !== "ready" && !data.image ? "stepMascot"
     : data.save !== "waiting" ? "stepSave" : "stepOther";
   const gone = q.error instanceof ApiError && q.error.status === 404;
   // Older completed builds already have a link on their original card. Keep any save warnings.
@@ -152,8 +152,8 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
                 </div>
               ) : null}
               <div className="cc-row">
-                {fallback ? (
-                  <Button isDisabled={busy} aria-describedby={fallbackId} onPress={() => void saveWithFallback()}>
+                {fallback || data.save === "manual" ? (
+                  <Button isDisabled={busy} aria-describedby={fallback ? fallbackId : undefined} onPress={() => void saveManually(Boolean(fallback))}>
                     {t("assistantChat.flow.saveNow")}
                   </Button>
                 ) : null}
