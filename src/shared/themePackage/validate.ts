@@ -84,6 +84,11 @@ export function normaliseLegacyRecolour(pkg: Record<string, unknown>): { value: 
   const warnings: ThemeIssue[] = [];
   for (const { field, code, message } of OLD_FIELDS) {
     if (!Object.hasOwn(value, field)) continue;
+    // Before v2, ambient contained drawing presets. New ambient settings are bounded data, not art.
+    if (field === 'ambient') {
+      if (isRecord(value.ambient) && ['moves', 'density', 'behaviour'].some((k) => Object.hasOwn(value.ambient as object, k))) continue;
+      if (value.version !== 1 && (!isRecord(value.ambient) || !Object.hasOwn(value.ambient, 'preset'))) continue;
+    }
     delete value[field];
     warnings.push({ code, path: field, message });
   }

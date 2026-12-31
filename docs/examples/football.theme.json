@@ -186,6 +186,13 @@
     ]
   },
   "level": "full",
+  "ambient": {
+    "moves": [
+      "flap",
+      "bob",
+      "fall"
+    ]
+  },
   "outline": {
     "radius": 14,
     "edge": "softWave",

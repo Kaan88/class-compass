@@ -36,7 +36,8 @@ export const explorerTheme: ThemeDefinition = {
     cornerAccent: { boxes: ['routine'], dialogs: [], side: 'left', size: 44, dx: 0, dy: 0 },
   },
   // The paper plane, the leaf and the bird all cross the sky.
-  ambientPaths: ['drift', 'drift', 'drift'],
+  ambientPaths: ['drift', 'sway', 'flap'],
+  ambientArt: [{ facing: 'right' }, null, { facing: 'right', hinge: 'bird' }],
   motion: {
     // A hop with a little wobble, like reaching the top of a hill.
     celebrate: presetMotion('celebrate', { preset: 'hop', durationMs: 900, easing: 'ease-in-out' }),

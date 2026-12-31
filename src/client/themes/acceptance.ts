@@ -64,8 +64,9 @@ export interface ThemeAcceptance {
   celebrationColors: readonly ColorToken[];
   motion: { celebrate: { durationMs: number; easing: string }; threshold: { durationMs: number; easing: string } };
   patternOpacity: number;
-  /** How each ambient picture moves, by its index (D-327); left out: the theme sets nothing (all across). */
-  ambientPaths?: readonly ('drift' | 'rise')[];
+  /** Exact art-specific moves (and optional art traits) by index, D-369. */
+  ambientPaths?: ThemeDefinition['ambientPaths'];
+  ambientArt?: ThemeDefinition['ambientArt'];
   /** What the theme sets for its student strip (D-328); a value left out: the theme leaves it to `STRIP_DEFAULTS`. */
   strip?: { strength?: number; position?: number };
 }
@@ -149,6 +150,7 @@ export function acceptanceProblems(def: ThemeDefinition, acc: ThemeAcceptance, c
   if (def.patternOpacity !== acc.patternOpacity) say('patternOpacity', def.patternOpacity, acc.patternOpacity);
   // By index, so the order counts (S57f): a heart that rises must not become a daisy that rises.
   if (JSON.stringify(def.ambientPaths) !== JSON.stringify(acc.ambientPaths)) say('ambient paths', def.ambientPaths, acc.ambientPaths);
+  if (JSON.stringify(def.ambientArt) !== JSON.stringify(acc.ambientArt)) say('ambient art', def.ambientArt, acc.ambientArt);
   if (def.stripStrength !== acc.strip?.strength) say('strip strength', def.stripStrength, acc.strip?.strength);
   if (def.stripPosition !== acc.strip?.position) say('strip position', def.stripPosition, acc.strip?.position);
   if (ctx) {

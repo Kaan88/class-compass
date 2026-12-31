@@ -24,7 +24,7 @@ import { hashThemeAsset } from '../../files/themePicture.ts';
 import { assetBytes, assetHashes, hasStoredThemePicture, revisionAssets } from '../assets.ts';
 import { validateThemeBundle, type InspectedAsset } from '../bundle.ts';
 import { currentThemeRevision, discardReturnedProposal, getTheme, isStored, proposalReview, saveBundleDraft, validOrThrow } from '../service.ts';
-import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, PictureInputFault, refusedThumbnail, UnusablePicture } from './pictures.ts';
+import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, PictureInputFault, refusedThumbnail, UnusablePicture, WINGED_AMBIENT_DIRECTION } from './pictures.ts';
 import { promptGuard } from './privacy.ts';
 import { pictureExists, readWorkPicture, removeBuildDir, removeOrphanPictures, removePicture, storedPicture, workDirs, writePicture } from './storage.ts';
 
@@ -647,12 +647,25 @@ async function buildBundle(ctx: RequestContext, build: Build) {
     return { file, ...(saved && 'file' in saved && saved.rimApplied && sameSavedPicture ? { rimApplied: true as const } : {}) };
   };
   const pictures: PictureManifest = {};
+  const moves: NonNullable<NonNullable<ThemePackage['ambient']>['moves']> = [];
+  let indexedMoves = false;
   for (const slot of PICTURE_SLOTS) {
     if ((SPRITE_SLOTS as readonly string[]).includes(slot)) {
       const refs: PictureRef[] = [];
       for (let i = 0; i < C.BUILD_SPRITES; i++) {
         const r = ref(`${slot}.${i}`, `${slot}.${refs.length}`);
-        if (r) refs.push(r);
+        if (!r) continue;
+        refs.push(r);
+        if (slot !== 'ambient.sprites') continue;
+        const choice = pkg.ambient?.moves?.[i];
+        const winged = !choice && !pkg.ambient?.behaviour && i === 1 && 'file' in r &&
+          choices.get('ambient.sprites.1')?.origin === 'generated' &&
+          ctx.db.select({ prompt: themeBuildJobs.prompt }).from(themeBuildJobs).where(and(
+            eq(themeBuildJobs.buildId, build.id), eq(themeBuildJobs.picture, 'ambient.sprites.1'), eq(themeBuildJobs.state, 'ready'),
+          )).orderBy(desc(themeBuildJobs.seq)).get()?.prompt?.includes(WINGED_AMBIENT_DIRECTION);
+        const move = choice ?? (winged ? 'flap' : undefined);
+        indexedMoves ||= move !== undefined;
+        moves.push(move ?? pkg.ambient?.behaviour ?? 'automatic');
       }
       if (refs.length) pictures[slot] = refs;
     } else {
@@ -663,7 +676,9 @@ async function buildBundle(ctx: RequestContext, build: Build) {
     }
   }
   const band = contents.get(pictureFile('topBand'));
-  const manifest: ThemePackage = { ...pkg, version: 2, pictures, ...(band ? { bandColor: await bandGround(band) } : {}) };
+  const ambient = pkg.ambient || indexedMoves ? { ...pkg.ambient, moves: indexedMoves ? moves : undefined } : undefined;
+  const manifest: ThemePackage = { ...pkg, version: 2, pictures, ...(ambient ? { ambient } : {}),
+    ...(band ? { bandColor: await bandGround(band) } : {}) };
   return { manifest, contents, origins, reuseIdle: mascot.reusesIdle, partialMascot: mascot.usesBase };
 }
 

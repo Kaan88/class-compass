@@ -50,6 +50,7 @@ export const acceptance: ThemeAcceptance = {
   celebrationColors: ['accent', 'deco-1', 'deco-2', 'deco-3'],
   motion: { celebrate: { durationMs: 900, easing: 'ease-in-out' }, threshold: { durationMs: 600, easing: 'ease-out' } },
   patternOpacity: 0.3,
-  ambientPaths: ['drift', 'drift', 'drift'],
+  ambientPaths: ['drift', 'sway', 'flap'],
+  ambientArt: [{ facing: 'right' }, null, { facing: 'right', hinge: 'bird' }],
   strip: { position: 80 },
 };

@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';
+import { CLIP_CLEAR } from '../src/domain/ambientFlight.ts';
 import { BAND_CLEAR, BAND_MIN_GAP, findFreeSpot, fitPlace, fontSteps, MOMENT_EDGE } from '../src/domain/themePlacement.ts';
 import type { ThemeAcceptance } from '../src/client/themes/acceptance.ts';
 import { THEME_KEYS } from '../src/shared/themes.ts';
@@ -1132,15 +1133,22 @@ test('ambient: clipped to the free space, paused while hidden; print and forced 
     const d = await openBoard(ctx);
     const ambient = d.getByTestId('theme-ambient');
     await expect(ambient).toHaveAttribute('data-running', 'true');
-    // Every sprite goes on and on (S57b): the minifier once turned the shorthand into `animation: none`, and each crossed once.
-    const runs = await ambient.locator('.cc-ambient__sprite').evaluateAll((sprites) => sprites.map((s) => s.getAnimations().filter((a) => a instanceof CSSAnimation).map((a) => ({ state: a.playState, endless: a.effect!.getTiming().iterations === Infinity, easing: getComputedStyle(s).animationTimingFunction }))));
-    expect(runs.length).toBeGreaterThan(0);
-    for (const run of runs) expect(run).toEqual([{ state: 'running', endless: true, easing: 'linear' }]);
-    const clip = await ambient.evaluate((layer, solid) => {
+    // Each flight finishes once; the running layer must actually launch a new one when it lands.
+    const flights = ambient.locator('.cc-ambient__sprite');
+    await expect(flights.first()).toBeAttached();
+    const oldId = await flights.first().getAttribute('data-flight');
+    await flights.first().evaluate((s) => {
+      const a = s.getAnimations().find((anim): anim is CSSAnimation => anim instanceof CSSAnimation && anim.animationName === 'cc-ambient-flight')!;
+      if (a.effect!.getTiming().iterations !== 1) throw Error('A flight repeats instead of releasing its place');
+      a.finish();
+    });
+    await expect(ambient.locator(`[data-flight="${oldId}"]`)).toHaveCount(0);
+    await expect(flights.first()).toBeAttached();
+    const clip = await ambient.evaluate((layer, { solid, clear }) => {
       const free = new Path2D(/path\("([^"]+)"\)/u.exec(getComputedStyle(layer).clipPath)![1]!);
       const c = document.createElement('canvas').getContext('2d')!;
       const rects = [...document.querySelectorAll(solid)].filter((el) => el.checkVisibility({ visibilityProperty: true })).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
-      // Every 4 px of the screen: free space exactly where no box is (a pixel of rounding at the edges aside).
+      // Sample every 4 px: the clip excludes boxes and the focus ring margin (outward rounding aside).
       let inBox = 0;
       let lost = 0;
       let open = 0;
@@ -1148,28 +1156,34 @@ test('ambient: clipped to the free space, paused while hidden; print and forced 
         for (let x = 2; x < window.innerWidth; x += 4) {
           const free1 = c.isPointInPath(free, x, y);
           if (free1) open++;
-          if (free1 && rects.some((r) => x > r.left && x < r.right && y > r.top && y < r.bottom)) inBox++;
-          if (!free1 && !rects.some((r) => x > r.left - 1 && x < r.right + 1 && y > r.top - 1 && y < r.bottom + 1)) lost++;
+          const inPaddedBox = (margin: number) => rects.some((r) =>
+            x > r.left - margin && x < r.right + margin && y > r.top - margin && y < r.bottom + margin);
+          if (free1 && inPaddedBox(clear)) inBox++;
+          if (!free1 && !inPaddedBox(clear + 1)) lost++;
         }
       return { inBox, lost, some: open > 0 };
-    }, SOLID_SELECTOR);
+    }, { solid: SOLID_SELECTOR, clear: CLIP_CLEAR });
     expect(clip).toEqual({ inBox: 0, lost: 0, some: true });
-    // Wherever a sprite is on its way, it is whole or not there, never a slice between two boxes.
-    for (const part of [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]) {
-      await ambient.evaluate((layer, p) => {
-        for (const a of layer.getAnimations({ subtree: true })) if (a instanceof CSSAnimation) a.currentTime = Number(a.effect!.getTiming().duration) * p + Number(a.effect!.getTiming().delay);
-      }, part);
-      // One check of the places (250 ms) and the fade (600 ms).
-      await d.waitForTimeout(1000);
-      const sliced = await ambient.evaluate((layer, solid) => {
-        const boxes = [...document.querySelectorAll(solid)].filter((el) => el.checkVisibility({ visibilityProperty: true })).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
-        return [...layer.children].filter((el) => {
+    // Sample the CSS interpolator itself: the entire sprite including all of its art layers stays
+    // at the planned clearance, even in between waypoints. Do not wait for the old show/hide poll.
+    const touched = await ambient.evaluate((layer, solid) => {
+      const boxes = [...document.querySelectorAll(solid)].filter((el) => el.checkVisibility({ visibilityProperty: true }))
+        .map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
+      const running = layer.getAnimations({ subtree: true }).filter((a) => a instanceof CSSAnimation);
+      const failures: string[] = [];
+      for (let frame = 1; frame < 100; frame++) {
+        for (const a of running) {
+          const timing = a.effect!.getTiming();
+          a.currentTime = Number(timing.duration) * frame / 100 + Number(timing.delay);
+        }
+        for (const el of layer.querySelectorAll('.cc-ambient__art')) {
           const r = el.getBoundingClientRect();
-          return Number(getComputedStyle(el).opacity) > 0.01 && boxes.some((b) => r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom);
-        }).length;
-      }, SOLID_SELECTOR);
-      expect(sliced, `sprites cut by a box at ${part} of the way`).toBe(0);
-    }
+          if (boxes.some((b) => r.left < b.right + 27 && b.left - 27 < r.right && r.top < b.bottom + 27 && b.top - 27 < r.bottom)) failures.push(`${frame}:${el.parentElement?.parentElement?.getAttribute('data-move')}`);
+        }
+      }
+      return failures;
+    }, SOLID_SELECTOR);
+    expect(touched, 'visible sprites, including their full wings, keep clearance on the whole route').toEqual([]);
     await d.evaluate(() => {
       Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
@@ -1190,6 +1204,143 @@ test('ambient: clipped to the free space, paused while hidden; print and forced 
   } finally {
     await ctx.close();
     await endActiveLessons(page);
+  }
+});
+
+test('S61: a button press, inner scroll and lesson timer do not blink away unrelated flights (THM-5, THM-8)', async ({ page, browser }) => {
+  await login(page, 'english');
+  await startLesson(page);
+  const ctx = await browser.newContext({ ...BOARD, viewport: { width: 1920, height: 1080 } });
+  try {
+    const d = await openBoard(ctx);
+    await hideStudents(d);
+    const timer = d.getByTestId('timer');
+    const digits = timer.getByTestId('timer-digits');
+    const before = await digits.textContent();
+    // Put an actual transitioning button and an overflowing list inside an existing solid timer box.
+    // Neither can extend that box's reach. Scrolling it does not move the display's background.
+    await timer.evaluate((host) => {
+      const port = document.createElement('div');
+      port.id = 's61-scroll-test';
+      port.style.cssText = 'position:absolute;inset:10px auto auto 10px;width:34px;height:30px;overflow:auto';
+      const list = document.createElement('div');
+      list.style.height = '300px';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Scroll probe');
+      button.style.cssText = 'width:20px;height:16px;transition:transform 150ms linear';
+      button.addEventListener('click', () => { button.style.transform = 'translateX(2px)'; });
+      list.append(button);
+      port.append(list);
+      host.style.position = 'relative';
+      host.append(port);
+    });
+    const layer = d.getByTestId('theme-ambient');
+    await expect.poll(() => layer.evaluate((el) => [...el.children].some((s) => {
+      const a = s.getAnimations().find((a) => a instanceof CSSAnimation && a.animationName === 'cc-ambient-flight');
+      const progress = a?.effect?.getComputedTiming().progress;
+      return progress != null && progress > 0.07 && progress < 0.25 && Number(getComputedStyle(s).opacity) > 0.5;
+    }))).toBe(true);
+    const observation = layer.evaluate((el) => new Promise<{ id: string | null; lost: number; count: number }>((resolve) => {
+      const chosen = [...el.children].find((s) => {
+        const a = s.getAnimations().find((a) => a instanceof CSSAnimation && a.animationName === 'cc-ambient-flight');
+        const progress = a?.effect?.getComputedTiming().progress;
+        return progress != null && progress > 0.07 && progress < 0.27 && Number(getComputedStyle(s).opacity) > 0.5;
+      })!;
+      const id = chosen.getAttribute('data-flight');
+      let lost = 0, count = 0;
+      const end = performance.now() + 1400;
+      const frame = () => {
+        const art = chosen.firstElementChild!;
+        if (!chosen.isConnected || chosen.hasAttribute('data-retiring') || getComputedStyle(chosen).visibility === 'hidden' ||
+            Number(getComputedStyle(chosen).opacity) < 0.05 || Number(getComputedStyle(art).opacity) < 0.95) lost++;
+        count++;
+        if (performance.now() >= end) resolve({ id, lost, count });
+        else requestAnimationFrame(frame);
+      };
+      document.querySelector<HTMLButtonElement>('#s61-scroll-test button')!.click();
+      const port = document.getElementById('s61-scroll-test')!;
+      port.scrollTop = 80;
+      frame();
+    }));
+    await timer.getByRole('button', { name: 'Start', exact: true }).click();
+    const { id, lost, count } = await observation;
+    await expect(digits).not.toHaveText(before ?? '');
+    expect(id).not.toBeNull();
+    expect(count).toBeGreaterThan(10);
+    expect(lost).toBe(0);
+    await expect(layer.locator(`[data-flight="${id}"]`)).toHaveCount(1);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('S61: built-in wings beat and glide, and a new opening does not reuse the old routes (THM-1, THM-8)', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await login(page, 'english');
+  await startLesson(page);
+  const contexts: BrowserContext[] = [];
+  try {
+    for (const [key, parts] of [['explorer', ['body', 'wing']], ['football', ['left', 'right']]] as const) {
+      await classTheme(browser, key);
+      const open = async () => {
+        // A fresh opening has its own device preferences; the first opening hid students.
+        const ctx = await browser.newContext({ ...BOARD, viewport: { width: 1920, height: 1080 } });
+        contexts.push(ctx);
+        const d = await openBoard(ctx);
+        await hideStudents(d);
+        return d;
+      };
+      const first = await open();
+      const moving = first.locator('.cc-ambient__sprite[data-move="flap"]').first();
+      await expect(moving).toBeAttached();
+      expect(await moving.locator('img').evaluateAll((images) => images.map((i) => i.getAttribute('data-part')))).toEqual([...parts]);
+      const motion = await moving.evaluate((s, solid) => {
+        const frame = (t: number) => {
+          for (const a of s.getAnimations({ subtree: true })) {
+            if (!(a instanceof CSSAnimation)) continue;
+            a.currentTime = Number(a.effect!.getTiming().delay) + (a.animationName === 'cc-ambient-flight' ? 3300 : t);
+          }
+          return [...s.querySelectorAll('img')].map((el) => {
+            const transform = getComputedStyle(el).transform;
+            // The browser can serialize a resting transform as "none" or an identity matrix.
+            const matrix = new DOMMatrixReadOnly(transform === 'none' ? undefined : transform);
+            const { width, height } = el.getBoundingClientRect();
+            return { transform: matrix.toString(), width, height };
+          });
+        };
+        const spread = frame(0);
+        const folded = frame(375);
+        const glide = frame(2800);
+        const art = [...s.querySelectorAll('img')].map((el) => el.getBoundingClientRect());
+        const boxes = [...document.querySelectorAll(solid)].filter((el) => el.checkVisibility({ visibilityProperty: true }))
+          .map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
+        const touches = art.some((r) => boxes.some((b) => r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom));
+        const travel = s.getAnimations().find((a) => a instanceof CSSAnimation && a.animationName === 'cc-ambient-flight')!;
+        const timing = travel.effect!.getTiming();
+        const point = (p: number) => {
+          travel.currentTime = Number(timing.delay) + p * Number(timing.duration);
+          const rect = s.getBoundingClientRect();
+          return { x: rect.x, y: rect.y };
+        };
+        const a = point(0.2), b = point(0.8);
+        return { spread, folded, glide, touches, travelled: Math.hypot(a.x - b.x, a.y - b.y) };
+      }, SOLID_SELECTOR);
+      expect(motion.travelled).toBeGreaterThan(30);
+      expect(motion.spread).toEqual(motion.glide);
+      expect(motion.folded).not.toEqual(motion.spread);
+      expect(motion.touches).toBe(false);
+      const routes = (d: Page) => d.locator('.cc-ambient__sprite').evaluateAll((els) => els.map((el) => el.getAttribute('style')));
+      const before = await routes(first);
+      await first.context().close();
+      const second = await open();
+      await expect(second.locator('.cc-ambient__sprite').first()).toBeAttached();
+      expect(await routes(second)).not.toEqual(before);
+      await second.context().close();
+    }
+  } finally {
+    for (const ctx of contexts) await ctx.close();
+    await classTheme(browser, THEME);
   }
 });
 

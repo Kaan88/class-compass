@@ -669,7 +669,7 @@ test('picture themes draw what their acceptance data says (S56a, D-320, THM-7)',
         await page.emulateMedia({ reducedMotion: 'no-preference' });
         const moves = acc.slots.includes('ambient.sprites') && acc.level === 'full';
         await expect(page.getByTestId('theme-ambient'), `${acc.key}: ambient`).toHaveCount(moves ? 1 : 0);
-        if (moves) await expect(page.locator('.cc-ambient__sprite').first()).toBeAttached();
+        if (moves) await expect(page.locator('.cc-ambient__sprite').first(), `${acc.key}: draws a whole flight at 1536×703`).toBeAttached();
       } finally {
         await ctx.close();
       }

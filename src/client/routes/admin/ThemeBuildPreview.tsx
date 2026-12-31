@@ -51,9 +51,21 @@ export function buildPreview(base: ThemeDefinition, id: string, work: BuildPictu
     }
     return picture?.choice === 'base' ? borrowedPicture(base, key, fallback) : undefined;
   };
+  const ambientPaths: NonNullable<ThemeDefinition['ambientPaths']>[number][] = [];
+  const ambientArt: NonNullable<ThemeDefinition['ambientArt']>[number][] = [];
   for (const slot of PICTURE_SLOTS) {
     if (slot === 'ambient.sprites' || slot === 'celebration.sprites') {
-      pictures[slot] = BUILD_PICTURES.filter((key) => key.startsWith(`${slot}.`)).map(choose).filter((url) => url !== undefined);
+      pictures[slot] = BUILD_PICTURES.filter((key) => key.startsWith(`${slot}.`)).flatMap((key, i) => {
+        const url = choose(key);
+        if (!url) return [];
+        if (slot === 'ambient.sprites') {
+          const source = [base, fallback].find((theme) => theme?.pictures[slot]?.[i] === url);
+          const move = base.ambientPackage?.moves?.[i] ?? base.ambientPackage?.behaviour;
+          ambientPaths.push(move && move !== 'automatic' ? move : source?.ambientPaths?.[i] ?? 'automatic');
+          ambientArt.push(source?.ambientArt?.[i] ?? null);
+        }
+        return [url];
+      });
     } else {
       const url = choose(slot);
       if (url) pictures[slot] = url;
@@ -64,7 +76,7 @@ export function buildPreview(base: ThemeDefinition, id: string, work: BuildPictu
   const hasOwnScene = own.has(pictures['scene.back'] ?? '') || own.has(pictures['scene.strip'] ?? '');
   const band = chosen.get('topBand')?.choice === 'own' ? bandColor : derivedTokens?.band;
   return {
-    ...def, pictures,
+    ...def, pictures, ambientPaths, ambientArt,
     ...(!hasOwnScene && stripStrength !== undefined ? { stripStrength } : {}),
     ...(!hasOwnScene && stripPosition !== undefined ? { stripPosition } : {}),
     ...(sceneEdges && pictures['scene.back'] && chosen.get('scene.back')?.choice === 'base' ? { sceneEdges } : {}),

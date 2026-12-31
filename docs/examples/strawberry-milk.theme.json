@@ -186,6 +186,13 @@
     ]
   },
   "level": "full",
+  "ambient": {
+    "moves": [
+      "fall",
+      "bob",
+      "twinkle"
+    ]
+  },
   "outline": {
     "radius": 22,
     "edge": "scallop",

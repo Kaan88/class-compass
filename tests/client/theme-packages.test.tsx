@@ -139,6 +139,27 @@ describe('package validator', () => {
     expect(report.warnings.map((w) => w.code)).toContain('SILENT');
   });
 
+  it('S61 preserves legacy ambient behaviour and custom indexed overrides; uploaded art defaults to non-folding motion', () => {
+    const raw = { ...harbour(), base: 'explorer' };
+    const legacy = validateThemePackage({ ...raw, ambient: { behaviour: 'fall' } });
+    expect(legacy.report.errors).toEqual([]);
+    expect(definitionFromPackage(legacy.pkg, 'enabled')?.ambientPaths).toEqual(['fall', 'fall', 'fall']);
+    const ambient = { behaviour: 'rise', density: 'many', moves: ['automatic', 'spin'] };
+    const custom = validateThemePackage({ ...raw, ambient });
+    expect(custom.report.errors).toEqual([]);
+    expect(custom.pkg?.ambient).toEqual(ambient);
+    expect(definitionFromPackage(custom.pkg, 'enabled')).toMatchObject({
+      ambientDensity: 'many', ambientPaths: ['drift', 'spin', 'rise'],
+    });
+    const own = { ...raw, pictures: { 'ambient.sprites': [{ file: 'assets/ambient.sprites.0.webp' }, { from: 'explorer' }] } };
+    expect(definitionFromPackage({ ...own, assetHashes: { 'ambient.sprites.0': 'a'.repeat(64) } }, 'enabled'))
+      .toMatchObject({ ambientPaths: ['automatic', 'sway'], ambientArt: [null, null] });
+    expect(definitionFromPackage(own, 'enabled')?.ambientPaths).toEqual(['sway']);
+    for (const invalid of [{ density: 30 }, { moves: ['url(x)'] }, { moves: Array(5).fill('bob') }, { rule: 'anything' }]) {
+      expect(validateThemePackage({ ...raw, ambient: invalid }).report.errors[0]?.code).toBe('SCHEMA');
+    }
+  });
+
   it('every built-in theme exported as a package validates once it has its own key, and builds back to the same theme', () => {
     for (const def of THEME_LIST) {
       const pkg = packageFromDefinition(def, { key: `${def.key}-copy`, copyOf: (l, name) => translate(l, 'themes.export.copyName', { name }) });

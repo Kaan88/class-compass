@@ -28,7 +28,7 @@ export const arenaTheme: ThemeDefinition = {
   // The strip is the court's left side (`stripPart` in THEME_ART); a wide, low one shows its padded rail, not the floor.
   stripPosition: 92,
   // The seed pair, the skip ball and the slipstream all go across the court.
-  ambientPaths: ['drift', 'drift', 'drift'],
+  ambientPaths: ['flap', 'spin', 'drift'],
   motion: {
     // A springboard hop.
     celebrate: presetMotion('celebrate', { preset: 'hop', durationMs: 900, easing: 'ease-in-out' }),

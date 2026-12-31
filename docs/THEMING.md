@@ -134,7 +134,7 @@ Budgets of one theme: `scene.back`, `pattern`, `frame.cornerAccent`, `mascot.idl
   baseline. The band fits the whole decoration from the right side into its shallow panel, and card textures use
   pale but visible grain with repaired seams. The same package text contrast checks still apply.
 - What a built-in may also set, and a package takes from its base: `sceneEdges` (keeps the sides of the scene on 16:9
-  and 4:3 screens, D-333), `ambientPaths` (which drifting pictures cross and which rise), `stripStrength` and
+  and 4:3 screens, D-333), `ambientPaths` (the sprite moves by index, D-369), `stripStrength` and
   `stripPosition` (the student strip, D-328).
 
 ## Frames
@@ -488,7 +488,7 @@ console.log(report.errors, report.warnings);
 | `base` | `explorer`, `deepsea`, `football`, `arena`, `popstage` or `strawberry-milk`: the theme whose pictures and mascot it shows |
 | `pictures` (optional) | Slot map as above; pictures need a `.cctheme` bundle |
 | `scheme`, `stickerRim`, `artPalette` (optional) | `light` / `dark`, `auto` / `none`, and 5–7 opaque hex colours. In dark themes with an automatic rim, the upload encoder outlines cut-outs; borrowed mascots get an app-drawn rim. |
-| `ambient.behaviour` (optional) | `fall`, `rise`, `drift` or `twinkle`; sprites come from the slot map and stay in free space. |
+| `ambient` (optional, D-369) | `density` is `few`, `normal` (default) or `many`; `moves` lists up to four moves in sprite order. The old `behaviour` still supplies a default for sprites without an entry: `fall`, `rise`, `drift` or `twinkle`. |
 | `illustrationMascots` (optional) | Illustration names mapped to `{placement, pose}`: `none`, `left`, `right` or `centre`; no coordinates. |
 | `celebration.style` (optional) | `fireworks`, `confetti`, `rise` or `burst`; changes the sprites' movement within their assigned space. |
 | `colors` | Every colour token; see "Palette and contrast" |
@@ -507,7 +507,16 @@ console.log(report.errors, report.warnings);
 An unknown or misspelt field is an error. A package cannot set the button and student card radii of a built-in theme;
 its buttons use `radiusSmRem` and its student cards `radiusRem`.
 
-**Fields of older packages** (`art`, `scene`, `frame`, `ambient`, `mascotName`, `sets.mascotFrom`, `decoOpacity`) are
+Ambient example: `"ambient": { "density": "many", "moves": ["flap", "automatic", "spin"] }`.
+Moves: `automatic`, `drift`, `rise`, `fall`, `twinkle`, `flap`, `swim`, `pulse`, `sway`, `spin`, `bob`.
+An absent entry takes the old `behaviour`, then Automatic. Automatic uses the known move for borrowed built-in art
+or a gentle non-folding move for a picture of your own. For `flap`, use a single front- or top-view cutout with
+both wings spread and the body in the middle. The build's new picture for ambient slot 1 follows this recipe (zero-based
+slot numbering). Density is a cap, not a promise: usually up to two, three or four on a wide screen, fewer on phones
+and previews. Travel moves use long clear strips when available, with movement speeds suited to the picture.
+Hover moves spend less time in a small pocket. Nothing is drawn when there is no room.
+
+**Fields of older packages** (`art`, `scene`, `frame`, legacy drawing presets under `ambient`, `mascotName`, `sets.mascotFrom`, `decoOpacity`) are
 left out with a warning and never stored. A base that is not one of the six is the error `BASE_REMOVED`.
 
 ### Limits

@@ -122,12 +122,13 @@ export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: 
 function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: ThemeColors, hashes: unknown, revision: unknown, status: CustomStatus): Pick<ThemeDefinition, 'pictures' | 'level'> & Partial<ThemeDefinition> {
   const pictures: ThemePictures = pkg.pictures ? {} : { ...base.pictures };
   let band = pkg.pictures ? null : barOf(pkg.base, colors);
+  let ambientIndices = pkg.pictures ? [] : base.pictures['ambient.sprites']?.map((_, i) => i) ?? [];
   if (pkg.pictures) {
     for (const slot of PICTURE_SLOTS) {
       const entry = pkg.pictures[slot];
       if (!entry) continue;
       const list = Array.isArray(entry);
-      const urls = ((list ? entry : [entry]) as PictureRef[]).flatMap((ref, i) => {
+      const resolved = ((list ? entry : [entry]) as PictureRef[]).map((ref, i) => {
         if ('from' in ref) {
           if ((slot === 'pattern' || slot === 'texture') && tilesLeftOut(ref.from, colors, pkg.patternOpacity).includes(slot)) return [];
           if (slot === 'topBand' && !(band = barOf(ref.from, colors))) return [];
@@ -145,6 +146,8 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
         }
         return [`/theme-assets/${pkg.key}/${sha}.webp`];
       });
+      const urls = resolved.flat();
+      if (slot === 'ambient.sprites') ambientIndices = resolved.flatMap((r, i) => r.length ? [i] : []);
       if (slot === 'ambient.sprites' || slot === 'celebration.sprites') pictures[slot] = urls;
       else if (urls[0]) pictures[slot] = urls[0];
     }
@@ -153,7 +156,17 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
     if (!band) delete pictures.topBand;
   }
   const outline = pkg.outline ?? base.outline;
-  const { ambientPaths } = base;
+  const ambientRefs = pkg.pictures?.['ambient.sprites'];
+  const sourceAt = (i: number) => {
+    if (!pkg.pictures) return base;
+    const ref = Array.isArray(ambientRefs) ? ambientRefs[i] : undefined;
+    return ref && 'from' in ref ? THEMES[ref.from] : undefined;
+  };
+  const ambientPaths = ambientIndices.map((i) => {
+    const move = pkg.ambient?.moves?.[i] ?? pkg.ambient?.behaviour;
+    return move && move !== 'automatic' ? move : sourceAt(i)?.ambientPaths?.[i] ?? 'automatic';
+  });
+  const ambientArt = ambientIndices.map((i) => sourceAt(i)?.ambientArt?.[i] ?? null);
   const scene = pkg.pictures?.['scene.back'];
   const strip = pkg.pictures?.['scene.strip'];
   // The generated strip is already a crop of this scene. Built-in alignment is art-specific.
@@ -169,7 +182,9 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
     ...(stripStrength === undefined ? {} : { stripStrength }),
     ...(stripPosition === undefined ? {} : { stripPosition }),
     ...(sceneEdges && pictures['scene.back'] ? { sceneEdges } : {}),
-    ...(pkg.ambient ? { ambientPaths: pictures['ambient.sprites']?.map(() => pkg.ambient!.behaviour) ?? [] } : ambientPaths ? { ambientPaths } : {}),
+    ambientPaths,
+    ambientArt,
+    ...(pkg.ambient ? { ambientPackage: pkg.ambient, ...(pkg.ambient.density ? { ambientDensity: pkg.ambient.density } : {}) } : {}),
   };
 }
 
@@ -263,6 +278,8 @@ export function packageFromDefinition(def: ThemeDefinition, opts: { key: string;
     celebration: { colors: [...def.celebration.colors] },
     ...(def.sets ? { sets: { achievementFrame: def.sets.achievementFrame, avatarFamiliesFirst: [...def.sets.avatarFamiliesFirst] } } : {}),
     level: def.level,
+    ...(def.ambientPackage ? { ambient: structuredClone(def.ambientPackage) } :
+      !def.custom && def.ambientPaths ? { ambient: { moves: [...def.ambientPaths] } } : {}),
     ...(def.outline ? { outline: structuredClone(def.outline) as NonNullable<ThemePackage['outline']> } : {}),
   };
 }

@@ -186,6 +186,13 @@
     ]
   },
   "level": "full",
+  "ambient": {
+    "moves": [
+      "sway",
+      "rise",
+      "twinkle"
+    ]
+  },
   "outline": {
     "radius": 18,
     "edge": "straight",

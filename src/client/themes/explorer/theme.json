@@ -211,6 +211,13 @@
     ]
   },
   "level": "full",
+  "ambient": {
+    "moves": [
+      "drift",
+      "sway",
+      "flap"
+    ]
+  },
   "outline": {
     "radius": 11,
     "edge": "deckled",

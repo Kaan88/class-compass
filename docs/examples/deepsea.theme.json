@@ -186,6 +186,13 @@
     ]
   },
   "level": "full",
+  "ambient": {
+    "moves": [
+      "rise",
+      "swim",
+      "pulse"
+    ]
+  },
   "outline": {
     "radius": 19,
     "edge": "softWave",

@@ -1092,6 +1092,7 @@
       "type": "object",
       "properties": {
         "behaviour": {
+          "description": "Legacy default move for sprites without an indexed override.",
           "type": "string",
           "enum": [
             "fall",
@@ -1099,11 +1100,38 @@
             "drift",
             "twinkle"
           ]
+        },
+        "density": {
+          "description": "Maximum presence in free space: few, normal (default), or many.",
+          "type": "string",
+          "enum": [
+            "few",
+            "normal",
+            "many"
+          ]
+        },
+        "moves": {
+          "description": "Moves by ambient.sprites index; automatic uses the known built-in motion or a gentle, non-folding move for other art.",
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "automatic",
+              "drift",
+              "rise",
+              "fall",
+              "twinkle",
+              "flap",
+              "swim",
+              "pulse",
+              "sway",
+              "spin",
+              "bob"
+            ]
+          }
         }
       },
-      "required": [
-        "behaviour"
-      ],
       "additionalProperties": false
     },
     "illustrationMascots": {

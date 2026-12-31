@@ -32,7 +32,7 @@ export const popstageTheme: ThemeDefinition = {
   // The curtains, the spotlights and the speakers stay on a 16:9 screen.
   sceneEdges,
   // The bow and the twinkle cross, the heart floats up (the order of `ambient.sprites`).
-  ambientPaths: ['drift', 'rise', 'drift'],
+  ambientPaths: ['sway', 'rise', 'twinkle'],
   motion: {
     // A dance step on the spot.
     celebrate: presetMotion('celebrate', { preset: 'hop', durationMs: 900, easing: 'ease-in-out' }),

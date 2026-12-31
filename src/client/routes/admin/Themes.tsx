@@ -207,12 +207,12 @@ function ClassroomSample({ motion }: { motion: AmbientMode }) {
       <ThemeScene contained />
       <ThemeBackdrop />
       <ThemeAmbient contained motion={motion} />
-      <div className="cc-row cc-theme-sample__scrim">
+      <div className="cc-row cc-theme-sample__scrim" data-cc-solid="">
         <strong className="cc-theme-sample__title">{t('themes.preview.className')}</strong>
       </div>
       <div className="cc-lesson-box cc-theme-sample__box" data-box="routine" data-cc-framed={framed ? '' : undefined}>
         <OutlineFrame boxKey="routine" />
-        <div className="cc-card cc-stack cc-theme-sample__card">
+        <div className="cc-card cc-stack cc-theme-sample__card" data-cc-solid="">
           <strong>{t('themes.preview.sampleRoutine')}</strong>
           <CounterBar value={4} max={10} label={t('catalog.sampleCounter')} pieces />
         </div>
