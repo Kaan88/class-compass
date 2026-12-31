@@ -112,7 +112,7 @@ function savedWarnings(ctx: RequestContext, b: B.ThemeBuild): string[] {
   if (!Array.isArray(warnings)) return [];
   const { locale } = requireUser(ctx);
   return warnings.flatMap((warning) => {
-    if (warning?.code === 'BUILD_PARTIAL_MASCOT') return [translate(locale, 'themes.issue.BUILD_PARTIAL_MASCOT')];
+    if (warning?.code === 'BUILD_REUSE_IDLE_MASCOT') return [translate(locale, 'themes.issue.BUILD_REUSE_IDLE_MASCOT')];
     if (warning?.code === 'BUILD_GROUND_LEFT_OUT') {
       const slot: unknown = warning.params?.slot;
       if (slot === 'pattern' || slot === 'texture' || slot === 'topBand') {
@@ -142,7 +142,7 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
     prompts: B.quoteBuildPictures(pictures).map((p) => p.prompt),
   });
   if (!b.working && b.key === quote.key && b.maker && b.savedRevision === null) {
-    if (idle && left >= 1) actions.push(action('mascot', [idle]));
+    if (idle && left >= 1 + (mascot === 'ready' ? other.length : 0)) actions.push(action('mascot', [idle]));
     // The build queue orders the empty counter before the filled one and waits for the reference.
     // Don't silently truncate this count. If the allowance is short, wait or use the build page.
     if (mascot === 'ready' && other.length && left >= other.length) {
@@ -159,11 +159,11 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
     : quote.autoSave && !b.working && !missing.length ? 'ready' : 'waiting';
   let saveWithFallback: FlowView['saveWithFallback'] = null;
   if (save === 'waiting' && !b.working && onlyFailures && mascot === 'ready' && idle?.choice === 'own') {
-    // Match buildBundle: a mix of mascot choices falls back to the base for all five poses.
-    const poses = offered.filter((p) => p.id.startsWith('mascot.'));
-    const baseMascot = new Set(poses.map((p) => p.choice)).size > 1;
-    const basePictures = offered.filter((p) => p.choice === 'base' || baseMascot && poses.includes(p)).map((p) => label(p.id));
-    saveWithFallback = { basePictures, baseMascot };
+    const own = (id: string) => offered.some((p) => p.id === id && p.choice === 'own' && p.sha);
+    const restingPictures = offered.filter((p) => p.id !== MASCOT && p.id.startsWith('mascot.') &&
+      B.buildMascotSource(p.id, own) === MASCOT).map((p) => label(p.id));
+    const basePictures = offered.filter((p) => !p.id.startsWith('mascot.') && p.choice === 'base').map((p) => label(p.id));
+    saveWithFallback = { basePictures, restingPictures };
   }
   // A stopped retry is still an outcome to explain when the earlier picture survives.
   const failed = offered.filter((p) => p.state === 'failed' && (p.failure !== 'cancelled' || p.sha) && !decisions.has(p.id));

@@ -20,7 +20,8 @@ import { Alert } from '../../ui/Feedback.tsx';
 import { Select, TextArea } from '../../ui/Fields.tsx';
 import { FilePick } from '../../ui/FilePick.tsx';
 import { IconAlert, IconCheck, IconUpload } from '../../ui/icons.tsx';
-import { BuildTextFields, ThemeBuildFileOptions, buildError, completeBuildTexts, trimBuildTexts } from './ThemeBuildFields.tsx';
+import { BuildTextFields, ThemeBuildFileOptions, completeBuildTexts, trimBuildTexts } from './ThemeBuildFields.tsx';
+import { buildError } from '../../modules/themeDesign/buildError.ts';
 import { DesignPanel } from '../../modules/themeDesign/DesignPanel.tsx';
 import { PictureSteps } from '../../modules/themeDesign/PictureSteps.tsx';
 import { BuildPreview, borrowedPicture, buildBase, buildPreview, ownPicture, pictureSlot } from './ThemeBuildPreview.tsx';
@@ -115,10 +116,10 @@ function BuildList({ list, reason, error, showDesign }: { showDesign: boolean; l
               {item.teacherOwned ? <span>{t('themeDesign.teacherOwned', { name: item.ownerName ?? t('themeDesign.teacherUnknown') })}</span> : null}
               <span>{t('themes.build.count', { ready: item.ready, total: item.total })}</span>
               <div className="cc-row">
-                <a className={buttonClass()} href={Build.themeBuildPath(item.id)} onClick={(event) => {
+                <a className={buttonClass()} href={Build.themeBuildPath(item.id) + (item.guided ? '&guided=1' : '')} onClick={(event) => {
                   if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
                   event.preventDefault();
-                  void navigate({ to: '/admin/themes', search: { build: item.id } });
+                  void navigate({ to: '/admin/themes', search: { build: item.id, ...(item.guided ? { guided: '1' } : {}) } });
                 }}>{t('themes.build.open', { name })}</a>
                 <Button variant="danger" onPress={() => setDeleting(item)}>{t('themes.build.delete', { name })}</Button>
               </div>
@@ -171,7 +172,7 @@ function BuildDetail({ id, reason, canMake, onSaved, children, guided }: {
   onSaved: Saved;
   children: ReactNode;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const back = () => {
@@ -214,8 +215,9 @@ function BuildDetail({ id, reason, canMake, onSaved, children, guided }: {
       {children}
       {query.isError ? <Alert>{buildError(t, query.error)} <Button onPress={() => void refetch()}>{t('themeDesign.tryAgain')}</Button></Alert> : null}
       {query.data?.teacherOwned ? <div className="cc-card cc-stack">
-        <h1 id="theme-build-heading" className="cc-h1">{t('themes.build.heading')}</h1>
-        <p>{t('themeDesign.teacherOwned', { name: query.data.ownerName ?? t('themeDesign.teacherUnknown') })}</p>
+        <h1 id="theme-build-heading" className="cc-h1">{pickText(query.data.name, locale)}</h1>
+        <p>{t(query.data.teacherReview === 'waiting' ? 'themeDesign.teacherOwnedWaiting' : 'themeDesign.teacherOwned', { name: query.data.ownerName ?? t('themeDesign.teacherUnknown') })}</p>
+        <p role="status">{t(`themeDesign.state.${query.data.teacherReview ?? 'making'}`)}</p>
         <div><Button onPress={back}>{t('common.back')}</Button></div>
       </div> : query.data && guided ? <div className="cc-card cc-stack">
         <div><Button onPress={back}>{t('common.back')}</Button></div>
@@ -251,7 +253,7 @@ type MakePlan = {
   version: number;
   maker: string;
   left: Build.BuildPicturesLeft;
-  limited: boolean;
+  limitBlock: ReturnType<typeof Build.pictureLimitBlock>;
 };
 
 const offered = (build: Build.ThemeBuild, picture: Build.BuildPicture) =>
@@ -362,8 +364,8 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
   const pictures = useMemo(() => build.pictures.filter((p) => Build.pictureOffered(p.id, { scheme })), [build.pictures, scheme]);
   const restored = useMemo(() => PictureManifest.safeParse(build.package.pictures).data, [build.package.pictures]);
   const fallback = useMemo(() => restored ? buildBase({ ...build.package, pictures: undefined }) : null, [build.package, restored]);
-  const preview = useMemo(() => base ? buildPreview(base, id, pictures, build.bandColor, restored, fallback) : null,
-    [base, id, pictures, build.bandColor, restored, fallback]);
+  const preview = useMemo(() => base ? buildPreview(base, id, pictures, build.bandColor, fallback) : null,
+    [base, id, pictures, build.bandColor, fallback]);
   const ownPoses = pictures.filter((p) => isMascot(p.id) && p.choice === 'own' && p.sha).length;
   const partialMascot = ownPoses > 0 && ownPoses < pictures.filter((p) => isMascot(p.id)).length;
   const idle = pictures.find((p) => p.id === IDLE);
@@ -418,7 +420,9 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
     return <>
       <Button aria-disabled={reason !== null} aria-describedby={hintId} aria-label={name}
         onPress={({ target }) => ask(source, candidates, target)}>{label}</Button>
-      {reason ? <span id={hintId} className="cc-muted">{t(`themes.build.makeBlock.${reason}`)}</span> : null}
+      {reason ? <span id={hintId} className="cc-muted">{reason === 'limit'
+        ? t(`themeDesign.blocked.${Build.pictureLimitBlock(build.left, 1) ?? 'build'}`)
+        : t(`themes.build.makeBlock.${reason}`)}</span> : null}
     </>;
   };
   const ask = (source: string, candidates: Build.BuildPicture[], trigger: Element) => {
@@ -431,7 +435,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
     }
     const { pictures, idleFirst } = planPictures(build, candidates);
     setPlan({ source, opId: uuidv7(), pictures: Build.quoteBuildPictures(pictures.slice(0, available)), idleFirst,
-      version: build.version, maker: build.maker, left: build.left, limited: pictures.length > available });
+      version: build.version, maker: build.maker, left: build.left, limitBlock: Build.pictureLimitBlock(build.left, pictures.length) });
   };
   const confirm = () => {
     if (locked.current || !plan || !makerReady || dirty) return;
@@ -504,8 +508,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
       <div className="cc-card cc-stack">
         <div role="status">
           <p>{t('themes.build.count', { ready: build.ready, total: build.total })}</p>
-          <p>{t('themes.build.left', build.left)}</p>
-          {!available ? <p>{t('themes.build.zero')}</p> : null}
+          <p>{t('themes.build.left', { today: build.left.today, month: build.left.month, build: build.left.build })}</p>
           {build.working ? <p>{t('themes.build.working', { count: build.working })}</p> : null}
           {refused.length ? <p>{t('themes.build.refusedBatch', { count: refused.length })}</p> : null}
         </div>
@@ -650,15 +653,16 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
         );
       })}
       <div className="cc-stack" id="theme-build-preview" tabIndex={-1}>
-        {partialMascot ? <p>{t('themes.issue.BUILD_PARTIAL_MASCOT')}</p> : null}
+        {partialMascot ? <p>{t(idle?.choice === 'own' && idle.sha ? 'themes.issue.BUILD_REUSE_IDLE_MASCOT' : 'themes.issue.BUILD_PARTIAL_MASCOT')}</p> : null}
         <BuildPreview definition={preview} />
       </div>
       <Modal isOpen={plan !== null} onOpenChange={(open) => { if (!open && !locked.current) setPlan(null); }}
         title={t('themes.build.confirm')} dismissable={!busy}>
         {plan ? <div className="cc-stack cc-theme-build-dialog">
           <p>{t('themes.build.cost', { count: plan.pictures.length })}</p>
-          <p>{t('themes.build.left', plan.left)}</p>
-          {plan.limited ? <p>{t('themes.build.over', { count: plan.pictures.length })}</p> : null}
+          <p>{t('themes.build.left', { today: plan.left.today, month: plan.left.month, build: plan.left.build })}</p>
+          {plan.limitBlock ? <><p>{t('themes.build.over', { count: plan.pictures.length })}</p>
+            <p>{t(`themeDesign.blocked.${plan.limitBlock}`)}</p></> : null}
           {retry ? <p>{t('themes.build.retryCost')}</p> : null}
           {plan.idleFirst ? <p>{t('themes.build.idleFirst')}</p> : null}
           {plan.pictures.some((p) => p.reference === 'missing') ? <ul className="cc-stack">

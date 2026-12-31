@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import sharp from 'sharp';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/server/app.ts';
-import { aiConnections, aiConnectionUsage, auditEvents, customThemes, notifications, themeBuildJobs, themeBuilds, themeDesigns, schoolSettings, users } from '../../src/server/db/schema.ts';
+import { aiConnections, aiConnectionUsage, auditEvents, classes, customThemes, notifications, themeAssets, themeBuildJobs, themeBuilds, themeDesigns, schoolSettings, users } from '../../src/server/db/schema.ts';
 import { AiCallError } from '../../src/server/modules/aiConnections/http.ts';
 import { usageOf } from '../../src/server/modules/aiConnections/service.ts';
 import type { ChatRequest, PictureRequest } from '../../src/server/modules/aiConnections/provider.ts';
@@ -518,9 +519,15 @@ it('THM-10 R6/R18: no pictures means no design call; allowance and waiting limit
   const ready = await finishDesign(id);
   const buy = () => school.teacherA.post(`${TEACHER}/design/${id}/start`, { count: 1, maker: ready.maker, opId: randomUUID() });
   await ok(school.admin.put(SETTINGS, { pictureDailyLimit: 12 }));
-  expect(await latest(id)).toMatchObject({ needed: 24, blocked: 'today' });
+  expect(await latest(id)).toMatchObject({ needed: 24, blocked: 'todayLimit' });
   expect((await buy()).status).toBe(409);
-  await ok(school.admin.put(SETTINGS, { pictureDailyLimit: 60 }));
+  await ok(school.admin.put(SETTINGS, { pictureDailyLimit: 60, pictureMonthlyLimit: 12 }));
+  expect(await latest(id)).toMatchObject({ blocked: 'monthLimit' });
+  expect((await buy()).status).toBe(409);
+  await ok(school.admin.put(SETTINGS, { pictureMonthlyLimit: 150, pictureBuildLimit: 12 }));
+  expect(await latest(id)).toMatchObject({ blocked: 'build' });
+  expect((await buy()).status).toBe(409);
+  await ok(school.admin.put(SETTINGS, { pictureBuildLimit: 60 }));
   for (let i = 0; i < THEME_DRAFTS_PER_TEACHER; i++) await ok(school.teacherA.post('/api/teacher/themes/drafts', {
     source: JSON.stringify({ ...BASE, key: `waiting-theme-${i}` }),
   }));
@@ -528,6 +535,44 @@ it('THM-10 R6/R18: no pictures means no design call; allowance and waiting limit
   expect((await buy()).body).toMatchObject({ error: { details: { reason: 'THEME_DRAFT_LIMIT' } } });
   expect(hooks.picture).not.toHaveBeenCalled();
   expect(env.db.select().from(themeBuilds).all()).toEqual([]);
+});
+
+it('THM-10 N7: checks one-character class references before dispatch and corrects unsafe model text before it is ready', async () => {
+  await switchPictures(true);
+  await enableChat();
+  const classIds = env.db.select({ id: classes.id }).from(classes).all();
+  env.db.update(classes).set({ name: 'A' }).where(eq(classes.id, classIds[0]!.id)).run();
+  env.db.update(classes).set({ name: '3' }).where(eq(classes.id, classIds[1]!.id)).run();
+  for (const description of ['Class-A', 'A class', '“a” SINIFINDA', "ŞUBESİNDEN 'A'", "A’nın sınıfı", "A'class", '3 sınıf']) {
+    expect((await school.teacherA.post(TEACHER + '/design', { ...WORDS, description })).status, description).toBe(400);
+  }
+  expect(hooks.chat).not.toHaveBeenCalled();
+  const clean = { ...design, package: { ...design.package, description: { en: 'A fox in a garden.', tr: 'Bahçede bir tilki.' } } };
+  const classText = 'A sınıfına bir bahçe';
+  hooks.chat.mockImplementationOnce(modelReply({ ...clean, mascot: { ...clean.mascot, tr: classText },
+    texts: { ...clean.texts, scene: '3 small boats' } })).mockImplementationOnce(modelReply(clean));
+  const { id } = await ok(school.teacherA.post(TEACHER + '/design', { ...WORDS, description: 'A fox in a garden.' }));
+  const ready = await finishDesign(id);
+  expect(ready.state).toBe('ready');
+  const correctionBody = hooks.chat.mock.calls[1]![0].messages[0]!.content;
+  const correction = JSON.stringify(correctionBody);
+  expect(correction).toContain('USE_OTHER_WORDS');
+  expect(correction).toContain('mascot.tr');
+  expect(correction).toContain('texts.scene');
+  expect(correction).not.toContain(classText);
+  expect(correction).not.toContain('3 small boats');
+  expect((await school.teacherA.post(`${TEACHER}/design/${id}/start`, { count: 1, maker: ready.maker, opId: randomUUID() })).status).toBe(200);
+  await flush(id);
+  const sent = vi.fn();
+  hooks.chat.mockImplementationOnce(async function* (req) {
+    env.db.update(classes).set({ name: 'Q' }).where(eq(classes.id, classIds[0]!.id)).run();
+    req.beforeSend?.();
+    sent();
+    yield { type: 'done' as const, stop: 'end' as const };
+  });
+  const next = await ok(school.teacherA.post(TEACHER + '/design', { ...WORDS, description: 'Class Q in a garden' }));
+  expect(await finishDesign(next.id)).toMatchObject({ state: 'failed', failure: 'unsafe' });
+  expect(sent).not.toHaveBeenCalled();
 });
 
 it('THM-10 L4: one-letter labels and theme codes are not names; guarded text is replaced without echoing it', async () => {
@@ -571,6 +616,9 @@ it('THM-10 R4/R15/R2: extra words can be read and cleared; an intervening import
   const save = async () => ok(school.teacherA.post(TEACHER + '/' + b.id + '/save', { version: (await get(b.id)).version }));
   expect((await ok(school.teacherA.patch(picture, { note: 'a quieter pattern', was: '' }))).pictures)
     .toEqual(expect.arrayContaining([expect.objectContaining({ id: 'pattern', note: 'a quieter pattern' })]));
+  const version = (await get(b.id)).version;
+  expect(await ok(school.teacherA.patch(picture, { note: 'a quieter pattern', was: '' }))).toMatchObject({ version });
+  expect((await school.teacherA.patch(picture, { note: 'different words', was: '' })).status).toBe(409);
   await ok(school.teacherA.patch(picture, { note: '', was: 'a quieter pattern' }));
   expect((await get(b.id)).pictures).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'pattern', note: '' })]));
   await ok(school.admin.post('/api/admin/themes', { source: JSON.stringify({ ...BASE, key: 'teacher-work' }) }));
@@ -578,6 +626,44 @@ it('THM-10 R4/R15/R2: extra words can be read and cleared; an intervening import
   expect((await ok(school.admin.get('/api/admin/themes/teacher-work'))).summary.proposedBy).toBeNull();
   await ok(school.admin.req('DELETE', '/api/admin/themes/teacher-work-2', { confirm: 'teacher-work-2' }));
   expect((await get(b.id)).review.state).toBe('declined');
+});
+
+it('THM-10 N2: the administrator list reopens an unfinished design in the guided flow', async () => {
+  await enableChat();
+  hooks.chat.mockImplementation(modelReply(design));
+  const { id } = await ok(school.admin.post(ADMIN + '/design', WORDS));
+  const ready = await vi.waitFor(async () => {
+    const answer = await ok(school.admin.get(ADMIN + '/design/' + id));
+    expect(answer.state).toBe('ready');
+    return answer;
+  });
+  await ok(school.admin.post(ADMIN + '/design/' + id + '/start', { count: 1, maker: ready.maker, opId: randomUUID() }));
+  expect(await ok(school.admin.get(ADMIN))).toMatchObject({ builds: [{ id, guided: true }] });
+  await vi.waitFor(async () => expect(await ok(school.admin.get(ADMIN + '/' + id))).toMatchObject({ working: 0 }));
+});
+
+it('THM-10 N1/N2: keeping the resting mascot is free, and finished unsent work waits for the page', async () => {
+  await switchPictures(true);
+  const b = await seedBuild();
+  const mascot = await sharp(Buffer.from('<svg width="512" height="512"><circle cx="250" cy="265" r="145" fill="#aa623a"/></svg>')).webp().toBuffer();
+  hooks.picture.mockImplementation(async (req) => { req.beforeSend?.(); return { ...paidImage, bytes: mascot }; });
+  const file = TEACHER + '/' + b.id;
+  await ok(make(await get(b.id), ['mascot.idle']));
+  await flush(b.id);
+  const before = await get(b.id);
+  expect(before.total).toBe(24);
+  for (const { id } of before.pictures.filter((p: { id: string }) => !['mascot.idle', 'scene.strip'].includes(p.id))) {
+    await ok(school.teacherA.patch(file + '/pictures/' + id, { choice: 'none' }));
+  }
+  expect(await ok(school.teacherA.get(TEACHER))).toMatchObject({ builds: [{ id: b.id, readyToSend: true, review: { state: 'making' } }] });
+  expect((await school.admin.get('/api/admin/themes/teacher-work')).status).toBe(404);
+  await ok(school.teacherA.post(file + '/save', { version: (await get(b.id)).version }));
+  const poses = env.db.select().from(themeAssets).where(eq(themeAssets.themeKey, 'teacher-work')).all();
+  expect(poses.map((p) => p.slot).sort()).toEqual(['mascot.celebrate', 'mascot.cheer', 'mascot.idle', 'mascot.sleepy', 'mascot.thinking']);
+  expect(new Set(poses.map((p) => p.fileId)).size).toBe(1);
+  expect(new Set(poses.map((p) => p.origin))).toEqual(new Set(['generated']));
+  expect(await get(b.id)).toMatchObject({ savedOwnMascot: true, review: { state: 'waiting' } });
+  expect(paid()).toBe(1);
 });
 
 it('THM-10 R16: returned proposals do not consume the administrator catalogue allowance', async () => {

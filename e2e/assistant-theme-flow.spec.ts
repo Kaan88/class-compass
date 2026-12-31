@@ -1,10 +1,11 @@
 /** THM-10: the waiting bar, mascot results and paid batch in a real browser with a loopback fake only. */
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { FAKE_KEYS, FakeProvider } from '../tests/ai-fake.ts';
 import { script } from '../tests/assistant-fake.ts';
+import * as words from '../src/shared/i18n/areas/assistantChat.ts';
 import { api, login } from './helpers.ts';
 
 const source = JSON.parse(readFileSync(new URL('../docs/examples/harbour.theme.json', import.meta.url), 'utf8')) as Record<string, unknown>;
@@ -20,7 +21,10 @@ async function capture(page: Page, target: Locator, stage: string, locale: strin
     await target.scrollIntoViewIfNeeded();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     const path = process.env.PART4A_SCREENSHOTS;
-    if (path) await page.screenshot({ path: join(path, `${stage}-${locale}-${width}.png`), animations: 'disabled' });
+    if (path) {
+      mkdirSync(path, { recursive: true });
+      await page.screenshot({ path: join(path, `assistant-${stage}-${locale}-${width}.png`), animations: 'disabled' });
+    }
   }
 }
 
@@ -133,6 +137,9 @@ test('Assistant: one explicit Yes, refused and ready mascot, server-counted paid
       await expect(step).toBeFocused();
       await expect(other).toBeVisible();
       await expect(other).toContainText('23');
+      const saveHint = flow.getByText(words[lang]['assistantChat.flow.autoSave'], { exact: true });
+      await expect(saveHint).toBeVisible();
+      await capture(page, saveHint, 'keep-chat-open', lang);
       await capture(page, flow, 'mascot-ready', lang);
       await capture(page, other, 'paid', lang);
       expect(seen).toHaveLength(2);

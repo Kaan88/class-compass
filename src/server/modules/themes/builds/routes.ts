@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as C from '../../../../shared/contracts/themeBuilds.ts';
 import * as D from '../../../../shared/contracts/themeDesigns.ts';
-import { confirmDesign, designAvailability, designResult, registerDesignRunner, startDesign } from './design.ts';
+import { confirmDesign, designAvailability, designResult, guidedDesignIds, registerDesignRunner, startDesign } from './design.ts';
 import { BUNDLE_LIMITS } from '../../../../shared/themePackage/bundle.ts';
 import type { AppDeps } from '../../../lib/context.ts';
 import { AppError, invalid } from '../../../lib/errors.ts';
@@ -33,7 +33,7 @@ export function registerThemeBuildRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, D.teacherDesignResult, (ctx, input, meta) => conditional(designResult(ctx, input), meta));
   route(app, deps, D.adminStartDesign, (ctx, input) => getThemeBuild(ctx, { id: confirmDesign(ctx, input) }));
   route(app, deps, D.teacherStartDesign, (ctx, input) => getTeacherThemeBuild(ctx, { id: confirmDesign(ctx, input) }));
-  route(app, deps, C.listThemeBuilds, listThemeBuilds);
+  route(app, deps, C.listThemeBuilds, (ctx) => listThemeBuilds(ctx, guidedDesignIds(ctx.db)));
   route(app, deps, C.getThemeBuild, async (ctx, input, meta) => conditional(await getThemeBuild(ctx, input), meta));
   route(app, deps, C.createThemeBuild, createThemeBuild);
   route(app, deps, C.resumeThemeBuild, resumeThemeBuild);

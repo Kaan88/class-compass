@@ -966,7 +966,7 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
                       {pending ? t('themes.bundle.previewPending', { revision: r.revision! }) : t('themes.action.preview')}
                     </Button>
                     {published != null ? <Button size="small" onPress={() => void showPreview(r.key, published)}>{t('themes.bundle.previewPublished', { revision: published })}</Button> : null}
-                    {teacherBuild ? <p>{t('themeDesign.teacherOwned', { name: teacherBuild.ownerName ?? t('themeDesign.teacherUnknown') })}</p> : null}
+                    {teacherBuild ? <p>{t(r.pendingRevision !== null && !r.returned ? 'themeDesign.teacherOwnedWaiting' : 'themeDesign.teacherOwned', { name: teacherBuild.ownerName ?? t('themeDesign.teacherUnknown') })}</p> : null}
                     {r.bundle && reviewBuilds.isSuccess && !teacherBuild && !r.returned && !isThemeKey(r.key) ? <Button size="small" onPress={() => void changeTheme(r)}>{t('themes.build.changeSaved')}</Button> : null}
                     {isThemeKey(r.key) || r.returned && !r.publishedRevision ? null : r.status === 'enabled' ? (
                       <Button size="small" variant="danger-outline" onPress={() => void setStatus(r, false)}>

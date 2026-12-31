@@ -148,7 +148,7 @@ describe('S62 theme-build cards (THM-10)', () => {
       ],
       actions: saved ? [] : [{ kind: 'other', pictures: ['celebration.sprites.1', 'mascot.sleepy'], names: ['Celebration picture 2', 'Sleepy mascot'], prompts: ['A curled ribbon', 'Draw a drowsy owl'] }],
       save: saved ? 'saved' : 'waiting',
-      saveWithFallback: saved ? null : { basePictures: ['Celebration picture 2', 'Sleepy mascot'], baseMascot: true },
+      saveWithFallback: saved ? null : { basePictures: ['Celebration picture 2'], restingPictures: ['Sleepy mascot'] },
       saveWarnings: saved ? ['Example ground-picture warning'] : [],
     });
     answers[`POST ${endpoint}/save`] = () => { saved = true; return { saved: true }; };
@@ -161,8 +161,9 @@ describe('S62 theme-build cards (THM-10)', () => {
     expect(screen.getByText(/A curled ribbon/u).closest('details')?.open).toBe(false);
     expect(screen.getByText(/same reason: Celebration picture 2/u)).toBeTruthy();
     expect(screen.getByRole('link', { name: /change extra words/u }).getAttribute('href')).toBe(buildPath);
-    expect(screen.getByText(/2 places will use the base theme’s pictures: Celebration picture 2, Sleepy mascot/u)).toBeTruthy();
-    expect(screen.getByText(/base theme’s mascot for all five poses/u)).toBeTruthy();
+    expect(screen.getByText(/1 place will use the base theme’s picture: Celebration picture 2/u)).toBeTruthy();
+    expect(screen.getByText(/These poses will use your resting mascot: Sleepy mascot/u)).toBeTruthy();
+    expect(screen.getByText(/Keep this chat open, or open it again/u)).toBeTruthy();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
     fireEvent.click(save);
     expect(await screen.findByText('Example ground-picture warning')).toBeTruthy();

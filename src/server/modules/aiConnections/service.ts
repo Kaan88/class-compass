@@ -615,7 +615,7 @@ function monthImagesOf(deps: Pick<AppDeps, 'db' | 'now'>, userId: string, day: s
 }
 
 /** Remaining picture allowance before a build asks for confirmation. Dispatch still reserves each call. */
-export function pictureAllowance(ctx: RequestContext, used: number) {
+export function pictureAllowance(ctx: RequestContext, used: number, withLimits = false) {
   const s = connectionSettings(ctx.db);
   const user = requireUser(ctx);
   const day = today(ctx);
@@ -624,6 +624,8 @@ export function pictureAllowance(ctx: RequestContext, used: number) {
     month: Math.max(0, s.pictureMonthlyLimit - (s.pictureConnectionId ? monthImagesOn(ctx, s.pictureConnectionId, day) : 0)),
     build: Math.max(0, s.pictureBuildLimit - used),
     ...(user.role === 'teacher' ? { teacherMonth: Math.max(0, TEACHER_PICTURES_PER_MONTH - monthImagesOf(ctx, user.id, day)) } : {}),
+    ...(withLimits ? { limits: { today: s.pictureDailyLimit, month: s.pictureMonthlyLimit, build: s.pictureBuildLimit,
+      ...(user.role === 'teacher' ? { teacherMonth: TEACHER_PICTURES_PER_MONTH } : {}) } } : {}),
   };
 }
 

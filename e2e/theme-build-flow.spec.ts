@@ -195,7 +195,7 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
     const idle = card('Resting mascot');
     const corner = card('Frame corner');
     const ready = (item: Locator) => item.getByText('Ready to look at', { exact: true });
-    const count = (n: number, total = BUILD_PICTURES.length) => page.getByText(`${n} of ${total} pictures ready`, { exact: true });
+    const count = (n: number, total = BUILD_PICTURES.length - DERIVED_PICTURES.length) => page.getByText(`${n} of ${total} pictures ready`, { exact: true });
     const left = (used: number) => page.getByText(
       `Pictures left: ${build.left.today - used} today, ${build.left.month - used} this month, ${build.left.build - used} in this build.`, { exact: true });
     const confirm = page.getByRole('dialog', { name: 'Make these pictures?' });
@@ -262,11 +262,11 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
 
       await expect(ready(card('Empty counter piece'))).toBeVisible({ timeout: 60_000 });
       await expect(ready(card('Filled counter piece'))).toBeVisible({ timeout: 60_000 });
-      await expect(count(BUILD_PICTURES.length - 1, BUILD_PICTURES.length - 1)).toBeVisible({ timeout: 60_000 });
+      await expect(count(BULK + 1, BULK + 1)).toBeVisible({ timeout: 60_000 });
       await expect(page.getByText(/pictures waiting or being made$/u)).toHaveCount(0, { timeout: 60_000 });
       await expect(left(confirmed)).toBeVisible();
       const current = await ok<ThemeBuild>(page, 'GET', path);
-      expect(current).toMatchObject({ working: 0, used: confirmed, ready: BUILD_PICTURES.length - 1 });
+      expect(current).toMatchObject({ working: 0, used: confirmed, ready: BULK + 1 });
       expect(current.pictures.filter((p) => p.id !== OMIT && p.state !== 'ready')).toEqual([]);
       expect(current.pictures.find((p) => p.id === OMIT)).toMatchObject({ state: 'empty', choice: 'none', attempts: 0 });
       expect(current.pictures.find((p) => p.id === 'frame.cornerAccent')).toMatchObject({ origin: 'uploaded', choice: 'own' });
@@ -574,6 +574,12 @@ for (const locale of ['en', 'tr'] as const) {
         await expect(withoutChat.getByText(formReply.adaptation[locale])).toBeVisible();
         await expect(button(withoutChat, words['themeDesign.buyMascot'])).toBeEnabled();
         await shot(withoutChat, 'teacher-design-ready-without-chat');
+        await ok(page, 'PUT', SETTINGS, { pictureDailyLimit: 20 });
+        await withoutChat.reload();
+        await expect(withoutChat.getByText(words['themeDesign.blocked.todayLimit'])).toBeVisible();
+        await expect(button(withoutChat, words['themeDesign.buyMascot'])).toBeDisabled();
+        await shot(withoutChat, 'teacher-daily-limit-too-low');
+        await ok(page, 'PUT', SETTINGS, { pictureDailyLimit: LIMIT, pictureBuildLimit: 24 });
       } finally {
         await withoutChat.close();
       }
@@ -585,7 +591,9 @@ for (const locale of ['en', 'tr'] as const) {
       workId = new URL(t.url()).searchParams.get('build')!;
       const steps = t.getByTestId('theme-picture-steps');
       await expect(steps.getByText(words['themeDesign.pictureWork'])).toBeVisible();
-      await expect(button(steps, words['themeDesign.stop'])).toBeVisible();
+      // One picture is already with the fake provider. Nothing is waiting to be stopped.
+      await expect.poll(maker.inFlight).toBe(1);
+      await expect(button(steps, words['themeDesign.stop'])).toHaveCount(0);
       await shot(t, 'teacher-making-mascot');
       await t.route('**/api/teacher/theme-builds/' + workId, (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
       const retryRead = button(t, words['themeDesign.tryAgain']);
@@ -596,14 +604,41 @@ for (const locale of ['en', 'tr'] as const) {
       await retryRead.press('Enter');
       await expect(retryRead).toBeHidden();
       maker.releaseBulk();
-      maker.releaseBar();
       await expect(steps.getByRole('img')).toBeVisible({ timeout: 25_000 });
-      await expect(button(steps, words['themeDesign.retryMascot'])).toBeVisible();
+      await expect(button(steps, words['themeDesign.retryMascot'])).toBeDisabled();
+      await expect(steps.getByText(words['themeDesign.remakeNeedsRoom'], { exact: false })).toBeVisible();
       await expect(t.locator('summary').filter({ hasText: words['themeDesign.editPictures'] })).toBeVisible();
       await shot(t, 'teacher-mascot-and-other-quote');
       expect(maker.calls).toHaveLength(1);
       const rest = BUILD_PICTURES.length - DERIVED_PICTURES.length - 1;
-      await button(t, words['themeDesign.buyOther'].replace('{count}', String(rest))).press('Enter');
+      const buyOther = button(t, words['themeDesign.buyOther'].replace('{count}', String(rest)));
+      await expect(steps.getByText(words['themeDesign.teacherAutoSend'])).toBeVisible();
+      const extra = t.locator('summary').filter({ hasText: words['themeDesign.editPictures'] });
+      await extra.press('Enter');
+      const extraWords = t.getByRole('textbox', { name: words['themeDesign.pictureNote'] });
+      await expect(extraWords).toHaveAccessibleDescription(words['themeDesign.noNames']);
+      await extraWords.fill('a copper scarf');
+      await expect(buyOther).toBeDisabled();
+      await expect(steps.getByText(words['themeDesign.saveWordsFirst'])).toBeVisible();
+      await shot(t, 'teacher-unsaved-words');
+      await button(t, words['themeDesign.discardWords']).press('Enter');
+      await expect(extraWords).toHaveValue('');
+      await extra.press('Enter');
+      await buyOther.press('Enter');
+      await expect(steps.getByText(words['themeDesign.pictureWork'])).toBeVisible();
+      await expect(steps.getByText(words['themeDesign.teacherAutoSend'])).toBeVisible();
+      await shot(t, 'teacher-making-other-pictures');
+      const reopen = button(t, words['themes.build.open'].replace('{name}', label[locale]));
+      await button(t, words['common.back']).press('Enter');
+      await expect(reopen).toBeVisible();
+      maker.releaseBar();
+      const listing = () => ok<{ builds: Array<{ id: string; readyToSend?: boolean }> }>(t, 'GET', '/api/teacher/theme-builds');
+      await expect.poll(async () => (await listing()).builds.find((b) => b.id === workId)?.readyToSend, { timeout: 70_000 }).toBe(true);
+      expect((await api(page, 'GET', themePath)).status).toBe(404);
+      await expect(t.getByText(words['themeDesign.readyToSend'])).toBeVisible({ timeout: 12_000 });
+      await expect(t.getByText(words['themeDesign.retention'])).toBeVisible();
+      await shot(t, 'teacher-ready-to-send');
+      await reopen.press('Enter');
       await expect(steps.getByText(words['themeDesign.state.waiting'], { exact: true })).toBeVisible({ timeout: 70_000 });
       expect(maker.calls).toHaveLength(rest + 1);
       await shot(t, 'teacher-waiting');
@@ -613,7 +648,6 @@ for (const locale of ['en', 'tr'] as const) {
       await expect(steps.locator('figcaption').filter({ hasText: words['themes.build.picture.pattern'] })).toBeVisible();
       await expect(steps.locator('figure')).toHaveCount(BUILD_PICTURES.length);
       await shot(t, 'teacher-finished-pictures');
-      const reopen = button(t, words['themes.build.open'].replace('{name}', label[locale]));
       await button(t, words['common.back']).press('Enter');
       await expect(reopen).toBeVisible();
       await page.goto('/admin/themes?draft=' + themeKey);
@@ -634,9 +668,12 @@ for (const locale of ['en', 'tr'] as const) {
       await expect(catalogue.getByText(words['themeDesign.state.returned'], { exact: true })).toBeVisible();
       await expect(button(catalogue, words['themes.build.changeSaved'])).toHaveCount(0);
       await expect(button(catalogue, words['themes.action.enable'])).toHaveCount(0);
+      await expect(catalogue.getByText(words['themeDesign.teacherOwnedWaiting'].replace('{name}', teacherMe.displayName))).toHaveCount(0);
       await shot(page, 'admin-returned');
       await page.goto(themeBuildPath(workId));
+      await expect(page.getByRole('heading', { name: label[locale], exact: true })).toBeVisible();
       await expect(page.getByText(words['themeDesign.teacherOwned'].replace('{name}', teacherMe.displayName))).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: words['themeDesign.state.returned'] })).toBeVisible();
       await expect(button(page, words['themes.import.saveDraft'])).toHaveCount(0);
       await shot(page, 'admin-teacher-theme-read-only');
       await reopen.press('Enter');
@@ -654,6 +691,13 @@ for (const locale of ['en', 'tr'] as const) {
       await t.getByLabel(words['themeDesign.editPictures'], { exact: true }).selectOption('pattern');
       await button(t, words['themeDesign.noPicture']).press('Enter');
       await expect(t.getByText(words['common.saved'], { exact: true })).toBeVisible();
+      await t.getByLabel(words['themeDesign.editPictures'], { exact: true }).selectOption('mascot.sleepy');
+      await button(t, words['themeDesign.noPicture']).press('Enter');
+      await expect(t.getByText(words['common.saved'], { exact: true })).toBeVisible();
+      await gallery.press('Enter');
+      await expect(steps.getByText(words['themes.issue.BUILD_REUSE_IDLE_MASCOT'])).toBeVisible();
+      const sleepy = steps.locator('figure').filter({ hasText: words['themes.build.picture.mascot.sleepy'] });
+      await expect(sleepy.locator('img')).toHaveAttribute('src', /\/pictures\/mascot\.idle\//u);
       await shot(t, 'teacher-change-pictures');
       await button(t, words['themeDesign.send']).press('Enter');
       await expect(steps.getByText(words['themeDesign.state.waiting'], { exact: true })).toBeVisible();
@@ -662,6 +706,8 @@ for (const locale of ['en', 'tr'] as const) {
       await button(preview, words['themes.bundle.publish'].replace('{revision}', '2')).press('Enter');
       await expect(preview.getByText(words['themes.bundle.labelPublished'].replace('{revision}', '2'), { exact: true })).toBeVisible();
       await shot(page, 'admin-published');
+      const { package: published } = await ok<{ package: { assetHashes: Record<string, string> } }>(page, 'GET', themePath);
+      expect(published.assetHashes['mascot.sleepy']).toBe(published.assetHashes['mascot.idle']);
       await t.reload();
       await expect(steps.getByText(words['themeDesign.state.published'], { exact: true })).toBeVisible();
       await shot(t, 'teacher-published');

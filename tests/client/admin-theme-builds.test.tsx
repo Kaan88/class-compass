@@ -317,7 +317,8 @@ describe('Admin theme builds', () => {
     expect(screen.getByText('Pictures left: 7 today, 3 this month, 10 in this build.')).toBeTruthy();
     click(makeAll());
     const confirm = await dialog();
-    expect(confirm.getByText('Only 3 can be made now. Change the picture limits in Admin → AI tools.')).toBeTruthy();
+    expect(confirm.getByText('Only 3 can be made now.')).toBeTruthy();
+    expect(confirm.getByText(label('themeDesign.blocked.month'))).toBeTruthy();
     expect(confirm.getByText(label('themes.build.idleFirst'))).toBeTruthy();
     await acceptMake();
     expect(uses(Build.makeBuildPictures)[0]?.[1]).toMatchObject({
@@ -505,16 +506,16 @@ describe('Admin theme builds', () => {
     expect(uses(Build.makeBuildPictures)).toHaveLength(0);
   });
 
-  it('warns about a partial mascot and previews the base poses, scene edges and own top bar colour', async () => {
+  it('N1: previews the resting mascot for a missing pose, keeping scene edges and own top bar colour', async () => {
     const football = THEMES.football;
     const packageWithBase = { ...packageFromDefinition(football, { key, copyOf: (l) => name[l] }), key };
     build = work({ package: packageWithBase, bandColor: '#faf0de', pictures: Build.BUILD_PICTURES.map((id) =>
       id === 'mascot.idle' || id === 'topBand' ? picture(id, { state: 'ready', choice: 'own', sha }) : picture(id)) });
     await detail();
-    expect(screen.getByText(label('themes.issue.BUILD_PARTIAL_MASCOT'))).toBeTruthy();
+    expect(screen.getByText(label('themes.issue.BUILD_REUSE_IDLE_MASCOT'))).toBeTruthy();
     const preview = getCustomTheme(`cc-preview--${key}`)!;
-    expect(preview.pictures['mascot.idle']).toBe(football.pictures['mascot.idle']);
-    expect(preview.pictures['mascot.cheer']).toBe(football.pictures['mascot.cheer']);
+    expect(preview.pictures['mascot.idle']).toContain('/pictures/mascot.idle/');
+    expect(preview.pictures['mascot.cheer']).toBe(preview.pictures['mascot.idle']);
     expect(football.sceneEdges).toBeDefined();
     expect(preview.sceneEdges).toEqual(football.sceneEdges);
     expect(preview.derivedTokens?.band).toBe('#faf0de');
@@ -877,7 +878,7 @@ describe('Admin theme builds', () => {
       expect(admin).toContain(`**${messages['themes.import.saveDraft']}**`);
       expect(admin).toMatch(/24 (pictures|resim)/u);
       expect(admin).toMatch(/60 (pictures|resim)/u);
-      expect(teacher).toContain(lang === 'en' ? 'The app sends the draft for review automatically' : 'Uygulama taslağı yöneticinin incelemesine gönderir');
+      expect(teacher).toContain(lang === 'en' ? 'reopen it when the pictures are ready' : 'resimler hazır olunca yeniden açın');
     }
     expect(readFileSync('docs/ROADMAP.md', 'utf8')).toContain('- [ ] Run the joined S61/S62 fake-provider flow');
   });

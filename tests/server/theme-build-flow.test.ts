@@ -65,7 +65,7 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
     return now;
   }, { timeout: 90_000, interval: 250 });
   expect(b.pictures.filter((p) => p.state !== 'ready').map((p) => `${p.id}: ${p.state} ${p.failure}`)).toEqual([]);
-  expect(b).toMatchObject({ used: paid.length, ready: BUILD_PICTURES.length });
+  expect(b).toMatchObject({ used: paid.length, ready: paid.length, total: paid.length });
   const requests = fake.requests.filter((r) => r.path.includes('/images/')).slice(-paid.length);
   expect(requests).toHaveLength(paid.length);
   for (const { raw } of requests) {
@@ -91,7 +91,7 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
   await ok(s.admin.req('DELETE', at));
   const resumed: ThemeBuild = await ok(s.admin.post('/api/admin/theme-builds/resume', { key: b.key, revision: 1 }));
   expect(resumed.id).not.toBe(b.id);
-  expect(resumed).toMatchObject({ key: b.key, savedRevision: 1, ready: BUILD_PICTURES.length, used: 0 });
+  expect(resumed).toMatchObject({ key: b.key, savedRevision: 1, ready: paid.length, total: paid.length, used: 0 });
   expect(new Set(resumed.pictures.map((p) => p.origin))).toEqual(new Set(['uploaded']));
   expect(resumed.pictures.find((p) => p.id === 'mascot.cheer')).toMatchObject({ reference: 'missing' });
   expect(resumed.pictures.find((p) => p.id === 'counter.filled')).toMatchObject({ reference: 'missing' });
@@ -173,7 +173,7 @@ it('leaves out own grounds that fail contrast and saves the dark draft', async (
   expect(refused.status).toBe(400);
   expect(refused.body).toMatchObject({ error: { details: { reason: 'BUILD_PICTURE_NOT_OFFERED' } } });
   expect(fake.requests).toHaveLength(before);
-  expect(b.total).toBe(BUILD_PICTURES.length - 1);
+  expect(b.total).toBe(BUILD_PICTURES.length - DERIVED_PICTURES.length - 1);
   expect(b.ready).toBe(2);
   const { theme, report } = await ok(s.admin.post(`${at}/save`));
   expect(report.errors).toEqual([]);

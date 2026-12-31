@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import type { z } from "zod";
 import * as C from "../../../shared/contracts/assistantChat.ts";
+import { pictureLimitBlock } from "../../../shared/contracts/themeBuilds.ts";
 import { ApiError, call } from "../../lib/api.ts";
 import { errorText } from "../../lib/errors.ts";
 import { useI18n } from "../../lib/i18n.tsx";
@@ -87,6 +88,8 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
   const charged = data?.failures.filter((p) => p.charged).length ?? 0;
   const repeated = data?.failures.filter((p) => p.repeated).map((p) => p.name) ?? [];
   const fallback = data?.saveWithFallback;
+  const batchBlock = data && pictureLimitBlock(data.left, data.mascot === "ready" ? data.otherNeeded : 1);
+  const remakeBlock = data?.mascot === "ready" ? pictureLimitBlock(data.left, data.otherNeeded + 1) : null;
   const step = !data || data.mascot !== "ready" && !data.image ? "stepMascot"
     : data.save !== "waiting" ? "stepSave" : "stepOther";
   const gone = q.error instanceof ApiError && q.error.status === 404;
@@ -137,15 +140,15 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
             <>
               {data.save === "blocked" || saveBlocked ? <Alert>{t("assistantChat.flow.notSaved")}</Alert> : null}
               {!data.working && data.save === "waiting" ? <PictureAllowance left={data.left} /> : null}
-              {!data.working && data.save === "waiting" && (!data.maker || !data.actions.length || data.mascot === "ready" && data.otherNeeded > 0 && !data.actions.some((a) => a.kind === "other")) ? (
-                <p>{t(!data.maker ? "assistantChat.flow.makerUnavailable" : "assistantChat.flow.allowanceUnavailable")}</p>
+              {!data.working && data.save === "waiting" && (!data.maker || batchBlock) ? (
+                <p>{!data.maker ? t("assistantChat.flow.makerUnavailable") : t(`themeDesign.blocked.${batchBlock!}`)}</p>
               ) : null}
-              {data.actions.some((a) => a.kind === "other") ? <p>{t("assistantChat.flow.autoSave")}</p> : null}
+              {data.actions.some((a) => a.kind === "other") || data.working > 0 && data.image ? <p>{t("assistantChat.flow.autoSave")}</p> : null}
               {fallback ? (
                 <div id={fallbackId}>
                   <p>{fallback.basePictures.length ? t(fallback.basePictures.length === 1 ? "assistantChat.flow.basePicturesOne" : "assistantChat.flow.basePictures",
                     { count: fallback.basePictures.length, pictures: fallback.basePictures.join(", ") }) : t("assistantChat.flow.keepPictures")}</p>
-                  {fallback.baseMascot ? <p>{t("assistantChat.flow.baseMascot")}</p> : null}
+                  {fallback.restingPictures.length ? <p>{t("assistantChat.flow.restingPictures", { pictures: fallback.restingPictures.join(", ") })}</p> : null}
                 </div>
               ) : null}
               <div className="cc-row">
@@ -154,6 +157,10 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
                     {t("assistantChat.flow.saveNow")}
                   </Button>
                 ) : null}
+                {!data.working && data.save === "waiting" && data.maker && remakeBlock ? <div className="cc-stack">
+                  <Button isDisabled>{t("assistantChat.flow.retry")}</Button>
+                  {!batchBlock ? <p>{t("themeDesign.remakeNeedsRoom")} {t(`themeDesign.blocked.${remakeBlock}`)}</p> : null}
+                </div> : null}
                 {data.actions.map((a) => (
                   <Button key={a.kind} isDisabled={busy} variant={a.kind === "other" || data.mascot !== "ready" ? "primary" : "secondary"}
                     onPress={() => void make(a)}>

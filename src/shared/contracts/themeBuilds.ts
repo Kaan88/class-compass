@@ -120,17 +120,36 @@ export const ThemeBuildSummary = z.object({
   updatedAt: z.number(),
 });
 export type ThemeBuildSummary = z.infer<typeof ThemeBuildSummary>;
-export const BuildPicturesLeft = z.object({ today: z.number().int().nonnegative(), month: z.number().int().nonnegative(), build: z.number().int().nonnegative(), teacherMonth: z.number().int().nonnegative().optional() });
+const PictureLimits = z.object({ today: z.number().int().nonnegative(), month: z.number().int().nonnegative(), build: z.number().int().nonnegative(), teacherMonth: z.number().int().nonnegative().optional() });
+export const BuildPicturesLeft = PictureLimits.extend({ limits: PictureLimits.optional() });
 export type BuildPicturesLeft = z.infer<typeof BuildPicturesLeft>;
 export const picturesAvailable = ({ today, month, build, teacherMonth = Infinity }: BuildPicturesLeft) => Math.min(today, month, build, teacherMonth);
+export const PICTURE_LIMIT_BLOCKS = ['today', 'month', 'build', 'teacherMonth', 'todayLimit', 'monthLimit', 'teacherMonthLimit'] as const;
+export function pictureLimitBlock(left: BuildPicturesLeft, needed: number): (typeof PICTURE_LIMIT_BLOCKS)[number] | null {
+  if (needed <= picturesAvailable(left)) return null;
+  // Waiting won't help when the configured limit itself is too small.
+  if (left.limits && needed > left.limits.build) return 'build';
+  if (needed > (left.limits?.teacherMonth ?? Infinity)) return 'teacherMonthLimit';
+  if (needed > (left.limits?.month ?? Infinity)) return 'monthLimit';
+  if (needed > (left.limits?.today ?? Infinity)) return 'todayLimit';
+  const first = picturesAvailable(left);
+  return first === left.build ? 'build' : first === left.teacherMonth ? 'teacherMonth' : first === left.month ? 'month' : 'today';
+}
 export const paidThemePictures = (look: { scheme: 'light' | 'dark' }) =>
   BUILD_PICTURES.filter((id) => !DERIVED_PICTURES.includes(id) && pictureOffered(id, look));
+/** The source slot for a mascot pose in a build, or null for the base mascot. */
+export function buildMascotSource(pose: string, own: (id: string) => boolean) {
+  return !own('mascot.idle') ? null : own(pose) ? pose : 'mascot.idle';
+}
+
 export const needsIdleMascot = (picture: string) => picture !== 'mascot.idle' && (picture.startsWith('mascot.') || picture.startsWith('illustration.'));
 
 /** Pictures that are worth making for this look: a card texture is never readable on a dark theme. */
 export const pictureOffered = (picture: string, look: { scheme: 'light' | 'dark' }) => !(picture === 'texture' && look.scheme === 'dark');
 
+const TeacherReviewState = z.enum(['making', 'waiting', 'published', 'declined', 'superseded', 'returned']);
 export const ThemeBuild = ThemeBuildSummary.extend({
+  teacherReview: TeacherReviewState.optional(),
   ownerName: z.string().nullable().optional().meta(pii('staffName')),
   teacherOwned: z.literal(true).optional(),
   package: PackageDto,
@@ -155,7 +174,7 @@ const Source = z.string().min(1).max(700_000);
 export const listThemeBuilds = endpoint({
   method: 'GET', path: '/api/admin/theme-builds', access: 'admin', input: Empty,
   output: z.object({
-    builds: z.array(ThemeBuildSummary.extend({ ownerName: z.string().nullable().optional().meta(pii('staffName')), teacherOwned: z.literal(true).optional(), used: z.number().int().optional() })),
+    builds: z.array(ThemeBuildSummary.extend({ ownerName: z.string().nullable().optional().meta(pii('staffName')), teacherOwned: z.literal(true).optional(), guided: z.literal(true).optional(), used: z.number().int().optional() })),
     /** Why pictures cannot be made now (the reasons of `pictureReadiness`), or null when they can. */
     notReady: z.enum(['noConnection', 'notReady', 'notTested']).nullable(),
   }),
@@ -217,6 +236,7 @@ export const deleteThemeBuild = endpoint({ method: 'DELETE', path: '/api/admin/t
 export const TeacherBuildSummary = ThemeBuildSummary.pick({
   id: true, name: true, version: true, ready: true, working: true, total: true, createdAt: true, updatedAt: true,
 }).extend({
+  readyToSend: z.literal(true).optional(),
   review: z.discriminatedUnion('state', [
     z.object({ state: z.enum(['making', 'waiting', 'published', 'declined', 'superseded']) }),
     z.object({ state: z.literal('returned'), note: z.string().max(500) }),
@@ -229,7 +249,19 @@ export const ThemeLook = z.object({
   letters: Typography, frame: ThemeOutlineSchema.nullable(),
   sounds: Sounds, scheme: z.enum(['light', 'dark']),
 });
+type WorkPicture = Pick<BuildPicture, 'id' | 'choice' | 'sha' | 'attempts'>;
+/** Same completeness rule on the guided pages and in the teacher's list. */
+export function guidedPictures<T extends WorkPicture>(pictures: T[], look: { scheme: 'light' | 'dark' }) {
+  const idle = pictures.find((p) => p.id === 'mascot.idle');
+  const mascotDone = Boolean(idle?.sha) || idle?.choice === 'none';
+  const other = pictures.filter((p) => p.id !== 'mascot.idle' && !DERIVED_PICTURES.includes(p.id) &&
+    pictureOffered(p.id, look) && p.choice !== 'none' && !p.sha && !(idle?.choice === 'none' && p.id.startsWith('mascot.')));
+  const confirmed = pictures.some((p) => !DERIVED_PICTURES.includes(p.id) && p.id !== 'mascot.idle' && (p.attempts > 0 || p.sha));
+  return { mascotDone, other, confirmed };
+}
+
 export const TeacherBuild = TeacherBuildSummary.extend({
+  savedOwnMascot: z.boolean().optional(),
   look: ThemeLook,
   pictures: z.array(BuildPicture.pick({ id: true, state: true, sha: true, failure: true, choice: true, attempts: true, note: true })),
   used: z.number().int(),

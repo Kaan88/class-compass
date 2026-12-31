@@ -450,7 +450,7 @@ For administrators (S61, S62). When somebody asks for a **new** theme, this is m
 3. **Set `base`** to the built-in theme whose pictures disturb least: it only lends pictures until the build has its own.
 4. **Validate** the package, then start the build (`theme_build_start`, or **Describe your theme → More options** on Admin → Themes). To start from words instead, use **Describe your theme**; the server validates the design before offering any paid pictures.
 5. **Make the resting mascot first** and have a person look at it: the other poses and the illustrations copy it. Then
-   the scene, then the rest. Each picture is paid.
+   the scene, then the rest. Each requested picture is paid. A pose without its own picture reuses the resting mascot for free. If the resting mascot has no picture of its own, the theme uses the base mascot.
 6. **Save as a draft** after a person has looked at all pictures. A person publishes it.
 
 ### Recipe: a complete package

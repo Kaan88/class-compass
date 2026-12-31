@@ -3,6 +3,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { useState } from 'react';
+import { ApiError } from '../../src/client/lib/api.ts';
 import * as B from '../../src/shared/contracts/themeBuilds.ts';
 import { PictureChanges } from '../../src/client/modules/themeDesign/TeacherThemes.tsx';
 import * as D from '../../src/shared/contracts/themeDesigns.ts';
@@ -34,6 +36,15 @@ it.each(['en', 'tr'] as const)('THM-10: closed design has words for a teacher an
   wrap(<DesignPanel role="admin" {...blankActions} />, locale);
   expect((await screen.findByRole('link', { name: words['themeDesign.connections'] })).getAttribute('href')).toBe('/admin/ai-tools');
   expect(api.mock.calls.map(([ep]) => ep)).toEqual([D.teacherDesignAvailability, D.adminDesignAvailability]);
+});
+
+it.each(['admin', 'teacher'] as const)('THM-10 N5: a failed design cannot reopen the form with no chat (%s)', async (role) => {
+  api.mockImplementation(async (ep) => ep === D.teacherDesignAvailability || ep === D.adminDesignAvailability
+    ? { open: false, reason: 'noChat', latestId: 'failed-id' } : { state: 'failed', failure: 'provider' });
+  wrap(<DesignPanel role={role} {...blankActions} />, 'en');
+  await screen.findByText(en['themeDesign.closed.noChat']);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryAllByRole('link', { name: en['themeDesign.connections'] })).toHaveLength(role === 'admin' ? 1 : 0);
 });
 
 it('THM-10: closing and reopening keeps the description and a returned failure does not buy anything', async () => {
@@ -171,6 +182,34 @@ it('THM-10: the other pictures have a single exact quote; finishing them sends t
   expect(queue).toHaveBeenCalledOnce();
 });
 
+it.each(['today', 'month', 'teacherMonth', 'build'] as const)('THM-10 N3: a mascot remake cannot spend the last picture needed by the batch (%s)', (key) => {
+  const queue = vi.fn();
+  const data: PictureStepsData = {
+    id: 'build', version: 6, maker: 'opaque', ready: 1, total: 2, working: 0, scheme: 'light', review: 'making',
+    left: { today: 30, month: 30, build: 30, teacherMonth: 30, [key]: 1 },
+    pictures: [
+      { id: 'mascot.idle', sha: 'mascot', choice: 'own', state: 'ready', attempts: 1, failure: null },
+      { id: 'scene.back', sha: null, choice: 'base', state: 'empty', attempts: 0, failure: null },
+    ],
+  };
+  const content = (next: PictureStepsData) => <I18nProvider locale="en"><PictureSteps teacher data={next}
+    queue={queue} save={vi.fn()} refresh={vi.fn()} pictureUrl={() => '/fake.webp'} /></I18nProvider>;
+  const view = render(content(data));
+  expect(screen.getByRole('button', { name: en['themeDesign.buyOtherOne'] })).not.toHaveProperty('disabled', true);
+  expect(screen.getByRole('button', { name: en['themeDesign.retryMascot'] })).toHaveProperty('disabled', true);
+  expect(screen.getByText(new RegExp(en['themeDesign.remakeNeedsRoom'].slice(0, -1), 'u')).textContent).toContain(en[`themeDesign.blocked.${key}`]);
+  view.rerender(content({ ...data, left: { ...data.left, [key]: 0 } }));
+  expect(screen.getByRole('button', { name: en['themeDesign.buyOtherOne'] })).toHaveProperty('disabled', true);
+  expect(screen.getByText(en[`themeDesign.blocked.${key}`])).toBeTruthy();
+  expect(queue).not.toHaveBeenCalled();
+});
+
+it('THM-10 N8: even a fresh allowance cannot cover a batch over the fixed teacher cap', () => {
+  expect(B.pictureLimitBlock({ today: 90, month: 90, build: 90, teacherMonth: 60,
+    limits: { today: 90, month: 90, build: 90, teacherMonth: 60 } }, 61)).toBe('teacherMonthLimit');
+  expect(en['themeDesign.blocked.teacherMonthLimit']).not.toMatch(/raise|next month/u);
+});
+
 it('THM-10 R3: names failed pictures and explains when a charge is uncertain', () => {
   const data: PictureStepsData = {
     id: 'build', version: 7, review: 'making', scheme: 'light', maker: 'opaque',
@@ -206,7 +245,9 @@ it('THM-10 R18: Stop makes no paid request and a lost save reply does not offer 
   const content = (next: PictureStepsData) => <PictureSteps teacher data={next}
     queue={queue} save={save} refresh={refresh} stop={stop} pictureUrl={() => '/fake.webp'} />;
   const view = wrap(content(data), 'en');
-  fireEvent.click(screen.getByRole('button', { name: en['themeDesign.stop'] }));
+  const stopButton = screen.getByRole('button', { name: en['themeDesign.stop'] });
+  expect(stopButton.classList.contains('cc-btn--primary')).toBe(false);
+  fireEvent.click(stopButton);
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   expect(stop).toHaveBeenCalledOnce();
   expect(queue).not.toHaveBeenCalled();
@@ -238,6 +279,63 @@ it.each(['declined', 'superseded'] as const)('THM-10 R2: %s themes only send aga
   expect(save).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: en['themeDesign.send'] }));
   await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith(4));
+});
+
+it('THM-10 N4/N6: refuses payment until extra words are saved, and recovers a lost reply', async () => {
+  const pictures: B.TeacherBuild['pictures'] = [
+    { id: 'mascot.idle', sha: 'mascot', choice: 'own', state: 'ready', attempts: 1, failure: null, note: '' },
+    { id: 'scene.back', sha: null, choice: 'base', state: 'empty', attempts: 0, failure: null, note: '' },
+  ];
+  const fixture = { id: 'build', version: 1, maker: 'opaque', working: 0, ready: 1, total: 2,
+    look: { scheme: 'light' }, left: { today: 10, month: 20, build: 20, teacherMonth: 20 },
+    review: { state: 'making' }, pictures } as B.TeacherBuild;
+  const queue = vi.fn();
+  let applies = false;
+  api.mockImplementation(async () => {
+    if (!applies) throw new ApiError(400, 'VALIDATION_ERROR', 'fictional diagnostic', { reason: 'NAME_IN_PROMPT' });
+    throw new TypeError('lost reply');
+  });
+  const scene = () => screen.getByRole('button', { name: en['themeDesign.buyOtherOne'] });
+  function Sample() {
+    const [build, setBuild] = useState(fixture);
+    const [pending, setPending] = useState(false);
+    const refresh = async () => {
+      if (applies) setBuild({ ...fixture, version: 2, pictures: [{ ...pictures[0]!, note: 'blue scarf' }, pictures[1]!] });
+    };
+    return <>
+      <PictureSteps teacher data={{ ...build, scheme: 'light', review: 'making' }} notePending={pending}
+        queue={queue} save={vi.fn()} refresh={refresh} pictureUrl={() => '/fake.webp'} />
+      <PictureChanges build={build} update={setBuild} refresh={refresh} setNotePending={setPending} disabled={false} />
+    </>;
+  }
+  wrap(<Sample />, 'en');
+  screen.getByText(en['themeDesign.editPictures'], { selector: 'summary' }).parentElement!.setAttribute('open', '');
+  const note = screen.getByRole('textbox', { name: en['themeDesign.pictureNote'] });
+  expect(screen.getByText(en['themeDesign.noNames'])).toBeTruthy();
+  fireEvent.change(note, { target: { value: 'blue scarf' } });
+  expect(scene()).toHaveProperty('disabled', true);
+  expect(screen.getByText(en['themeDesign.saveWordsFirst'])).toBeTruthy();
+  const saveNote = screen.getByRole('button', { name: en['common.save'] });
+  fireEvent.click(saveNote);
+  await screen.findByText(/Remove.*names/iu);
+  expect(scene()).toHaveProperty('disabled', true);
+  applies = true;
+  fireEvent.click(saveNote);
+  await waitFor(() => expect(scene()).not.toHaveProperty('disabled', true));
+  expect(note).toHaveProperty('value', 'blue scarf');
+  expect(saveNote).toHaveProperty('disabled', true);
+  expect(queue).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('THM-10 N9/N4: a refused teacher save explains the next step without placeholders (waiting limit: %s)', async (limit) => {
+  const data: PictureStepsData = { id: 'build', version: 6, maker: null, ready: 1, total: 1, working: 0, scheme: 'light', review: 'returned',
+    left: { today: 0, month: 0, build: 0 }, pictures: [{ id: 'mascot.idle', sha: 'mascot', choice: 'own', state: 'ready', attempts: 1, failure: null }] };
+  const save = limit ? vi.fn().mockRejectedValue(new ApiError(409, 'CONFLICT', 'fictional', { reason: 'THEME_DRAFT_LIMIT', limit: 5 }))
+    : vi.fn().mockResolvedValue(false);
+  wrap(<PictureSteps teacher data={data} queue={vi.fn()} save={save} refresh={vi.fn().mockResolvedValue({})} pictureUrl={() => '/fake.webp'} />, 'en');
+  fireEvent.click(screen.getByRole('button', { name: en['themeDesign.send'] }));
+  const err = await screen.findByRole('alert');
+  expect(err.textContent).toBe(limit ? en['themeDesign.waitingOwn'].replace('{limit}', '5') : en['themeDesign.notSent']);
 });
 
 it('THM-10 R4: a paid retry uses the newly saved note and its new version, or does not pay at all', async () => {

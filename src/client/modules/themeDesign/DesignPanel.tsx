@@ -6,7 +6,8 @@ import { picturesAvailable, type TeacherBuild, type ThemeBuild } from '../../../
 import { LookPreview } from './LookPreview.tsx';
 import { pickText } from '../../../shared/i18n/index.ts';
 import { call } from '../../lib/api.ts';
-import { errorText, reasonOf } from '../../lib/errors.ts';
+import { reasonOf } from '../../lib/errors.ts';
+import { buildError } from './buildError.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
@@ -74,7 +75,7 @@ export function DesignPanel({ role, onCancel, onStarted, onOpenBuild, more, rede
         return t('themes.build.error.NAME_IN_FIELD', { field: t(`themeDesign.${field}`) });
       }
     }
-    return errorText(t, err);
+    return buildError(t, err, role === 'teacher');
   };
   const submit = async (job?: Extract<Job, { state: 'ready' }>) => {
     if (locked.current || (job ? !job.maker || job.blocked || result.isError : availability.data?.picturesReady === false)) return;
@@ -118,10 +119,11 @@ export function DesignPanel({ role, onCancel, onStarted, onOpenBuild, more, rede
 
   const data = result.data;
   const PreviewHeading = role === 'teacher' ? 'h3' : 'h4';
-  if (!availability.data?.open && !id) return <div className="cc-stack">
+  if (!availability.data?.open && (!id || data?.state === 'failed')) return <div className="cc-stack">
     <ThemeStepHeading step="stepDesign" level={role === 'teacher' ? 2 : 3} focus />
     {availability.isPending ? <p role="status">{t('common.loading')}</p> : availability.isError ? <Alert>{problem(availability.error)} <Button onPress={() => void availability.refetch()}>{t('themeDesign.tryAgain')}</Button></Alert>
       : <p role="status">{t(`themeDesign.closed.${availability.data?.reason ?? 'chatNotReady'}`)}</p>}
+    {data?.state === 'failed' ? <Alert>{t(`themeDesign.failed.${data.failure}`)}</Alert> : null}
     {role === 'admin' && (availability.data?.reason === 'noChat' || availability.data?.reason === 'chatNotReady') ? <div>
       <a href="/admin/ai-tools">{t('themeDesign.connections')}</a>
     </div> : null}

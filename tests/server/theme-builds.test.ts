@@ -320,7 +320,7 @@ describe('S61 theme build server', () => {
   it('quotes the remaining allowances and refuses a stale or newly over-budget confirmation without queuing', async () => {
     const b = await create();
     const before = totalUsage();
-    expect(b.left).toEqual({ today: 60 - before, month: 150 - before, build: 60 });
+    expect(b.left).toEqual({ today: 60 - before, month: 150 - before, build: 60, limits: { today: 60, month: 150, build: 60 } });
     const changed: ThemeBuild = await ok(s.admin.patch(pic(b.id, 'counter.empty'), { note: 'a red button' }));
     const opId = randomUUID();
     expect((await s.admin.post(`${route(b.id)}/make`, { pictures: ['counter.empty'], opId, maker: b.maker })).status).toBe(400);
@@ -335,7 +335,7 @@ describe('S61 theme build server', () => {
     expect(posted()).toEqual([]);
     await ok(make(changed, ['counter.empty'], opId));
     const finished = await complete(b.id);
-    expect(finished.left).toEqual({ today: 59 - before, month: 149 - before, build: 0 });
+    expect(finished.left).toEqual({ today: 59 - before, month: 149 - before, build: 0, limits: { today: 60, month: 150, build: 1 } });
     const replay = await ok(make(changed, ['counter.empty'], opId));
     expect(replay.version).toBe(finished.version);
     expect(jobs(b.id)).toHaveLength(1);

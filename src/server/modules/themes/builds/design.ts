@@ -2,7 +2,7 @@
 import { and, desc, eq, lt, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import * as C from '../../../../shared/contracts/themeDesigns.ts';
-import { BuildTexts, paidThemePictures, picturesAvailable, type BuildPicturesLeft } from '../../../../shared/contracts/themeBuilds.ts';
+import { BuildTexts, paidThemePictures, pictureLimitBlock, type BuildPicturesLeft } from '../../../../shared/contracts/themeBuilds.ts';
 import { ACCENT_HUE_MIN, ACCENT_TINT_MIN, CONTRAST_PAIRS, DERIVED_CONTRAST_PAIRS, GREY_CHROMA, HUE_PAIRS } from '../../../../shared/themePackage/contrast.ts';
 import { SOUND_LIMITS, SOUND_PARAM_LIMITS } from '../../../../shared/themePackage/limits.ts';
 import { ThemePackage, themePackageJsonSchema } from '../../../../shared/themePackage/schema.ts';
@@ -70,6 +70,11 @@ function designAvailable(ctx: RequestContext) {
   return null;
 }
 
+/** Guided builds should reopen the same view so the browser can finish an authorised save. */
+export function guidedDesignIds(db: Db) {
+  return new Set(db.select({ id: themeDesigns.id }).from(themeDesigns).where(eq(themeDesigns.state, 'started')).all().map(({ id }) => id));
+}
+
 export function designAvailability(ctx: RequestContext) {
   const user = buildActor(ctx);
   const reason = designAvailable(ctx);
@@ -106,9 +111,8 @@ function designMaker(ctx: RequestContext) {
 
 function startBlock(ctx: RequestContext, maker: string | null, left: BuildPicturesLeft, needed: number) {
   if (!maker) return 'pictures' as const;
-  const available = picturesAvailable(left);
-  if (needed > available) return left.build === available ? 'build' as const
-    : left.teacherMonth === available ? 'teacherMonth' as const : left.month === available ? 'month' as const : 'today' as const;
+  const limit = pictureLimitBlock(left, needed);
+  if (limit) return limit;
   try { assertThemeRoom(ctx); } catch (error) {
     if (!(error instanceof AppError) || error.code !== 'CONFLICT') throw error;
     return ctx.user?.role === 'teacher' ? 'waiting' as const : 'catalogue' as const;
@@ -127,7 +131,7 @@ export function designResult(ctx: RequestContext, { id }: { id: string }): Resul
   const result = row.resultJson;
   if (!result || row.state === 'failed') return { id, state: 'failed', failure: z.enum(C.DESIGN_FAILURES).catch('provider').parse(row.failure) };
   const { pkg, mascot, adaptation } = result;
-  const maker = designMaker(ctx), left = pictureAllowance(ctx, 0);
+  const maker = designMaker(ctx), left = pictureAllowance(ctx, 0, true);
   const needed = paidThemePictures({ scheme: pkg.scheme ?? 'light' }).length;
   return { id, state: 'ready', preview: { ...themeLook(pkg), name: pkg.name, mascot, adaptation },
     maker, left, needed, blocked: startBlock(ctx, maker, left, needed) };
@@ -163,9 +167,14 @@ function readObject(raw: string): unknown {
 /** Only structured candidates may be echoed. Free text is scrubbed at known display and image fields. */
 function cleanCandidate(db: Db, candidate: { package: ThemePackage; texts: z.infer<typeof BuildTexts>; mascot: z.infer<typeof C.DesignSentence>; adaptation: z.infer<typeof C.DesignSentence> | null }) {
   const guard = promptGuard(db, { singleLetterLabels: false });
+  const pictureGuard = promptGuard(db);
   const errors: Fault[] = [];
   const clean = (value: string, path: string) => {
-    try { guard([value]); return value; } catch (error) {
+    try {
+      guard([value]);
+      if (path.startsWith('texts.')) pictureGuard([value.toLowerCase()]);
+      return value;
+    } catch (error) {
       if (!(error instanceof AppError)) throw error;
       errors.push({ code: 'USE_OTHER_WORDS', path });
       return '';
@@ -373,7 +382,7 @@ export function confirmDesign(ctx: RequestContext, input: z.infer<typeof C.teach
     const { pkg, texts } = row.resultJson;
     const maker = designMaker(ctx);
     const needed = paidThemePictures({ scheme: pkg.scheme ?? 'light' }).length;
-    const blocked = startBlock(ctx, maker, pictureAllowance(ctx, 0), needed);
+    const blocked = startBlock(ctx, maker, pictureAllowance(ctx, 0, true), needed);
     if (blocked === 'waiting' || blocked === 'catalogue') assertThemeRoom(ctx);
     if (blocked === 'storage') assertThemePictureRoom(ctx, PICTURE_BUDGETS.theme);
     if (blocked) throw conflict('Review the new picture allowance or connection before making pictures', { reason: 'BUILD_LIMIT_CHANGED' });

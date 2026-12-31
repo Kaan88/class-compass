@@ -22,7 +22,7 @@ import { PassThrough } from 'node:stream';
 import type { ServerResponse } from 'node:http';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { assistantMessages, auditEvents, classes, customThemes, sessions, users } from '../../src/server/db/schema.ts';
+import { assistantMessages, auditEvents, classes, customThemes, sessions, themeAssets, users } from '../../src/server/db/schema.ts';
 import { ASSISTANT_TUNING, capabilityLines } from '../../src/server/modules/assistantChat/agent.ts';
 import { settleRuns } from '../../src/server/modules/assistantChat/routes.ts';
 import { messageText } from '../../src/server/modules/assistantChat/service.ts';
@@ -792,8 +792,8 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
               expect.objectContaining({ name: pose, charged: true, repeated: false }),
             ]));
             expect(again.save).toBe('waiting');
-            expect(again.saveWithFallback).toEqual({ baseMascot: true, basePictures: expect.arrayContaining([small, pose, uncertain]) });
-            expect(again.saveWithFallback.basePictures).toHaveLength(7);
+            expect(again.saveWithFallback).toEqual({ restingPictures: [pose], basePictures: expect.arrayContaining([small, uncertain]) });
+            expect(again.saveWithFallback.basePictures).toHaveLength(2);
             expect((await ok(s.admin.post(flow + '/save', { version: again.version }))).saved).toBe(false);
             expect((await ok(s.admin.post(flow + '/save', { version: first.version, acceptFallback: true }))).saved).toBe(false);
             const spent = account();
@@ -802,13 +802,24 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
             const saved = await read();
             expect(saved).toMatchObject({ save: 'saved', saveWithFallback: null });
             expect(saved.saveWarnings).toEqual(expect.arrayContaining([
-              translate('en', 'themes.issue.BUILD_PARTIAL_MASCOT'),
+              translate('en', 'themes.issue.BUILD_REUSE_IDLE_MASCOT'),
               translate('en', 'themes.issue.BUILD_GROUND_LEFT_OUT', { slot: translate('en', 'themes.build.picture.topBand') }),
             ]));
             expect((await ok(s.admin.get(`/api/admin/themes/${key}`))).summary).toMatchObject({ revision: 1, status: 'draft', publishedRevision: null });
             await ok(s.admin.post(build + '/save', {}));
             await save();
             expect((await ok(s.admin.get(`/api/admin/themes/${key}`))).summary.revision).toBe(2);
+            const themePath = `/api/admin/themes/${key}`;
+            const draft = await ok(s.admin.get(themePath));
+            expect(draft.package.assetHashes['mascot.sleepy']).toBe(draft.package.assetHashes['mascot.idle']);
+            await ok(s.admin.req('DELETE', build));
+            const resumed = await ok(s.admin.post(buildRoute + '/resume', { key, revision: 2 }));
+            buildId = resumed.id;
+            expect(resumed.pictures.find((p: any) => p.id === 'mascot.sleepy')).toMatchObject({ sha: draft.package.assetHashes['mascot.idle'], origin: 'uploaded' });
+            await ok(s.admin.post(`${buildRoute}/${resumed.id}/save`, {}));
+            expect((await ok(s.admin.get(themePath))).package.assetHashes).toEqual(draft.package.assetHashes);
+            const slots = env.db.select().from(themeAssets).where(and(eq(themeAssets.themeKey, key), eq(themeAssets.revision, 3))).all();
+            expect(slots.filter((a) => ['mascot.sleepy', 'mascot.idle'].includes(a.slot)).map((a) => a.origin)).toEqual(['generated', 'generated']);
             expect(account()).toBe(spent);
             expect(seen).toHaveLength(1);
             return;
@@ -817,7 +828,7 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
           expect(other.pictures).not.toContain('scene.strip');
           const filled = ready.actions.find((a: any) => a.kind === 'other').prompts[other.pictures.indexOf('counter.filled')];
           expect(filled).toContain('Match the empty counter');
-          expect(other.pictures).toHaveLength(ready.total - (queueRefused ? 2 : 3)); // 'No picture' is not in the total
+          expect(other.pictures).toHaveLength(ready.total - (queueRefused ? 1 : 2)); // 'No picture' is not in the total
           expect((await s.admin.post(flow + '/make', { ...other, pictures: other.pictures.slice(1) })).status).toBe(409);
           const batchRequests = [other, { ...other, opId: randomUUID() }];
           const racing = await Promise.all(batchRequests.map((batch) => s.admin.post(flow + '/make', batch)));
@@ -833,7 +844,7 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
             await ok(s.admin.post(flow + '/make', make(finished, 'mascot')));
             const retained = await settled('ready');
             expect(retained).toMatchObject({ image: finished.image, ready: finished.total, save: 'waiting',
-              saveWithFallback: { basePictures: [], baseMascot: false } });
+              saveWithFallback: { basePictures: [], restingPictures: [] } });
             expect(retained.failures).toHaveLength(1);
             expect((await ok(s.admin.post(flow + '/save', { version: retained.version }))).saved).toBe(false);
             saveInput = { version: retained.version, acceptFallback: true };

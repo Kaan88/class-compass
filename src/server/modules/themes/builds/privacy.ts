@@ -12,6 +12,30 @@ const CASE_END = new RegExp(`^(?:${SUFFIX}|l[ea]r(?:${SUFFIX})?)$`, 'u');
 const CLASS_CODE = /(?<![\p{L}\p{M}\p{N}])(\p{N}+)[\s/\p{Pd}]*(\p{L})(?![\p{L}\p{M}\p{N}])/gu;
 const classCode = (digits: string, letter: string) => digits + foldSameLength(letter);
 const normal = (s: string) => s.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/[‘’ʼ]/gu, "'");
+// In a design, a lone class label only counts in an explicit class reference.
+const CLASS_END = "(?:l[ea]r)?(?:[iu]|s[iu]|[iu]m[iu]?z|[iu]n[iu]?z)?(?:n|y)?(?:[iu]n?|[ea]|[dt][ea]n?|l[ea])?";
+const CLASS_WORD = new RegExp("^(?:class(?:es)?|sinif|sube)" + CLASS_END + "$", 'u');
+const CLASS_SUFFIX = new RegExp('^(?:' + CLASS_END + ')$', 'u');
+const CLASS_GAP = /^[\s\p{Pd}'"\p{Pi}\p{Pf}]*$/u;
+function hasShortClass(value: string, labels: ReadonlySet<string>) {
+  if (!labels.size) return false;
+  const folded = foldSameLength(value);
+  const words = [...folded.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  return words.some(([word], i) => {
+    const isLabel = labels.has(word);
+    if (!isLabel && !CLASS_WORD.test(word)) return false;
+    const end = words[i]!.index + word.length;
+    const following = words[i + 1];
+    if (!following) return false;
+    const matches = (next: string) => isLabel ? CLASS_WORD.test(next) : labels.has(next);
+    const gap = folded.slice(end, following.index);
+    if (CLASS_GAP.test(gap) && matches(following[0])) return true;
+    const afterSuffix = words[i + 2];
+    return gap === "'" && (isLabel ? CASE_END : CLASS_SUFFIX).test(following[0]) &&
+      Boolean(afterSuffix && matches(afterSuffix[0]) &&
+        CLASS_GAP.test(folded.slice(following.index + following[0].length, afterSuffix.index)));
+  });
+}
 const row = (fullName: string, id: string) => ({ id, fullName, givenNames: null, familyName: null });
 
 /** Use the MCP scrubber's Turkish-aware matcher, without its permission or pseudonym modes.
@@ -36,6 +60,9 @@ export function promptGuard(db: Db, { singleLetterLabels = true } = {}) {
   // as printed (so a class called "A" does not match the English article "a").
   const shortLabels = new Set(labels.map((label) => normal(label.fullName).trim()).filter((name) => [...name].length === 1));
 
+  const shortClasses = new Set(classLabels.map((label) => normal(label.fullName).trim())
+    .filter((name) => [...name].length === 1).map(foldSameLength));
+
   return (texts: readonly string[], noteOnly = false, fields: readonly string[] = BUILD_TEXT_FIELDS) => {
     for (const [index, raw] of texts.entries()) {
       const value = normal(raw);
@@ -47,7 +74,7 @@ export function promptGuard(db: Db, { singleLetterLabels = true } = {}) {
         return parts.has(folded) || [...folded].some((_, i) => parts.has(folded.slice(0, i)) && CASE_END.test(folded.slice(i)));
       });
       const classMatch = [...value.matchAll(CLASS_CODE)].some(([, digits, letter]) => codes.has(classCode(digits!, letter!)));
-      if (fullMatch || shortLabel || capitalName || classMatch || PSEUDONYM.test(value)) {
+      if (fullMatch || shortLabel || capitalName || classMatch || (!singleLetterLabels && hasShortClass(value, shortClasses)) || PSEUDONYM.test(value)) {
         throw invalid('Remove school, class and personal names from the picture text', { reason: 'NAME_IN_PROMPT', field: noteOnly ? 'note' : fields[index] });
       }
     }

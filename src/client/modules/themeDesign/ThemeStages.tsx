@@ -36,7 +36,7 @@ export function PictureAllowance({ left }: { left: BuildPicturesLeft }) {
     <p>{t(count === left.teacherMonth ? 'themeDesign.leftOwn' : count === 1 ? 'themeDesign.leftOne' : 'themeDesign.left', { count })}</p>
     {left.teacherMonth === undefined ? <details className="cc-disclosure">
       <summary>{t('themeDesign.limitDetails')}</summary>
-      <p>{t('themes.build.left', left)}</p>
+      <p>{t('themes.build.left', { today: left.today, month: left.month, build: left.build })}</p>
     </details> : null}
   </div>;
 }

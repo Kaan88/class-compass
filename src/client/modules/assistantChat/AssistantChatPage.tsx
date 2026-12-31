@@ -34,6 +34,7 @@ import {
   utf8Bytes,
 } from "../../../shared/assistantChat.ts";
 import * as C from "../../../shared/contracts/assistantChat.ts";
+import { pictureLimitBlock } from "../../../shared/contracts/themeBuilds.ts";
 import type {
   AssistantCallView,
   AssistantChangeLine,
@@ -1236,7 +1237,7 @@ function ChangeCard({ call: c }: { call: AssistantCallView }) {
           {c.pictureCount !== undefined ? (
             <>
               {c.pictureLeft ? <PictureAllowance left={c.pictureLeft} /> : null}
-              {c.pictureLimited ? <p style={{ margin: 0 }}>{t("themes.build.over", { count: c.pictureCount })}</p> : null}
+              {c.pictureLimited && c.pictureLeft ? <p>{t(`themeDesign.blocked.${pictureLimitBlock(c.pictureLeft, c.pictureCount) ?? "build"}`)}</p> : null}
               {c.pictureWaiting ? <p style={{ margin: 0 }}>{t("themes.build.idleFirst")}</p> : null}
             </>
           ) : null}

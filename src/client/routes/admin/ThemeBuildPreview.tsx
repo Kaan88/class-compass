@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from 'react';
-import { BUILD_PICTURES, savedPictureChoice, savedPictureRef, themeBuildPicture, type BuildPicture, type ThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
-import { PictureManifest, SHA256 } from '../../../shared/themePackage/bundle.ts';
+import { BUILD_PICTURES, buildMascotSource, themeBuildPicture, type BuildPicture, type ThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
+import { SHA256 } from '../../../shared/themePackage/bundle.ts';
 import { isPictureSlot, PICTURE_SLOTS, type PictureSlot, type ThemePictures } from '../../../shared/themePackage/slots.ts';
 import { urlFor } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
@@ -31,16 +31,18 @@ export function borrowedPicture(base: ThemeDefinition | null, id: string, fallba
 }
 
 export function buildPreview(base: ThemeDefinition, id: string, work: BuildPicture[], bandColor: string | null,
-  saved?: PictureManifest, fallback?: ThemeDefinition | null): ThemeDefinition {
+  fallback?: ThemeDefinition | null): ThemeDefinition {
   const chosen = new Map(work.map((picture) => [picture.id, picture]));
   const own = new Set<string>();
   const pictures: ThemePictures = {};
-  const poses = PICTURE_SLOTS.filter((slot) => slot.startsWith('mascot.'));
-  const mixedPoses = new Set(poses.map((slot) => chosen.get(slot)?.choice)).size > 1 &&
-    !poses.every((slot) => chosen.get(slot)?.choice === savedPictureChoice(savedPictureRef(saved, slot)));
-  const choose = (key: string) => {
-    if (mixedPoses && key.startsWith('mascot.')) return borrowedPicture(base, key, fallback);
+  const isOwn = (key: string) => {
     const picture = chosen.get(key);
+    return picture?.choice === 'own' && Boolean(ownPicture(id, picture));
+  };
+  const choose = (key: string) => {
+    const source = key.startsWith('mascot.') ? buildMascotSource(key, isOwn) : key;
+    if (source === null) return borrowedPicture(fallback ?? base, key);
+    const picture = chosen.get(source);
     if (picture?.choice === 'own') {
       const url = ownPicture(id, picture);
       if (url) own.add(url);
