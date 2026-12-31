@@ -136,17 +136,17 @@ test('secret students: draw, refresh, nothing leaks before the reveal, reveal an
     await expect(records.nth(1).getByRole('radio', { name: 'Still practising' })).toHaveAttribute('aria-checked', 'true');
     await axe(page, '[data-testid="end-lesson"]');
 
-    // The reveal and outcomes are on the server.
+    // The reveal is on the server; the outcomes are the teacher's draft until End Lesson saves them, once (D-356).
     const lessonId = (await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons.find((l: { contextId: string }) => l.contextId === contextId).lessonId as string;
-    await expect
-      .poll(async () => {
-        const r = await api(page, 'GET', `/api/classroom/lessons/${lessonId}/secret`);
-        return ((r.body?.reveal?.selections ?? []) as Array<{ outcome: string | null }>).map((s) => s.outcome).sort();
-      })
-      .toEqual(['goal_met', 'still_practising']);
+    const outcomes = async () => {
+      const r = await api(page, 'GET', `/api/classroom/lessons/${lessonId}/secret`);
+      return ((r.body?.reveal?.selections ?? []) as Array<{ outcome: string | null }>).map((s) => s.outcome).sort();
+    };
+    expect(await outcomes()).toEqual([null, null]);
 
     await end.getByRole('button', { name: 'Save and end lesson' }).click();
     await expect(page.getByTestId('end-lesson')).toHaveCount(0);
+    await expect.poll(outcomes).toEqual(['goal_met', 'still_practising']);
   } finally {
     capturing = false;
     await endActiveLessons(page);
