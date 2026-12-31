@@ -56,7 +56,10 @@ it.each(['en', 'tr'] as const)('THM-10: a preview without adaptation explains th
       preview: { name: { en: 'Kite Garden', tr: 'Uçurtma Bahçesi' }, mascot: { en: 'A fox.', tr: 'Bir tilki.' },
         adaptation: null, palette: [], letters: { display: 'rounded', weightHeading: 700 }, sounds: null } });
   wrap(<DesignPanel role="teacher" {...blankActions} />, locale);
-  expect(await screen.findByText(words['themeDesign.originalIdeas'])).toBeTruthy();
+  const expected = locale === 'tr'
+    ? 'Tanınmış bir film, kitap, oyun veya marka yazarsanız, ondan esinlenen özgün bir tema tasarlanır.'
+    : words['themeDesign.originalIdeas'];
+  expect(await screen.findByText(expected)).toBeTruthy();
 });
 
 it('THM-10: closing and reopening keeps the description and a returned failure does not buy anything', async () => {

@@ -22,6 +22,7 @@ import { saveBundleDraft } from '../../src/server/modules/themes/service.ts';
 import { readExample } from '../../src/server/modules/mcp/resources.ts';
 import { OUTLINE_EDGES, OUTLINE_LIMITS, OUTLINE_TRIMS } from '../../src/shared/themePackage/frame.ts';
 import { SOUND_WORKING_RANGES } from '../../src/shared/themePackage/limits.ts';
+import { SOUND_WAVES } from '../../src/shared/themePackage/sound.ts';
 import { contrastFailures } from '../../src/shared/themePackage/contrast.ts';
 import { THEME_KEYS } from '../../src/shared/themes.ts';
 import { packageColors, validateThemePackage } from '../../src/shared/themePackage/validate.ts';
@@ -129,7 +130,9 @@ it('THM-10: the design prompt specifies the reply shape, its schema limits and t
     expect(reply.properties.adaptation.anyOf[0].properties[key]).toMatchObject(sentence);
   }
   expect(reply.properties.adaptation.anyOf[1]).toEqual({ type: 'null' });
-  expect(DESIGN_SYSTEM).toContain('plain lowercase English strings');
+  expect(DESIGN_SYSTEM).toContain('Picture maker instructions (plain lowercase English strings):');
+  expect(DESIGN_SYSTEM).toContain('texts.mascot describes its appearance, texts.scene the place, and texts.style how to draw it.');
+  expect(DESIGN_SYSTEM).toContain('Be concrete; no story. The outer mascot is a sentence for the teacher.');
   expect(DESIGN_SYSTEM).toContain('Lengths are checked after trimming; text must not be blank.');
   expect(DESIGN_SYSTEM).toContain(`within ${DESIGN_LIMITS.answerBytes} UTF-8 bytes`);
   expect(DESIGN_LIMITS).toEqual({ rounds: 5, answerBytes: 48_000, reasoningBytes: 512_000,
@@ -332,6 +335,59 @@ it('THM-10 review 7: the prompt schema and stated rules produce accepted boundar
   }
 });
 
+it('THM-10 N1: the prompt and tap faults give note gains that pass the real tap check', () => {
+  const rules = promptLine('Sounds required, ');
+  expect(rules).toContain('Prefer lessonStart, lessonEnd and timeUp: short and gentle.');
+  const target = /hand-made tap aim for (0\.\d+)–(0\.\d+) gain on the loudest note/u.exec(rules);
+  expect(target).not.toBeNull();
+  const [noteGainMin, noteGainMax] = target!.slice(1).map(Number);
+  expect(noteGainMin).toBeLessThan(noteGainMax!);
+  const withTap = (type: (typeof SOUND_WAVES)[number], gain: number) => parseReply({
+    ...design, package: { ...design.package, sounds: { ...BASE.sounds!,
+      overrides: { tap: [{ type, freq: 440, at: 0, dur: 70, gain }] } } },
+  });
+  for (const wave of SOUND_WAVES) {
+    for (const gain of [noteGainMin!, noteGainMax!]) {
+      expect(withTap(wave, gain), `${wave} at ${gain}`).toHaveProperty('result');
+    }
+  }
+  for (const [gain, kind] of [[0.01, 'tapTooQuiet'], [0.15, 'tapTooLoud']] as const) {
+    expect(withTap('sine', gain)).toMatchObject({ failure: 'invalid', errors: [
+      { code: 'SOUND', path: 'sounds.overrides.tap', params: { event: 'tap', kind, noteGainMin, noteGainMax } },
+    ] });
+  }
+});
+
+it('THM-10 N5: only harmless extra closing braces are accepted after one complete object', () => {
+  const valid = JSON.stringify(design);
+  for (const raw of [valid + '}', valid + ' } }\n', `~~~json\n${valid} }\n~~~`]) {
+    expect(parseDesignReply(env.db, raw, 'light')).toHaveProperty('result');
+  }
+  const early = JSON.stringify({ package: design.package }) + ',"texts":' + JSON.stringify(design.texts) + '}';
+  for (const raw of [early, valid + '} extra text', valid + '} {']) {
+    expect(parseDesignReply(env.db, raw, 'light')).toEqual({
+      failure: 'invalid',
+      errors: [{ code: 'DESIGN_EXTRA_BRACE', path: '', message: expect.stringMatching(/extra closing brace/u) }],
+    });
+  }
+  expect(parseDesignReply(env.db, valid + '} ' + valid, 'light')).toMatchObject({
+    failure: 'invalid', errors: [{ code: 'DESIGN_SEVERAL_OBJECTS' }],
+  });
+});
+
+it('THM-10 N6: withheld fields never enter the correction copy', () => {
+  const packageInput = {
+    ...design.package, ambient: { behaviour: 'rise' }, illustrationMascots: { startLesson: { placement: 'left', pose: 'idle' } },
+    stickerRim: 'none', artPalette: ['#666666', '#777777', '#888888', '#999999', '#aaaaaa'],
+  };
+  expect(parseReply({ ...design, package: packageInput })).toHaveProperty('result');
+  const reply = parseReply({ ...design, package: packageInput, texts: { ...design.texts, scene: 's'.repeat(301) } });
+  expect(reply).toMatchObject({ failure: 'invalid', previousReply: { package: { artPalette: expect.any(Array) } } });
+  for (const key of ['ambient', 'illustrationMascots', 'stickerRim']) {
+    expect(reply).not.toHaveProperty('previousReply.package.' + key);
+  }
+});
+
 it('THM-10 review 7: flat and wrapped objects report missing fields and count unknown keys without echoing them', () => {
   for (const raw of [{ UnknownWrapper: design }, { ...design.package, UnknownMarker: 'untrusted text' }]) {
     const parsed = parseReply(raw);
@@ -377,6 +433,9 @@ it.each(['outline', 'sounds.overrides', 'pictures'] as const)('THM-10 review 7: 
   ] });
 });
 
+const designFailureSummaries = () => logs.flatMap((line) =>
+  line.trim().split('\n').map((part) => JSON.parse(part).themeDesignFailure).filter(Boolean));
+
 it('THM-10 review 7: unreadable forms have distinct corrections and code-only round logs; older wrappers still work', async () => {
   await switchPictures(true);
   await enableChat();
@@ -401,23 +460,49 @@ it('THM-10 review 7: unreadable forms have distinct corrections and code-only ro
       errors: [{ code, path: '', message: expect.stringMatching(/Return/u) }],
     });
   }
-  const summaries = () => logs.flatMap((line) => line.trim().split('\n').map((part) => JSON.parse(part).themeDesignFailure).filter(Boolean));
-  expect(summaries()).toEqual([{ failure: 'invalid', rounds: codes.map((code, i) => ({ round: i + 1, faults: [{ code, path: '' }] })) }]);
-  hooks.chat.mockClear();
-  hooks.chat.mockImplementation(async function* (req) {
+  expect(designFailureSummaries()).toEqual([{ failure: 'invalid', rounds: codes.map((code, i) => ({ round: i + 1, faults: [{ code, path: '' }] })) }]);
+});
+
+it.each(['length', 'invalid', 'valid'] as const)('THM-10 N3: one compact retry after a length stop (%s)', async (retry) => {
+  await switchPictures(true);
+  await enableChat();
+  const cutOff = async function* (req: ChatRequest) {
     req.beforeSend?.();
     // Even a complete-looking object must not be used after a provider length stop.
-    yield { type: 'text', text: valid };
-    yield { type: 'done', stop: 'length' };
-  });
-  const truncated = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
-  expect(await finishDesign(truncated.id)).toMatchObject({ state: 'failed', failure: 'tooLong' });
-  expect(hooks.chat).toHaveBeenCalledTimes(DESIGN_LIMITS.rounds);
+    yield { type: 'text', text: JSON.stringify(design) } as const;
+    yield { type: 'done', stop: 'length' } as const;
+  };
+  hooks.chat.mockImplementation(cutOff).mockImplementationOnce(cutOff)
+    .mockImplementationOnce(retry === 'length' ? cutOff : modelReply(retry === 'valid' ? design : null));
+  const { id } = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+  expect(await finishDesign(id)).toMatchObject(retry === 'valid' ? { state: 'ready' }
+    : { state: 'failed', failure: retry === 'length' ? 'tooLong' : 'invalid' });
+  expect(hooks.chat).toHaveBeenCalledTimes(2);
   expect(JSON.parse(hooks.chat.mock.calls[1]![0].messages[0]!.content).correct).toEqual({
-    errors: [{ code: 'DESIGN_BROKEN_JSON', path: '', message: expect.stringMatching(/cut off/u) }],
+    errors: [{ code: 'DESIGN_CUT_OFF', path: '', message: expect.stringMatching(/less deliberation.*much shorter/u) }],
   });
-  expect(summaries().at(-1)).toEqual({ failure: 'tooLong', rounds: codes.map((_, i) =>
-    ({ round: i + 1, faults: [{ code: 'DESIGN_BROKEN_JSON', path: '' }] })) });
+  if (retry === 'valid') expect(designFailureSummaries()).toEqual([]);
+  else expect(designFailureSummaries()).toEqual([{
+    failure: retry === 'length' ? 'tooLong' : 'invalid',
+    rounds: ['DESIGN_CUT_OFF', retry === 'length' ? 'DESIGN_CUT_OFF' : 'DESIGN_NO_OBJECT'].map((code, i) =>
+      ({ round: i + 1, faults: [{ code, path: '' }] })),
+  }]);
+});
+
+it.each(['other', 'toolUse'] as const)('THM-10 N4: a provider stop other than length is terminal and distinct (%s)', async (stop) => {
+  await switchPictures(true);
+  await enableChat();
+  hooks.chat.mockImplementation(async function* (req) {
+    req.beforeSend?.();
+    yield { type: 'text', text: JSON.stringify(design) };
+    yield { type: 'done', stop };
+  });
+  const { id } = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+  expect(await finishDesign(id)).toMatchObject({ state: 'failed', failure: 'tooLong' });
+  expect(hooks.chat).toHaveBeenCalledTimes(1);
+  expect(designFailureSummaries()).toEqual([{ failure: 'tooLong', rounds: [
+    { round: 1, faults: [{ code: 'DESIGN_STOPPED', path: '' }] },
+  ] }]);
 });
 
 it('THM-10 review 7: a roster change blocks a prepared correction and the next request has blank labels', async () => {

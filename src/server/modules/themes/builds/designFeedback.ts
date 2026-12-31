@@ -114,6 +114,9 @@ const REPLY_MESSAGES = {
   DESIGN_BROKEN_JSON: 'Return a complete, valid JSON object; the JSON was broken or cut off.',
   DESIGN_SEVERAL_OBJECTS: 'Return one JSON object, not several.',
   DESIGN_ARRAY: 'Return one JSON object, not an array.',
+  DESIGN_EXTRA_BRACE: 'Check for an extra closing brace. Return one complete object with all fields inside it.',
+  DESIGN_CUT_OFF: 'The provider cut the reply off at its length limit. Use much less deliberation and return a much shorter, compact JSON object with all required fields.',
+  DESIGN_STOPPED: 'The provider stopped before completing the reply.',
 } as const;
 export const replyFault = (code: keyof typeof REPLY_MESSAGES): Fault => ({ code, path: '', message: REPLY_MESSAGES[code] });
 
@@ -132,6 +135,7 @@ export function readDesignObject(raw: string): { object: Record<string, unknown>
   } catch { /* One object with surrounding prose or a fence is also accepted. */ }
   let start = -1, depth = 0, quoted = false, escaped = false;
   let object: Record<string, unknown> | undefined;
+  let objectEnd = 0, extraClosingBrace = false;
   for (let i = 0; i < source.length; i++) {
     const ch = source[i];
     if (quoted) {
@@ -141,14 +145,27 @@ export function readDesignObject(raw: string): { object: Record<string, unknown>
     } else if (ch === '{') {
       if (depth++ === 0) start = i;
     } else if (depth && ch === '"') quoted = true;
-    else if (depth && ch === '}' && --depth === 0) {
+    else if (ch === '}') {
+      if (depth === 0) {
+        if (object) extraClosingBrace = true;
+        continue;
+      }
+      if (--depth !== 0) continue;
       try {
         const value: unknown = JSON.parse(source.slice(start, i + 1));
         if (!isObject(value)) continue;
         if (object) return { fault: replyFault('DESIGN_SEVERAL_OBJECTS') };
         object = value;
+        objectEnd = i + 1;
+        // An early closing brace leaves a dangling JSON member, not a second design.
+        if (/^\s*,\s*"(?:[^"\\]|\\.)*"\s*:/u.test(source.slice(objectEnd))) {
+          return { fault: replyFault('DESIGN_EXTRA_BRACE') };
+        }
       } catch { /* If none can be read, report broken JSON below. */ }
     }
+  }
+  if (extraClosingBrace && !/^[}\s]*$/u.test(source.slice(objectEnd).replace(/`{3,}|~{3,}/gu, ''))) {
+    return { fault: replyFault('DESIGN_EXTRA_BRACE') };
   }
   const looksBroken = start >= 0 || '[}]"'.includes(source.charAt(0));
   return object ? { object } : { fault: replyFault(looksBroken ? 'DESIGN_BROKEN_JSON' : 'DESIGN_NO_OBJECT') };
