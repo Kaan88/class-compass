@@ -111,7 +111,8 @@ describe('custom sounds from draft to a fresh installation (S58a, THM-7)', () =>
     for (const how of ['page', 'mcp'] as const) {
       expect(JSON.parse(exports[how]), how).toEqual(pkg);
       const back = await intoFreshInstallation(exports[how], how);
-      expect(back, how).toEqual(pkg);
+      // The public response carries the server's picture-budget decision; the exported package above does not.
+      expect(back, how).toEqual({ ...pkg, idleCelebrationPair: true });
       expect(played(back), how).toEqual(played(pkg));
     }
     // The proof is about hand-made cues: none of them is what the sound settings alone would play.

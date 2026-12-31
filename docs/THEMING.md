@@ -521,11 +521,16 @@ wide board can one sprite be as small as 32 px, with the same clearance. No spri
 
 For a class celebration, choose `doubleJump` for height, `dance` for a step and lean, or `wiggle` for an
 on-the-spot sway. Each ends back on the ground, with two beats in a placed celebration and one in the
-shorter full-screen moment. If the larger move alone cannot fit, a smaller hop can use the old free spot
-instead of darkening the screen. The app adjusts the beat time to the turn. Matching, already decoded
-`mascot.cheer` and `mascot.celebrate` take turns without blinking. The student page and hall board warm
-the built-in pair only when idle after the first view; imported art there, or a missing, mixed or not-ready
-pair anywhere, uses the same motion with one picture. Older presets and reduced motion keep their behaviour.
+shorter full-screen moment. If the full move cannot fit, the app tries the same move at 85%, 70%, 55% and 40%,
+scaling the reserved space too. Matching decoded `mascot.cheer` and `mascot.celebrate` take turns without blinking.
+A missing, mixed or unready pair gets a one-picture hop. Below Full, including for older presets, the pictures
+are still. The scrim still fades unless reduced motion is selected.
+
+The student page and hall board may warm the pair only after the first view, while idle. Built-in themes are
+budgeted at build time. For an imported theme, the public manifest's server-computed `idleCelebrationPair` is
+true only if a matching pair and all present student-home pictures have known sizes for the published revision,
+are within their slot limits, and together fit the 200 KB budget. It is not a package setting. If a size is
+unknown, the flag is false. The server does not change the saved package.
 
 **Fields of older packages** (`art`, `scene`, `frame`, legacy drawing presets under `ambient`, `mascotName`, `sets.mascotFrom`, `decoOpacity`) are
 left out with a warning and never stored. A base that is not one of the six is the error `BASE_REMOVED`.

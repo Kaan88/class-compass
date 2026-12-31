@@ -38,7 +38,8 @@ function feet(img: HTMLImageElement): number | null {
 
 function warmPair(poses: Poses) {
   const key = poses.join(' ');
-  if (decoded.has(key)) return;
+  const known = decoded.get(key);
+  if (known) return known;
   const images = poses.map((src) => {
     const img = new Image();
     img.src = src;
@@ -56,24 +57,39 @@ function warmPair(poses: Poses) {
     ready.delete(first);
   }
   void promise.then((pair) => {
-    if (pair && decoded.get(key) === promise) ready.set(key, pair);
+    if (decoded.get(key) !== promise) return;
+    if (pair) ready.set(key, pair);
+    else decoded.delete(key);
   });
+  return promise;
 }
 
-/** Decode the eligible pair only when idle; the small entries opt in only for shipped, budgeted art. */
+/** Decode the eligible pair only when idle; the small entries opt in only for budgeted art. */
 export function useWarmCelebrationPair(enabled: boolean) {
   const def = useTheme();
   const level = useDecoLevel();
   const poses = enabled && level === 'full' && isCelebrationBeat(def.motion.celebrate.full.keyframes) ? celebrationPoses(def, level) : null;
   const a = poses?.[0], b = poses?.[1];
   useEffect(() => {
-    if (a && b) return whenIdle(() => warmPair([a, b]));
+    if (!a || !b) return;
+    let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let cancelIdle: (() => void) | undefined;
+    const schedule = (retried: boolean) => {
+      cancelIdle = whenIdle(() => {
+        void warmPair([a, b])?.then((pair) => {
+          if (!pair && !stopped && !retried) retry = setTimeout(() => schedule(true), 15_000);
+        });
+      });
+    };
+    schedule(false);
+    return () => { stopped = true; cancelIdle?.(); clearTimeout(retry); };
   }, [a, b]);
   return poses !== null;
 }
 
-export function BeatingMascot({ def, size, src, poses, available, moment }: {
-  def: ThemeDefinition; size: number; src: string; poses: Poses | null; available: number; moment: boolean;
+export function BeatingMascot({ def, size, src, poses, available, moment, amplitude = 1, hopLift = 8 }: {
+  def: ThemeDefinition; size: number; src: string; poses: Poses | null; available: number; moment: boolean; amplitude?: number; hopLift?: number;
 }) {
   const animation = def.motion.celebrate.full;
   // Snapshot once, before the opening crouch. A slow decode never switches art in the current turn.
@@ -91,7 +107,8 @@ export function BeatingMascot({ def, size, src, poses, available, moment }: {
   const style = {
     width: size, height: size,
     transformOrigin: `50% ${bottom * 100}%`,
-    animation: `${animationName(def.key, 'celebrate', false)} ${ms}ms ${animation.easing} ${times} both`,
+    animation: `${pair ? animationName(def.key, 'celebrate', false) : 'cc-beat-unpaired-hop'} ${ms}ms ${animation.easing} ${times} both`,
+    '--cc-beat-amplitude': amplitude, '--cc-beat-hop-lift': `-${hopLift}%`,
     '--cc-beat-time': `${ms}ms`, '--cc-beat-count': times,
   } as CSSProperties;
   if (!pair || !atStart) return (

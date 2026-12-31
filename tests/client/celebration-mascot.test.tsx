@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { PICTURE_BUDGETS, SLOTS, type SinglePictureSlot } from '../../src/shared/themePackage/slots.ts';
-import { BEAT_ROOMS } from '../../src/domain/themePlacement.ts';
-import { celebrationBeatTiming, CELEBRATION_BEATS, isCelebrationBeat, MOTION_PRESETS } from '../../src/shared/themePackage/motion.ts';
+import { BEAT_AMPLITUDES, BEAT_ROOMS, findFreeSpot, mascotSideMargin, scaleMascotRoom } from '../../src/domain/themePlacement.ts';
+import { celebrationBeatTiming, CELEBRATION_BEATS, isCelebrationBeat, MOTION_PRESETS, scalableCelebrationBeat } from '../../src/shared/themePackage/motion.ts';
 import { BeatingMascot, celebrationPoses } from '../../src/client/themes/CelebrationMascot.tsx';
 import { definitionFromPackage, packageFromDefinition } from '../../src/client/themes/custom.tsx';
 import { THEMES } from '../../src/client/themes/registry.ts';
@@ -49,6 +49,26 @@ describe('S61 celebration beats (THM-5, THM-8)', () => {
       expect(beat.times).toBe(moment ? 1 : 2);
       expect(beat.ms * beat.times).toBeLessThanOrEqual(available);
       expect(beat.ms * 0.38).toBeGreaterThan(250); // brief: at most about four swaps per second
+    }
+  });
+
+  it('S61 fits a scaled jump in a low opening and leaves both sides of a dancer clear of its own banner', () => {
+    const opening = { region: { w: 500, h: 184 }, solids: [], banner: { w: 180, h: 50 }, mascot: true };
+    expect(findFreeSpot({ ...opening, mascotRoom: BEAT_ROOMS.doubleJump })).toBeNull();
+    for (const factor of BEAT_AMPLITUDES.slice(1)) {
+      const jump = scaleMascotRoom(BEAT_ROOMS.doubleJump, factor);
+      expect(jump.top).toBeCloseTo(0.22 * factor);
+      expect(20 * factor / 100).toBeLessThan(jump.top);
+      expect(scalableCelebrationBeat(CELEBRATION_BEATS.doubleJump)).toContain('calc(-20% * var(--cc-beat-amplitude, 1))');
+    }
+    const smallest = scaleMascotRoom(BEAT_ROOMS.doubleJump, 0.4);
+    expect(findFreeSpot({ ...opening, mascotRoom: smallest })).toMatchObject({ mascot: 140, side: true });
+    for (const factor of BEAT_AMPLITUDES) {
+      const sideRoom = scaleMascotRoom(BEAT_ROOMS.dance, factor);
+      const margin = mascotSideMargin(140, true, sideRoom);
+      const swept = 140 * (0.07 * factor + Math.tan(6 * factor * Math.PI / 180));
+      expect(margin).toBeGreaterThan(swept);
+      expect(margin).toBeCloseTo(140 * 0.19 * factor);
     }
   });
 

@@ -15,8 +15,8 @@
  * The overlay never takes clicks (pointer-events: none) and is announced once to screen readers.
  * Anything can call `celebrate()`; the layer is mounted once in the root layout.
  */
-import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { BEAT_ROOMS, burstSpots, fitMoment, fitPlace, freeSpots, GROUP_GAP, intersects, MASCOT_ROOM, type BurstSpot, type MeasureWords, type Placement, type Rect, type Size, type WordsStyle } from '../../domain/themePlacement.ts';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { BEAT_AMPLITUDES, BEAT_ROOMS, burstSpots, fitMoment, fitPlace, freeSpots, GROUP_GAP, intersects, mascotSideMargin, MASCOT_ROOM, scaleMascotRoom, type BurstSpot, type MeasureWords, type Placement, type Rect, type Size, type WordsStyle } from '../../domain/themePlacement.ts';
 import { celebrationBeat } from '../../shared/themePackage/motion.ts';
 import { audienceNow, onAudienceChange } from '../lib/audience.ts';
 import { getDisplay, soundsAllowed, useDisplay } from '../lib/display.ts';
@@ -63,8 +63,8 @@ interface Plan extends WordsStyle {
   /** The free place, or null: the moment. */
   place: Placement | null;
   mascot: number;
-  /** A normal hop when the fuller beat would need to cover the whole screen. */
-  compactBeat?: boolean;
+  /** The motion and its reserved room always use the same factor. */
+  amplitude?: number;
   /** When this turn ends, in ms after its start. */
   ms: number;
 }
@@ -125,8 +125,9 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
   const moving = mode === 'full' && level === 'full' && !rest;
   const requestedBeat = moving ? celebrationBeat(def.motion.celebrate.full.keyframes) : undefined;
   const preferredRoom = requestedBeat ? BEAT_ROOMS[requestedBeat] : MASCOT_ROOM;
-  const beat = plan?.compactBeat ? undefined : requestedBeat;
-  const mascotRoom = beat ? preferredRoom : MASCOT_ROOM;
+  const amplitude = plan?.amplitude ?? 1;
+  const beat = requestedBeat;
+  const mascotRoom = useMemo(() => amplitude === 1 ? preferredRoom : scaleMascotRoom(preferredRoom, amplitude), [preferredRoom, amplitude]);
   const message = turn.message ?? t('celebration.wellDone');
 
   useLayoutEffect(() => {
@@ -145,16 +146,20 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
       const seen = clock.current.first === null ? 0 : performance.now() - clock.current.first;
       const meter = wordsMeter(banner);
-      const fit = (mascotRoom: typeof preferredRoom) => fitPlace({
+      const fit = (mascotRoom: typeof MASCOT_ROOM | ReturnType<typeof scaleMascotRoom>) => fitPlace({
         region, solids, font: 1.5 * rem, minFont: 1.2 * rem, lineWidths: [22 * rem, 40 * rem],
         measure: meter.measure, mascot: hasMascot, mascotRoom,
       });
-      const full = dark.current ? null : fit(preferredRoom);
-      // Don't cover the display just to play a larger move. Use the older, shorter hop if it fits.
-      const compact = !full && !dark.current && requestedBeat && hasMascot ? fit(MASCOT_ROOM) : null;
-      const placed = full ?? compact;
+      let factor = 1;
+      let placed = dark.current ? null : fit(preferredRoom);
+      if (!placed && !dark.current && requestedBeat && hasMascot) {
+        for (const smaller of BEAT_AMPLITUDES.slice(1)) {
+          placed = fit(scaleMascotRoom(preferredRoom, smaller));
+          if (placed) { factor = smaller; break; }
+        }
+      }
       let next: Plan;
-      if (placed) next = { ...placed, mascot: placed.place.mascot, compactBeat: !full, ms: CELEBRATION_MS };
+      if (placed) next = { ...placed, mascot: placed.place.mascot, amplitude: factor, ms: CELEBRATION_MS };
       else if (now?.plan.place && !rest && seen >= MOMENT_MS) {
         // Its place is gone, and it was there as long as a moment is: it ends, the screen does not get dark for it.
         next = { ...now.plan, ms: 0 };
@@ -274,15 +279,16 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
           className="cc-celebration__group"
           data-testid="celebration-group"
           data-side={side ? '' : undefined}
-          style={{ gap: GROUP_GAP, ...(g ? { left: g.x, top: g.y, width: g.w, height: g.h, paddingBottom: side ? Math.ceil(plan!.mascot * mascotRoom.bottom) : undefined } :
+          style={{ ['--cc-mascot-side-room' as string]: `${mascotSideMargin(plan?.mascot ?? 0, side, mascotRoom)}px`, gap: GROUP_GAP, ...(g ? { left: g.x, top: g.y, width: g.w, height: g.h, paddingBottom: side ? Math.ceil(plan!.mascot * mascotRoom.bottom) : undefined } :
             beat && plan?.mascot ? { paddingTop: plan.mascot * mascotRoom.top, paddingBottom: plan.mascot * mascotRoom.bottom } : {}) }}
         >
           {plan && plan.mascot > 0 && portrait ? (
             beat ?
-              <BeatingMascot key={`${portrait}:${moment}`} def={def} src={portrait} size={plan.mascot}
+              <BeatingMascot key={`${turn.id}:${portrait}:${moment}`} def={def} src={portrait} size={plan.mascot}
+                amplitude={amplitude} hopLift={Math.min(8, mascotRoom.top * 100)}
                 poses={allowPair ? celebrationPoses(def, level) : null}
                 available={(moment ? MOMENT_MS : CELEBRATION_MS) - FADE_OUT_MS} moment={moment} /> :
-              <Mascot pose="celebrate" size={plan.mascot} motion={moving ? 'celebrate' : undefined} />
+              <Mascot key={`${turn.id}:${portrait}:${moment}`} pose="celebrate" size={plan.mascot} motion={moving ? 'celebrate' : undefined} />
           ) : null}
           <p className="cc-celebration__message" style={plan ? { fontSize: `${plan.font}px`, maxWidth: `${plan.maxWidth}px` } : undefined}>
             {message}
@@ -371,11 +377,11 @@ export function CelebrationPreview({ play }: { play: number }) {
   return <PictureShow preview queue={queue} mode={mode} allowPair />;
 }
 
-/** Staff warms all poses; student and hall can warm the budgeted built-in pair after first view. */
+/** Staff warms all poses; student and hall can warm a budgeted pair after first view. */
 export function CelebrationLayer({ warm = 'celebrate' }: { warm?: 'all' | 'celebrate' }) {
   const mode = motionMode(useDisplay());
   const def = useTheme();
-  const allowPair = warm === 'all' || !def.custom;
+  const allowPair = warm === 'all' || !def.custom || def.idleCelebrationPair === true;
   const pairHandled = useWarmCelebrationPair(allowPair && mode === 'full');
   useWarmMascot(warm, pairHandled);
   // The listener stays registered for the layer's whole life: re-adding it whenever the theme or display

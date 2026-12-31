@@ -136,7 +136,7 @@ export const availableThemes = endpoint({ method: 'GET', path: '/api/themes/avai
  * One enabled theme package (public: the classroom, student page, board and scorer app draw a class or
  * board theme with it; it holds no school data). A draft, disabled or unknown key answers 404.
  */
-export const publicCustomTheme = endpoint({ method: 'GET', path: '/api/themes/custom/:key', access: 'public', input: KeyParam, output: PackageDto });
+export const publicCustomTheme = endpoint({ method: 'GET', path: '/api/themes/custom/:key', access: 'public', input: KeyParam, output: PackageDto.extend({ idleCelebrationPair: z.boolean().optional() }) });
 
 const Asset = KeyParam.extend({ sha: z.string().regex(SHA256) });
 export const themePicture = endpoint({ method: 'GET', path: '/theme-assets/:key/:sha.webp', access: 'public', input: z.object({ key: z.string(), sha: z.string() }), output: Empty });

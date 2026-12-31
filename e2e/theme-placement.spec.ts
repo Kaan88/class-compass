@@ -1446,6 +1446,103 @@ for (const change of ['dialog', 'turned phone', '200% text'] as const) {
   });
 }
 
+test('S61: Simple look keeps both scrim fades without moving pictures (THM-7, THM-8)', async ({ page, browser }) => {
+  await login(page, 'english');
+  await ensurePin(page);
+  await startLesson(page);
+  const ctx = await browser.newContext(BOARD);
+  const display = (simpleLook: boolean) => api(page, 'PUT', `/api/teacher/classes/${classId}/display`, { simpleLook });
+  try {
+    expect((await display(true)).status).toBe(200);
+    const d = await ctx.newPage();
+    await login(d, 'english');
+    await d.goto('/classroom');
+    await d.getByRole('button', { name: /^3-A · English/u }).first().click();
+    await expect(d.getByTestId('lesson-dashboard')).toBeVisible();
+    await expect(d.locator('html')).toHaveAttribute('data-deco', 'simple');
+    await d.evaluate(() => {
+      // Force the short moment, regardless of how tightly this platform can lay out the class.
+      const solid = document.body.appendChild(document.createElement('div'));
+      solid.setAttribute('data-cc-solid', '');
+      solid.style.cssText = 'position:fixed;inset:0;pointer-events:none';
+    });
+    // Playwright's assertion polls can skip a 210 ms exit. Record both states at the DOM change.
+    const fades = await d.evaluateHandle(() => {
+      type Fade = { animation: string; duration: string; still: boolean; beating: boolean };
+      const phases: { enter?: Fade; leave?: Fade } = {};
+      new MutationObserver((_, observer) => {
+        const layer = document.querySelector('[data-testid="celebration"][data-layout="moment"]');
+        if (!layer) {
+          if (phases.enter) observer.disconnect();
+          return;
+        }
+        const phase = layer.hasAttribute('data-leaving') ? 'leave' : 'enter';
+        if (phases[phase]) return;
+        const css = getComputedStyle(layer);
+        phases[phase] = { animation: css.animationName, duration: css.animationDuration,
+          still: layer.hasAttribute('data-still'), beating: Boolean(layer.querySelector('.cc-mascot--beat')) };
+      }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-layout', 'data-leaving'] });
+      return phases;
+    });
+    await celebrateOn(d);
+    await expect.poll(() => fades.jsonValue()).toEqual({
+      enter: { animation: 'cc-celebration-in', duration: '0.17s', still: true, beating: false },
+      leave: { animation: 'cc-celebration-out', duration: '0.21s', still: true, beating: false },
+    });
+    await expect(d.getByTestId('celebration')).toHaveCount(0);
+  } finally {
+    await ctx.close();
+    await display(false);
+    await endActiveLessons(page);
+  }
+});
+
+test('S61: a side-layout dancer never meets its own banner (THM-8)', async ({ page, browser }) => {
+  await login(page, 'english');
+  await startLesson(page);
+  const ctx = await browser.newContext({ ...BOARD, viewport: { width: 1920, height: 1080 } });
+  try {
+    await classTheme(browser, 'football');
+    const d = await openBoard(ctx);
+    await d.addStyleTag({ content: '[data-cc-solid]:not([data-s61-band]) { visibility: hidden !important; }' });
+    await d.evaluate(() => {
+      // Wide, low opening: fits a side group, not an upright group.
+      for (const y of ['top:0;height:420px', 'top:630px;bottom:0']) {
+        const band = document.body.appendChild(document.createElement('div'));
+        band.setAttribute('data-cc-solid', '');
+        band.setAttribute('data-s61-band', '');
+        band.style.cssText = `position:fixed;left:0;right:0;pointer-events:none;${y}`;
+      }
+    });
+    await d.waitForTimeout(1500); // Use the decoded pair, rather than testing the small unpaired hop.
+    await celebrateOn(d, 'Well done!');
+    const group = d.getByTestId('celebration').locator('.cc-celebration__group[data-side]');
+    const mascot = group.locator('.cc-mascot[data-beat-pair]');
+    await expect(mascot).toBeAttached();
+    const samples = await mascot.evaluate((m) => {
+      const banner = m.parentElement!.querySelector('.cc-celebration__message')!.getBoundingClientRect();
+      const dance = m.getAnimations().find((a) => a instanceof CSSAnimation)!;
+      dance.pause();
+      const duration = Number(dance.effect!.getTiming().duration);
+      dance.currentTime = 0;
+      const gap = banner.left - m.getBoundingClientRect().right;
+      let nearest = Infinity;
+      for (let i = 0; i <= 100; i++) {
+        dance.currentTime = i * duration / 100;
+        nearest = Math.min(nearest, banner.left - m.getBoundingClientRect().right);
+      }
+      return { gap, nearest, size: (m as HTMLElement).offsetWidth };
+    });
+    // The untouched gap contains the documented side reserve, not just the group gap.
+    expect(samples.gap).toBeGreaterThanOrEqual(11 + samples.size * 0.19);
+    expect(samples.nearest).toBeGreaterThan(0);
+  } finally {
+    await ctx.close();
+    await classTheme(browser, THEME);
+    await endActiveLessons(page);
+  }
+});
+
 /** The built-in themes; the slots each fills come from its acceptance data. */
 const FINISHED = THEME_KEYS;
 const SPRITES = new Set(['ambient.sprites', 'celebration.sprites']);

@@ -184,6 +184,8 @@ export interface ThemeDefinition {
   ambientPackage?: ThemePackage['ambient'];
   /** A custom theme's two celebration pose slots are known to come from the same art source. */
   mascotPair?: boolean;
+  /** Server-verified idle picture budget for the published revision (small entries only). */
+  idleCelebrationPair?: boolean;
   scheme?: 'light' | 'dark';
   borrowedRim?: boolean;
   illustrationMascots?: ThemePackage['illustrationMascots'];

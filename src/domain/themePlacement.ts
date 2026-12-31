@@ -78,6 +78,11 @@ export const BEAT_ROOMS = {
   dance: { ...MASCOT_ROOM, side: 0.19 },
   wiggle: { ...MASCOT_ROOM, side: 0.17 },
 } as const satisfies Record<string, MascotRoom>;
+export const BEAT_AMPLITUDES = [1, 0.85, 0.7, 0.55, 0.4] as const;
+export function scaleMascotRoom(room: MascotRoom, amplitude: number): MascotRoom {
+  return { top: room.top * amplitude, side: room.side * amplitude, bottom: room.bottom * amplitude };
+}
+export const mascotSideMargin = (size: number, side: boolean, room: MascotRoom) => side ? size * room.side : 0;
 /** Between the mascot and its banner. */
 export const GROUP_GAP = 12;
 /** Kept clear around every solid box (along the region's edge it is one grid cell). */

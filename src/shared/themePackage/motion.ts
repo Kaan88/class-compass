@@ -98,6 +98,16 @@ export const celebrationBeat = (keyframes: string) =>
   (Object.keys(CELEBRATION_BEATS) as CelebrationBeat[]).find((name) => CELEBRATION_BEATS[name] === keyframes);
 export const isCelebrationBeat = (keyframes: string): boolean => celebrationBeat(keyframes) !== undefined;
 
+/** Apply the same amplitude as the reserved room to each translation, skew and excess scale. */
+export function scalableCelebrationBeat(keyframes: string): string {
+  if (!isCelebrationBeat(keyframes)) return keyframes;
+  const a = 'var(--cc-beat-amplitude, 1)';
+  return keyframes
+    .replace(/(-?[\d.]+)(%|deg)(?=[,)])/gu, (_, n: string, unit: string) => `calc(${n}${unit} * ${a})`)
+    .replace(/scale\(([\d.]+), ([\d.]+)\)/gu, (_, x: string, y: string) =>
+      `scale(calc(1 + (${Number(x) - 1}) * ${a}), calc(1 + (${Number(y) - 1}) * ${a}))`);
+}
+
 /** End back on the ground before the screen fades. A beat never swaps pictures faster than four times a second. */
 export function celebrationBeatTiming(duration: number, available: number, moment: boolean) {
   const times = moment ? 1 : 2;

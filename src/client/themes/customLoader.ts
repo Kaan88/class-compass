@@ -85,7 +85,8 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
     }
     // S26c (D-191): the package code is a lazy chunk (the student page budget, D-151).
     const { definitionFromPackage } = await import('./custom.tsx');
-    const next = definitionFromPackage(r.data, 'enabled');
+    const definition = definitionFromPackage(r.data, 'enabled');
+    const next = definition && { ...definition, idleCelebrationPair: r.data.idleCelebrationPair === true };
     if (!next || next.key !== key) {
       removeCustomTheme(key);
       etags.delete(key);

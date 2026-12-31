@@ -559,6 +559,23 @@ describe('celebration of a picture theme (S56c, D-326; THM-8)', () => {
 
   });
 
+  it.each([
+    ['placed', LEFT_HALF, CELEBRATION_MS],
+    ['moment', FULL_BOARD, MOMENT_MS],
+  ] as const)('S61 restarts the mascot animation for the next queued %s turn (THM-5)', (layout, solid, duration) => {
+    pictureTheme('full');
+    const view = start(<Box at={solid} />, 'Ada');
+    const layer = view.getByTestId('celebration');
+    const first = layer.querySelector<HTMLElement>('.cc-mascot')!;
+    expect(first.style.animation).not.toBe('');
+    act(() => celebrate('Can'));
+    act(() => void vi.advanceTimersByTime(duration + 10));
+    expect(layer.dataset.layout).toBe(layout);
+    expect(layer.textContent).toBe('Can');
+    expect(layer.querySelector('.cc-mascot')).not.toBe(first);
+    expect(layer.querySelector<HTMLElement>('.cc-mascot')?.style.animation).toBe(first.style.animation);
+  });
+
   it('reduced motion: a still picture without any animation', () => {
     reducedMotion(true);
     pictureTheme('full');

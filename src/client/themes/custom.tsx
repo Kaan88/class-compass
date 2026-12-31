@@ -56,7 +56,7 @@ const em = (n: number) => (n === 0 ? 'normal' : `${n}em`);
 
 /** A complete theme definition from a stored package, or null when it does not parse. */
 export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: string): ThemeDefinition | null {
-  const { assetHashes, revision, ...manifest } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const { assetHashes, revision, idleCelebrationPair: _idlePair, ...manifest } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const parsed = StoredThemePackage.safeParse({ ...manifest, ...(manifest.version === 1 ? { version: 2 } : {}) });
   // A built-in wins over a package of its key (S56g, D-321); an administrator may still preview the package.
   if (!parsed.success || (status !== 'preview' && isThemeKey(parsed.data.key))) return null;

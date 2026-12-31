@@ -19,7 +19,7 @@ import { DEFAULT_THEME } from '../../shared/themes.ts';
 import { getDisplay, subscribeDisplay } from '../lib/display.ts';
 import { loadThemePackage } from './customLoader.ts';
 import { allThemeDefinitions, subscribeCustomThemes } from './registry.ts';
-import { FADE_IN, MOTION_PRESETS } from '../../shared/themePackage/motion.ts';
+import { FADE_IN, MOTION_PRESETS, scalableCelebrationBeat } from '../../shared/themePackage/motion.ts';
 import { derivedOnlyColors } from '../../shared/themePackage/oklch.ts';
 import { SINGLE_PICTURE_SLOTS, type SinglePictureSlot } from '../../shared/themePackage/slots.ts';
 import { reviewVersion, subscribeReview, testHooksOn } from './reviewState.ts';
@@ -130,7 +130,7 @@ export function themeCss(def: ThemeDefinition): string {
   const frames = MOTIONS.flatMap((m) =>
     ([false, true] as const).flatMap((reduced) => {
       const kf = reduced ? def.motion[m].reduced.keyframes : def.motion[m].full.keyframes;
-      return safeKeyframes(m, kf) ? [`@keyframes ${animationName(def.key, m, reduced)} { ${kf} }`] : [];
+      return safeKeyframes(m, kf) ? [`@keyframes ${animationName(def.key, m, reduced)} { ${m === 'celebrate' && !reduced ? scalableCelebrationBeat(kf) : kf} }`] : [];
     }),
   ).join('\n');
   const scheme = def.scheme === 'dark' || def.scheme === 'light' ? `\n  color-scheme: ${def.scheme};` : '';
