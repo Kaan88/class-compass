@@ -319,6 +319,12 @@ export const IconImage = () => (
     <path d="m21 17-5-5-9 8" />
   </Icon>
 );
+export const IconPalette = () => (
+  <Icon>
+    <path d="M12 3a9 9 0 0 0 0 18h1a2 2 0 0 0 1.4-3.4 1.6 1.6 0 0 1 1.1-2.7H18a3 3 0 0 0 3-3 9 9 0 0 0-9-8.9Z" />
+    <path d="M7.5 11h.01M10 7.5h.01M14.5 7.5h.01M17.5 11h.01" />
+  </Icon>
+);
 export const IconCharacter = () => (
   <Icon>
     <rect x="4" y="8" width="16" height="12" rx="4" />

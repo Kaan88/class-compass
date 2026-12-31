@@ -14,6 +14,7 @@ import { Alert, EmptyState } from '../../ui/Feedback.tsx';
 import { Select, TextField } from '../../ui/Fields.tsx';
 import { allTeacherPages, pageAvailable, setupPages, todayPages } from '../../modules/registry.ts';
 import type { TeacherPage, TeacherPageSearch } from '../../modules/types.ts';
+import { useDesignAvailability } from '../../modules/themeDesign/DesignPanel.tsx';
 import { Bell } from '../../modules/notifications/Bell.tsx';
 import { IconBoard, IconSliders } from '../../ui/icons.tsx';
 import { Mascot } from '../../ui/Mascot.tsx';
@@ -147,7 +148,8 @@ function TeacherNav() {
   const contexts = useMenuContexts();
   const path = useRouterState({ select: (s) => s.location.pathname }).replace(/\/+$/u, '');
   const shown = useMediaFilter();
-  const today = todayPages(contexts).filter(shown);
+  const designs = useDesignAvailability('teacher');
+  const today = todayPages(contexts).filter((p) => shown(p) && (p.key !== 'themeDesign' || designs.data && designs.data.reason !== 'teacherPicturesOff'));
   const setup = setupPages(contexts).filter(shown);
   const onMenu = path === '/teacher';
   const current = path.startsWith('/teacher/') ? path.slice('/teacher/'.length).split('/')[0]! : '';
@@ -246,6 +248,7 @@ export function TeacherMenu() {
   const qc = useQueryClient();
   const contexts = useMenuContexts();
   const shown = useMediaFilter();
+  const designs = useDesignAvailability('teacher');
   // S37 (D-218): `?fillIn=<lessonId>` fills in End Lesson for a lesson that ended by itself, here.
   const fillIn = (useSearch({ strict: false }) as { fillIn?: string }).fillIn;
   const destination = usePinDestination();
@@ -287,7 +290,7 @@ export function TeacherMenu() {
         </h2>
         <div className="cc-menu-grid" data-testid="menu-today">
           {todayPages(contexts)
-            .filter(shown)
+            .filter((p) => shown(p) && (p.key !== 'themeDesign' || designs.data && designs.data.reason !== 'teacherPicturesOff'))
             .map((p) =>
               p.key === NOTIFICATIONS_PAGE ? (
                 <Bell key={p.key} tile />

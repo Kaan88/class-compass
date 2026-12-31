@@ -222,6 +222,7 @@ export default function AssistantChatPage({
           ? t("assistantChat.introAdmin")
           : t("assistantChat.intro")}
       </p>
+      {area === "admin" ? <p><a href="/admin/themes?design=1">{t("themeDesign.pageLink")}</a></p> : null}
       {status.error ? <Alert>{errorText(t, status.error)}</Alert> : null}
       {status.data ? (
         status.data.available ? (

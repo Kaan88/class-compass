@@ -7,7 +7,7 @@ import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Build from '../../src/shared/contracts/themeBuilds.ts';
 import * as Th from '../../src/shared/contracts/themes.ts';
-import { PACKAGE_LIMITS } from '../../src/shared/themePackage/limits.ts';
+import * as D from '../../src/shared/contracts/themeDesigns.ts';
 import type { Locale } from '../../src/shared/i18n/index.ts';
 import { en, tr } from '../messages.ts';
 
@@ -155,63 +155,61 @@ describe('Admin theme builds', () => {
     expect(uses(Build.makeBuildPictures)).toHaveLength(0);
   });
 
-  it('lists builds and starts one with a suggested, editable key without buying pictures', async () => {
-    notReady = 'notTested';
-    api.mockImplementation(async (ep) => ep === Build.listThemeBuilds ? { builds: [work({ ready: 7, total: 27 })], notReady } : build);
+  it('lists builds and designs before the separate paid mascot confirmation', async () => {
+    const left = work().left;
+    const ready = { id, state: 'ready', left, maker: 'opaque-maker', preview: {
+      name, mascot: { en: 'A fox in a scarf.', tr: 'Atkılı bir tilki.' }, adaptation: null,
+      palette: [pkg.colors.accent], letters: pkg.typography, frame: pkg.outline, sounds: pkg.sounds, scheme: 'light',
+    } };
+    api.mockImplementation(async (ep) => {
+      if (ep === Build.listThemeBuilds) return { builds: [work({ ready: 7, total: 27 })], notReady };
+      if (ep === D.adminDesignAvailability) return { open: true, reason: null, latestId: null };
+      if (ep === D.adminDesign) return { id, state: 'designing' };
+      if (ep === D.adminDesignResult) return ready;
+      return build;
+    });
     wrap(<ThemeBuild id={undefined} onSaved={saved} />, 'en');
     expect(await screen.findByText('7 of 27 pictures ready')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open Woodland Clearing' }).getAttribute('href')).toBe(Build.themeBuildPath(id));
-    click(screen.getByRole('button', { name: label('themes.build.start') }));
-    const fill = (name: keyof typeof en, value: string) => fireEvent.change(screen.getByLabelText(label(name)), { target: { value } });
-    fill('themes.build.name.en', 'Woodland Clearing!');
-    expect((screen.getByLabelText(label('themes.build.key')) as HTMLInputElement).value).toBe(key);
-    fill('themes.build.key', 'woodland-test');
-    fill('themes.build.name.tr', name.tr);
-    fill('themes.build.mascot', texts.mascot);
-    fill('themes.build.scene', texts.scene);
-    fill('themes.build.style', texts.style);
-    fireEvent.change(screen.getByLabelText(label('themes.build.base')), { target: { value: 'deepsea' } });
-    expect(screen.getByText(label('themes.build.privacy'))).toBeTruthy();
-    const start = screen.getByRole('button', { name: label('themes.build.start') });
-    const description = screen.getByLabelText(label('themes.build.description.en')) as HTMLInputElement;
-    expect(description.required).toBe(true);
-    expect(description.maxLength).toBe(PACKAGE_LIMITS.descriptionMax);
-    expect(description.value).toBe('');
-    click(start);
-    expect(uses(Build.createThemeBuild)).toHaveLength(0);
-    fill('themes.build.description.en', '  An autumn clearing.  ');
-    click(start);
-    expect(uses(Build.createThemeBuild)).toHaveLength(0);
-    fill('themes.build.description.tr', 'Sonbaharda bir orman açıklığı.');
-    click(start);
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/admin/themes', search: { build: id } }));
-    const [, input] = uses(Build.createThemeBuild)[0]!;
-    expect(input.texts).toEqual(texts);
-    expect(JSON.parse(input.source)).toMatchObject({
-      key: 'woodland-test', name: { en: 'Woodland Clearing!', tr: name.tr },
-      base: 'deepsea', colors: pkg.colors, outline: pkg.outline, sounds: pkg.sounds,
-      description: { en: 'An autumn clearing.', tr: 'Sonbaharda bir orman açıklığı.' },
-    });
+    click(screen.getByRole('button', { name: label('themeDesign.start') }));
+    const input = await screen.findByRole('textbox', { name: label('themeDesign.description') });
+    expect((input as HTMLTextAreaElement).required).toBe(true);
+    expect((input as HTMLTextAreaElement).maxLength).toBe(1600);
+    expect(uses(D.adminDesign)).toHaveLength(0);
+    fireEvent.change(input, { target: { value: '  An autumn clearing.  ' } });
+    click(screen.getByRole('button', { name: label('themeDesign.design') }));
+    expect(await screen.findByText('A fox in a scarf.')).toBeTruthy();
+    expect(uses(D.adminDesign)[0]?.[1]).toEqual({ description: 'An autumn clearing.', scheme: 'light' });
+    expect(uses(D.adminStartDesign)).toHaveLength(0);
+    click(screen.getByRole('button', { name: label('themeDesign.buyMascot') }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/admin/themes', search: { build: id, guided: '1' } }));
+    expect(uses(D.adminStartDesign)[0]?.[1]).toMatchObject({ id, count: 1, maker: 'opaque-maker' });
     expect(uses(Build.makeBuildPictures)).toHaveLength(0);
   });
 
-  it('uses a recolour JSON file to fill the package and the empty names', async () => {
-    api.mockImplementation(async (ep) => ep === Build.listThemeBuilds ? { builds: [], notReady } : build);
+  it('keeps the validated JSON file and editable key under closed administrator options', async () => {
+    api.mockImplementation(async (ep) => ep === Build.listThemeBuilds ? { builds: [], notReady }
+      : ep === D.adminDesignAvailability ? { open: true, reason: null, latestId: null } : build);
     wrap(<ThemeBuild id={undefined} onSaved={saved} />, 'en');
-    click(screen.getByRole('button', { name: label('themes.build.start') }));
+    click(screen.getByRole('button', { name: label('themeDesign.start') }));
+    const more = await screen.findByText(label('themeDesign.more'), { selector: 'summary' });
+    expect((more.parentElement as HTMLDetailsElement).open).toBe(false);
+    click(more);
     const imported = { ...pkg, colors: { ...pkg.colors, 'scene-scrim': pkg.colors.surface } };
     const file = new File([JSON.stringify(imported)], 'woodland.theme.json', { type: 'application/json' });
     Object.defineProperty(file, 'text', { value: async () => JSON.stringify(imported) });
     fireEvent.change(screen.getByLabelText(label('themes.build.file')), { target: { files: [file] } });
-    await waitFor(() => expect((screen.getByLabelText(label('themes.build.name.en')) as HTMLInputElement).value).toBe(name.en));
-    expect((screen.getByLabelText(label('themes.build.base')) as HTMLSelectElement).value).toBe('deepsea');
+    const keyField = await screen.findByLabelText(label('themes.build.key')) as HTMLInputElement;
+    expect(keyField.value).toBe(imported.key);
+    fireEvent.change(keyField, { target: { value: 'woodland-test' } });
     for (const [field, value] of Object.entries(texts)) {
       fireEvent.change(screen.getByLabelText(label(`themes.build.${field}` as keyof typeof en)), { target: { value } });
     }
     click(screen.getByRole('button', { name: label('themes.build.start') }));
     await waitFor(() => expect(uses(Build.createThemeBuild)).toHaveLength(1));
-    expect(JSON.parse(uses(Build.createThemeBuild)[0]?.[1].source)).toMatchObject({ ...imported, name });
-  });
+    expect(JSON.parse(uses(Build.createThemeBuild)[0]?.[1].source)).toMatchObject({ ...imported, name, key: 'woodland-test' });
+    expect(uses(Build.makeBuildPictures)).toHaveLength(0);
+  });;
 
   it('deletes a build only after confirmation', async () => {
     api.mockImplementation(async (ep) => {
@@ -879,7 +877,7 @@ describe('Admin theme builds', () => {
       expect(admin).toContain(`**${messages['themes.import.saveDraft']}**`);
       expect(admin).toMatch(/24 (pictures|resim)/u);
       expect(admin).toMatch(/60 (pictures|resim)/u);
-      expect(teacher).toContain(lang === 'en' ? 'The teacher page for making pictures is not available yet' : 'Öğretmenlerin resim yapabileceği ayrı tema sayfası henüz hazır değil');
+      expect(teacher).toContain(lang === 'en' ? 'The app sends the draft for review automatically' : 'Uygulama taslağı yöneticinin incelemesine gönderir');
     }
     expect(readFileSync('docs/ROADMAP.md', 'utf8')).toContain('- [ ] Run the joined S61/S62 fake-provider flow');
   });

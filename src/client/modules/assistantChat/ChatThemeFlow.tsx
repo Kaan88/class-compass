@@ -7,6 +7,7 @@ import { errorText } from "../../lib/errors.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Button, buttonClass } from "../../ui/Button.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
+import { PictureAllowance, ThemeMascot } from "../themeDesign/ThemeStages.tsx";
 
 type Flow = z.infer<typeof C.assistantThemeFlow.output>;
 
@@ -99,9 +100,7 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
         <p role="status">{t("common.loading")}</p>
       ) : (
         <>
-          {data.save !== "saved" ? <p role="status">{t(`assistantChat.flow.mascot.${data.mascot}`)}{" "}
-            {t("assistantChat.flow.progress", { ready: data.ready, total: data.total })}</p> : null}
-          {data.save !== "saved" && data.image ? <img className="cc-assistant__mascot" src={data.image} alt={t("themes.build.picture.mascot.idle")} decoding="async" /> : null}
+          {data.save !== "saved" ? <ThemeMascot state={data.mascot} image={data.image} ready={data.ready} total={data.total} /> : null}
           {data.save !== "saved" && !data.working && refused > 0 ? (
             <p role="status">
               {t(refused === 1 ? "assistantChat.flow.refusedOne" : "assistantChat.flow.refused", { count: refused })}{" "}
@@ -135,7 +134,7 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
           ) : (
             <>
               {data.save === "blocked" || saveBlocked ? <Alert>{t("assistantChat.flow.notSaved")}</Alert> : null}
-              {!data.working && data.save === "waiting" ? <p>{t("themes.build.left", data.left)}</p> : null}
+              {!data.working && data.save === "waiting" ? <PictureAllowance left={data.left} /> : null}
               {!data.working && data.save === "waiting" && (!data.maker || !data.actions.length || data.mascot === "ready" && data.otherNeeded > 0 && !data.actions.some((a) => a.kind === "other")) ? (
                 <p>{t(!data.maker ? "assistantChat.flow.makerUnavailable" : "assistantChat.flow.allowanceUnavailable")}</p>
               ) : null}

@@ -950,14 +950,14 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [x] The school's picture connection and model, "Teachers may make theme pictures" (off by default) and the picture limits per month, account and day, and build, in Admin → AI tools, audited; `ai_connection_usage.images`
 - [x] One check `assertMayGenerate` (admins whenever the picture connection passed its test; teachers only with the toggle on; never a teacher's own connection; the MCP switch makes no difference), with a table test of every combination; `reservePictures` counts the budgets in the limit transaction
 - [x] D-344, THM-9, ARCHITECTURE, CONVENTIONS, the admin and teacher guides in EN and TR
-- [ ] The `OffHint` for teachers while the toggle is off (moves to S61 / S62b: no teacher screen makes pictures yet)
+- [x] With teacher pictures off, My themes is hidden from the teacher menu; a direct link explains why (S61).
 - [ ] The review's open lows (`docs/design/fable-review-backlog.md`): picture marks after an OpenRouter sign-in or a key change during Test pictures, Imagen's 400 safety refusal, the Test pictures blocked text, the vision probe's word cap
 - [ ] A monthly money ceiling (needs real prices)
 - [ ] Tried on the test site with a real provider key and a fixed test spend: a person's check
 
 **S61 Generation pipeline** (D-345, D-346; THM-10)
 - [x] Teacher theme pictures and the design job: server routes, ownership and limits, 0061, validated model output, and send back with a note (D-366/D-367).
-- [ ] Part 2: shared Describe your theme page and teacher/admin review pages, notification links, browser flow, and guides in both languages.
+- [ ] Part 2: shared Describe your theme form, teacher and administrator review pages, notification links, and guides in both languages. The fake-provider browser flow passed in English and Turkish at 1366 px and 375 px; final verification is still open.
 The administrator page saves a draft; publishing is a separate, human step. The page and Assistant use the same versioned build contract.
 - [ ] Run the joined S61/S62 fake-provider flow through saving and publishing, and check the Turkish build page at 375 px with enlarged text and a keyboard.
 - [ ] Check mascot poses for a consistent drawn scale: the prompt asks to match the resting mascot, but pixel fitting still uses each pose’s own bounds.

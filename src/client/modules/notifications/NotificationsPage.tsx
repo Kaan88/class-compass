@@ -195,7 +195,7 @@ function NotificationLine({ item, onOpen }: { item: NotificationItem; onOpen: ()
         {!item.read ? <span className="cc-notifications__new">{t('notifications.new')}</span> : null}
         <strong>
           {item.theme
-            ? t(item.theme.decision === 'approved' ? 'notifications.item.themeDecided.approved' : 'notifications.item.themeDecided.declined', { theme: pickText(item.theme.name, locale) || item.theme.key })
+            ? t(`notifications.item.themeDecided.${item.theme.decision}`, { theme: pickText(item.theme.name, locale) || item.theme.key })
             : t(`notifications.item.${item.category}` as MessageKey)}
         </strong>
         {item.count > 1 && !item.students ? <span className="cc-muted">{t('notifications.times', { count: item.count })}</span> : null}
@@ -211,7 +211,7 @@ function NotificationLine({ item, onOpen }: { item: NotificationItem; onOpen: ()
       {item.snippet ? <p className="cc-notifications__snippet">{item.snippet}</p> : null}
       {item.label ? <p className="cc-notifications__snippet">{pickText(item.label, locale)}</p> : null}
       {item.dueOn ? <p className="cc-notifications__snippet">{t('goals.reviewOn', { date: calendarDateText(item.dueOn, locale) })}</p> : null}
-      {item.theme ? <p className="cc-muted">{t(item.theme.decision === 'approved' ? 'notifications.themeDecided.approvedHint' : 'notifications.themeDecided.declinedHint')}</p> : null}
+      {item.theme ? <p className="cc-muted">{t(`notifications.themeDecided.${item.theme.decision}Hint`)}</p> : null}
       {item.gone ? <p className="cc-muted">{t('notifications.gone')}</p> : null}
       <div className="cc-row cc-notifications__meta">
         <span className="cc-muted">{[where, when].filter(Boolean).join(' · ')}</span>
@@ -225,6 +225,9 @@ function NotificationLine({ item, onOpen }: { item: NotificationItem; onOpen: ()
           <Link to="/classroom" search={{ endLesson: item.context.id }} className={buttonClass('secondary', 'small')} onClick={onOpen}>
             {t('lessonNotice.endNow')}
           </Link>
+        ) : item.theme?.decision === 'returned' ? (
+          item.theme.buildId ? <Link to="/teacher/$page" params={{ page: 'themes' }} search={{ build: item.theme.buildId }}
+            className={buttonClass('secondary', 'small')} onClick={onOpen}>{t('notifications.open')}</Link> : null
         ) : item.theme ? (
           // S56h (D-351): an approved theme can be chosen in Class settings; after a "no", the Assistant makes a new one.
           <Link to="/teacher/$page" params={{ page: item.theme.decision === 'approved' ? 'classes' : 'ai-assistant' }} className={buttonClass('secondary', 'small')} onClick={onOpen}>

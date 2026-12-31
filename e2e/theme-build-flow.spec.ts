@@ -1,14 +1,20 @@
 /** S61, THM-10: make and publish a whole picture theme with the real app and a loopback-only fake. */
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import type { AiConnectionSettings } from '../src/shared/contracts/aiConnections.ts';
 import { BUILD_PICTURES, DERIVED_PICTURES, themeBuildPath, type ThemeBuild } from '../src/shared/contracts/themeBuilds.ts';
+import * as assistant from '../src/shared/i18n/areas/assistantChat.ts';
+import * as theming from '../src/shared/i18n/areas/theming.ts';
 import { FAKE_KEYS, FakeProvider, type Recorded } from '../tests/ai-fake.ts';
+import { en, tr } from '../tests/messages.ts';
 import { api, ensurePin, login, openDock } from './helpers.ts';
 
 const MODEL = 'fake-paper-illustrator';
+const example = JSON.parse(readFileSync(new URL('../docs/examples/harbour.theme.json', import.meta.url), 'utf8'));
 const KEY = 'paper-kite-garden';
 const NAME = 'Paper Kite Garden';
 // The specs share one server: leave room for the pictures other specs made today.
@@ -55,7 +61,7 @@ const field = (r: Recorded, name: string): string => {
   return Buffer.from(value, 'latin1').toString('utf8');
 };
 
-function fakeMaker(art: Awaited<ReturnType<typeof pictures>>) {
+function fakeMaker(art: Awaited<ReturnType<typeof pictures>>, rejectFirst = true) {
   const fake = new FakeProvider();
   const bulk = Promise.withResolvers<void>();
   const bar = Promise.withResolvers<void>();
@@ -71,7 +77,7 @@ function fakeMaker(art: Awaited<ReturnType<typeof pictures>>) {
     const build = prompt.startsWith('Friendly art for a primary school classroom.');
     const topBar = prompt.includes('Wide quiet top bar band.');
     const bytes = !build ? (r.path.endsWith('/edits') ? art.reference : art.probe)
-      : prompt.includes(atRest) && ++resting === 1 ? art.cutOff
+      : prompt.includes(atRest) && ++resting === 1 && rejectFirst ? art.cutOff
       : prompt.includes('hand at the chin') ? art.vignette
       : prompt.includes('behind a card corner') ? art.flat
       : prompt.includes('empty outline') ? art.ring
@@ -135,6 +141,7 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
       const { settings } = await ok<{ settings: AiConnectionSettings }>(page, 'GET', CONNECTIONS);
       const before = {
         pictureConnectionId: settings.pictureConnectionId, pictureModel: settings.pictureModel,
+        defaultConnectionId: settings.defaultConnectionId, defaultModel: settings.defaultModel,
         pictureMonthlyLimit: settings.pictureMonthlyLimit, pictureDailyLimit: settings.pictureDailyLimit, pictureBuildLimit: settings.pictureBuildLimit,
       };
       const { id } = await ok<{ id: string }>(page, 'POST', CONNECTIONS, {
@@ -144,7 +151,7 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
       cleanup.push(() => ok(page, 'DELETE', `${CONNECTIONS}/${id}`));
       cleanup.push(() => ok(page, 'PUT', SETTINGS, before));
       await ok(page, 'PUT', SETTINGS, {
-        pictureConnectionId: id, pictureModel: MODEL, pictureMonthlyLimit: LIMIT, pictureDailyLimit: LIMIT, pictureBuildLimit: LIMIT,
+        defaultConnectionId: id, defaultModel: MODEL, pictureConnectionId: id, pictureModel: MODEL, pictureMonthlyLimit: LIMIT, pictureDailyLimit: LIMIT, pictureBuildLimit: LIMIT,
       });
       expect(await ok(page, 'POST', `${CONNECTIONS}/${id}/test-pictures`, { model: MODEL }))
         .toMatchObject({ ok: true, image: true, imageReference: true });
@@ -158,13 +165,15 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
 
     const build = await test.step('Start the theme in Admin → Themes', async () => {
       await page.goto('/admin/themes');
+      await button(page, en['themeDesign.start']).click();
+      await page.getByText(en['themeDesign.more'], { exact: true }).click();
+      const packageInput = { ...example, key: KEY, name: { en: NAME, tr: 'Kâğıt Uçurtma Bahçesi' },
+        description: { en: 'A quiet garden of paper kites.', tr: 'Kâğıt uçurtmalarla dolu sakin bir bahçe.' } };
+      await page.locator('details[open] input[type="file"]').last().setInputFiles({
+        name: 'kite-garden.theme.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(packageInput)),
+      });
       const start = button(page, 'Start a new theme');
-      await start.click();
       const fields = {
-        'Theme name in English': NAME,
-        'Theme name in Turkish': 'Kâğıt Uçurtma Bahçesi',
-        'Short theme description in English': 'A quiet garden of paper kites.',
-        'Short theme description in Turkish': 'Kâğıt uçurtmalarla dolu sakin bir bahçe.',
         Mascot: 'a red fox with a golden scarf',
         Scene: 'a quiet garden with paper kites',
         'Drawing style': 'warm cut paper and gentle curves',
@@ -434,3 +443,185 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
     expect(failures, 'restore the shared Playwright server').toEqual([]);
   }
 });
+
+
+for (const locale of ['en', 'tr'] as const) {
+  test('T1/T3: teacher design, two picture confirmations and administrator review (' + locale + ') @mobile', async ({ page, browser, baseURL }, info) => {
+    test.setTimeout(180_000);
+    const words = { ...(locale === 'en' ? en : tr), ...assistant[locale], ...theming[locale] };
+    const width = info.project.name === 'mobile' ? 375 : 1366;
+    const dir = process.env.CC_THEME_DESIGN_SHOTS;
+    if (dir) mkdirSync(dir, { recursive: true });
+    const shot = async (target: Page, state: string) => {
+      expect(await target.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      if (dir) await target.screenshot({ path: join(dir, locale + '-' + width + '-' + state + '.png'), scale: 'css', fullPage: true });
+    };
+    await page.setViewportSize({ width, height: 880 });
+    await login(page, 'admin');
+    const teacher = await browser.newContext({ baseURL, viewport: { width, height: 880 }, reducedMotion: 'reduce' });
+    const t = await teacher.newPage();
+    await login(t, locale === 'en' ? 'english' : 'classroom3a');
+    const adminMe = await ok<{ locale: string }>(page, 'GET', '/api/auth/me');
+    const teacherMe = await ok<{ locale: string; displayName: string }>(t, 'GET', '/api/auth/me');
+    const art = await pictures();
+    const maker = fakeMaker(art, false);
+    const draw = maker.fake.override;
+    const gate = Promise.withResolvers<void>();
+    const label = { en: 'Wind Garden ' + (width === 375 ? 'Pocket ' : 'Wide ') + locale,
+      tr: 'Bakır Rüzgâr Bahçesi' };
+    // The format example mentions Derin Deniz, which matches a demo teacher's given name.
+    const formReply = { package: { ...example, name: label, description: {
+      en: 'A quiet garden with paper windmills.', tr: 'Kâğıt yel değirmenleriyle dolu sakin bir bahçe.',
+    } },
+      texts: { mascot: 'a fox in a copper scarf', scene: 'a garden with paper windmills', style: 'soft inks and clear outlines' },
+      mascot: { en: 'A fox wears a copper scarf.', tr: 'Bir tilkinin bakır renkli atkısı var.' },
+      adaptation: { en: 'This is an original garden adventure.', tr: 'Bu, bahçede geçen özgün bir macera.' } };
+    maker.fake.override = (r, res) => {
+      if (r.path.endsWith('/chat/completions')) {
+        void gate.promise.then(() => {
+          if (res.destroyed) return;
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          res.end([
+            { choices: [{ index: 0, delta: { content: JSON.stringify(formReply) }, finish_reason: null }] },
+            { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+            { choices: [], usage: { prompt_tokens: 8000, completion_tokens: 10000 } },
+          ].map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join('') + 'data: [DONE]\n\n');
+        });
+        return true;
+      }
+      return draw?.(r, res) ?? false;
+    };
+    const address = await maker.fake.start();
+    const before = (await ok<{ settings: AiConnectionSettings }>(page, 'GET', CONNECTIONS)).settings;
+    let modelId: string | undefined;
+    let workId: string | undefined;
+    const themeKey = label.en.toLowerCase().replace(/ /gu, '-');
+    const themePath = '/api/admin/themes/' + themeKey;
+    try {
+      await ok(page, 'PATCH', '/api/auth/preferences', { locale });
+      await ok(t, 'PATCH', '/api/auth/preferences', { locale });
+      await ok(page, 'PUT', SETTINGS, { teacherPicturesAllowed: false });
+      await t.goto('/teacher');
+      await expect(t.getByTestId('menu-today')).toBeVisible();
+      await expect(t.getByTestId('menu-today').getByRole('link', { name: words['themeDesign.title'] })).toHaveCount(0);
+      await t.goto('/teacher/themes');
+      await expect(t.getByText(words['themeDesign.closed.teacherPicturesOff'])).toBeVisible();
+      await shot(t, 'teacher-switch-off');
+      modelId = (await ok<{ id: string }>(page, 'POST', CONNECTIONS, {
+        name: 'Fictional garden workshop', type: 'openaiCompatible', models: [MODEL], baseUrl: address + '/v1',
+        apiKey: FAKE_KEYS.compatible, localNetwork: true, kvkkConfirmed: true,
+      })).id;
+      await ok(page, 'PUT', SETTINGS, {
+        teacherPicturesAllowed: true, defaultConnectionId: null, pictureConnectionId: modelId, pictureModel: MODEL,
+        pictureDailyLimit: LIMIT, pictureMonthlyLimit: LIMIT, pictureBuildLimit: LIMIT,
+      });
+      await ok(page, 'POST', CONNECTIONS + '/' + modelId + '/test-pictures', { model: MODEL });
+      await page.goto('/admin/themes?design=1');
+      await expect(page.getByRole('link', { name: words['themeDesign.connections'] })).toBeVisible();
+      await shot(page, 'admin-no-chat');
+      await t.goto('/teacher/themes?design=1');
+      await expect(t.getByText(words['themeDesign.closed.noChat'])).toBeVisible();
+      await expect(t.getByRole('link', { name: words['themeDesign.connections'] })).toHaveCount(0);
+      await shot(t, 'teacher-no-chat');
+      await ok(page, 'PUT', SETTINGS, { defaultConnectionId: modelId, defaultModel: MODEL });
+      await page.reload();
+      await expect(page.getByTestId('theme-design')).toBeVisible();
+      await shot(page, 'admin-description');
+      const moreOptions = page.getByTestId('theme-design').locator('summary');
+      await moreOptions.press('Enter');
+      await expect(page.getByTestId('theme-design').locator('details')).toHaveAttribute('open', '');
+      await shot(page, 'admin-more-options');
+      await moreOptions.press('Enter');
+      await t.reload();
+      const description = t.getByRole('textbox', { name: words['themeDesign.description'] });
+      const idea = locale === 'en' ? 'A quiet garden full of paper windmills' : 'Kâğıt yel değirmenleriyle dolu sakin bir bahçe';
+      await expect(t.getByRole('heading', { level: 2, name: words['assistantChat.flow.stepDesign'] })).toBeFocused();
+      await t.keyboard.press('Tab');
+      await expect(description).toBeFocused();
+      await t.keyboard.insertText(idea);
+      await shot(t, 'teacher-description');
+      expect((await new AxeBuilder({ page: t }).include('[data-testid="theme-design"]').analyze()).violations).toEqual([]);
+      await button(t, words['themeDesign.design']).press('Enter');
+      await expect(t.getByText(words['themeDesign.working'])).toBeVisible();
+      await shot(t, 'teacher-designing');
+      gate.resolve();
+      await expect(t.getByText(formReply.adaptation[locale])).toBeVisible();
+      await shot(t, 'teacher-design-ready');
+      expect(maker.calls).toHaveLength(0);
+      maker.hold();
+      await button(t, words['themeDesign.buyMascot']).press('Enter');
+      await expect(t).toHaveURL(/build=/u);
+      workId = new URL(t.url()).searchParams.get('build')!;
+      const steps = t.getByTestId('theme-picture-steps');
+      await expect(steps.getByText(words['themeDesign.pictureWork'])).toBeVisible();
+      await shot(t, 'teacher-making-mascot');
+      maker.releaseBulk();
+      maker.releaseBar();
+      await expect(steps.getByRole('img')).toBeVisible({ timeout: 25_000 });
+      await shot(t, 'teacher-mascot-and-other-quote');
+      expect(maker.calls).toHaveLength(1);
+      const rest = BUILD_PICTURES.length - DERIVED_PICTURES.length - 1;
+      await button(t, words['themeDesign.buyOther'].replace('{count}', String(rest))).press('Enter');
+      await expect(steps.getByText(words['themeDesign.state.waiting'], { exact: true })).toBeVisible({ timeout: 70_000 });
+      expect(maker.calls).toHaveLength(rest + 1);
+      await shot(t, 'teacher-waiting');
+      const reopen = button(t, words['themes.build.open'].replace('{name}', label[locale]));
+      await button(t, words['common.back']).press('Enter');
+      await expect(reopen).toBeVisible();
+      await page.goto('/admin/themes?draft=' + themeKey);
+      const preview = page.getByTestId('theme-package-preview');
+      await expect(preview.getByText(words['themeDesign.used'].replace('{count}', String(rest + 1)), { exact: false })).toBeVisible();
+      await expect(preview.getByText(words['themes.proposedBy'].replace('{name}', teacherMe.displayName), { exact: false })).toBeVisible();
+      await shot(page, 'admin-review');
+      await button(preview, words['themeDesign.sendBack']).press('Enter');
+      const note = locale === 'en' ? 'Please leave the pattern out.' : 'Lütfen deseni kullanmayın.';
+      const dialog = page.getByRole('dialog', { name: words['themeDesign.sendBack'] });
+      await dialog.getByRole('textbox', { name: words['themeDesign.returnNote'] }).fill(note);
+      await shot(page, 'admin-send-back');
+      expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
+      await button(dialog, words['themeDesign.sendBack']).press('Enter');
+      await expect(dialog).toBeHidden();
+      await reopen.press('Enter');
+      await expect(t.getByText(note)).toBeVisible();
+      await shot(t, 'teacher-returned');
+      expect((await new AxeBuilder({ page: t }).include('main').analyze()).violations).toEqual([]);
+      await button(t, words['themeDesign.tryDifferent']).press('Enter');
+      await expect(description).toHaveValue(idea);
+      await shot(t, 'teacher-redesign');
+      await t.reload();
+      await expect(description).toHaveValue('');
+      await button(t, words['common.cancel']).press('Enter');
+      await reopen.press('Enter');
+      await t.locator('summary').filter({ hasText: words['themeDesign.editPictures'] }).press('Enter');
+      await t.getByLabel(words['themeDesign.editPictures'], { exact: true }).selectOption('pattern');
+      await button(t, words['themeDesign.noPicture']).press('Enter');
+      await expect(t.getByText(words['common.saved'], { exact: true })).toBeVisible();
+      await button(t, words['themeDesign.send']).press('Enter');
+      await expect(steps.getByText(words['themeDesign.state.waiting'], { exact: true })).toBeVisible();
+      await page.goto('/admin/themes?draft=' + themeKey);
+      await preview.getByRole('checkbox', { name: words['themes.bundle.review'] }).check();
+      await button(preview, words['themes.bundle.publish'].replace('{revision}', '2')).press('Enter');
+      await expect(preview.getByText(words['themes.bundle.labelPublished'].replace('{revision}', '2'), { exact: true })).toBeVisible();
+      await shot(page, 'admin-published');
+      await t.reload();
+      await expect(steps.getByText(words['themeDesign.state.published'], { exact: true })).toBeVisible();
+      await shot(t, 'teacher-published');
+      expect(maker.calls).toHaveLength(rest + 1);
+    } finally {
+      gate.resolve();
+      maker.releaseBulk();
+      maker.releaseBar();
+      try {
+        await api(page, 'DELETE', themePath, { confirm: themeKey });
+        if (workId) await api(page, 'DELETE', BUILDS + '/' + workId);
+        await ok(page, 'PUT', SETTINGS, before);
+        if (modelId) await api(page, 'DELETE', CONNECTIONS + '/' + modelId);
+        await ok(page, 'PATCH', '/api/auth/preferences', { locale: adminMe.locale });
+        await ok(t, 'PATCH', '/api/auth/preferences', { locale: teacherMe.locale });
+      } finally {
+        await teacher.close();
+        await maker.fake.close();
+      }
+    }
+  });
+}

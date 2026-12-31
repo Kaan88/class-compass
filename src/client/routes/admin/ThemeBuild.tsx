@@ -20,7 +20,9 @@ import { Alert } from '../../ui/Feedback.tsx';
 import { Select, TextArea } from '../../ui/Fields.tsx';
 import { FilePick } from '../../ui/FilePick.tsx';
 import { IconAlert, IconCheck, IconUpload } from '../../ui/icons.tsx';
-import { BuildStart, BuildTextFields, buildError, completeBuildTexts, trimBuildTexts } from './ThemeBuildStart.tsx';
+import { BuildTextFields, ThemeBuildFileOptions, buildError, completeBuildTexts, trimBuildTexts } from './ThemeBuildFields.tsx';
+import { DesignPanel } from '../../modules/themeDesign/DesignPanel.tsx';
+import { PictureSteps } from '../../modules/themeDesign/PictureSteps.tsx';
 import { BuildPreview, borrowedPicture, buildBase, buildPreview, ownPicture, pictureSlot } from './ThemeBuildPreview.tsx';
 import { ReportView } from './Themes.tsx';
 import './themeBuild.css';
@@ -63,25 +65,25 @@ function ReadinessNotice({ reason }: { reason: Readiness }) {
   );
 }
 
-export default function ThemeBuild({ id, onSaved }: { id: string | undefined; onSaved: Saved }) {
+export default function ThemeBuild({ id, onSaved, guided = false, showDesign = false }: { id: string | undefined; onSaved: Saved; guided?: boolean; showDesign?: boolean }) {
   const { t } = useI18n();
   const list = useQuery({ queryKey: LIST, queryFn: listBuilds, retry: false });
   const reason = list.data?.notReady;
   return (
     <section className="cc-theme-build cc-stack" aria-labelledby="theme-build-heading">
-      {id ? <BuildDetail id={id} onSaved={onSaved} reason={reason ?? null} canMake={list.isSuccess && reason === null}>
+      {id ? <BuildDetail id={id} guided={guided} onSaved={onSaved} reason={reason ?? null} canMake={list.isSuccess && reason === null}>
         {list.isError ? <Alert>{buildError(t, list.error)}</Alert> : null}
-      </BuildDetail> : <BuildList list={list.data?.builds} reason={reason ?? null}
+      </BuildDetail> : <BuildList showDesign={showDesign} list={list.data?.builds} reason={reason ?? null}
         error={list.isError ? buildError(t, list.error) : ''} />}
     </section>
   );
 }
 
-function BuildList({ list, reason, error }: { list: Build.ThemeBuildSummary[] | undefined; reason: Readiness | null; error: string }) {
+function BuildList({ list, reason, error, showDesign }: { showDesign: boolean; list: Awaited<ReturnType<typeof listBuilds>>['builds'] | undefined; reason: Readiness | null; error: string }) {
   const { t, locale } = useI18n();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [start, setStart] = useState(false);
+  const [start, setStart] = useState(showDesign);
   const [deleting, setDeleting] = useState<Build.ThemeBuildSummary | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusOnList = useRef(false);
@@ -110,6 +112,7 @@ function BuildList({ list, reason, error }: { list: Build.ThemeBuildSummary[] | 
           return (
             <li key={item.id} className="cc-stack">
               <strong>{name}</strong>
+              {item.ownerName ? <span>{t('themes.proposedBy', { name: item.ownerName })}</span> : null}
               <span>{t('themes.build.count', { ready: item.ready, total: item.total })}</span>
               <div className="cc-row">
                 <a className={buttonClass()} href={Build.themeBuildPath(item.id)} onClick={(event) => {
@@ -124,12 +127,23 @@ function BuildList({ list, reason, error }: { list: Build.ThemeBuildSummary[] | 
         })}
       </ul> : list ? <p>{t('themes.build.empty')}</p> : !error ? <p role="status">{t('common.loading')}</p> : null}
       {start ? (
-        <BuildStart onCancel={() => { focusOnList.current = true; setStart(false); }} onCreated={(build) => {
-          qc.setQueryData(buildKey(build.id), build);
-          void qc.invalidateQueries({ queryKey: LIST, exact: true });
-          void navigate({ to: '/admin/themes', search: { build: build.id } });
-        }} />
-      ) : <div><Button variant="primary" onPress={() => setStart(true)}>{t('themes.build.start')}</Button></div>}
+        <DesignPanel role="admin" onCancel={() => { focusOnList.current = true; setStart(false); }}
+          onOpenBuild={(id) => void navigate({ to: '/admin/themes', search: { build: id, guided: '1' } })}
+          onStarted={(build) => {
+            if (!('package' in build)) return;
+            qc.setQueryData(buildKey(build.id), build);
+            void qc.invalidateQueries({ queryKey: LIST, exact: true });
+            void navigate({ to: '/admin/themes', search: { build: build.id, guided: '1' } });
+          }}
+          more={<ThemeBuildFileOptions onCreated={(build) => {
+            qc.setQueryData(buildKey(build.id), build);
+            void qc.invalidateQueries({ queryKey: LIST, exact: true });
+            void navigate({ to: '/admin/themes', search: { build: build.id } });
+          }} />} />
+      ) : <div className="cc-row">
+        <Button variant="primary" onPress={() => setStart(true)}>{t('themeDesign.start')}</Button>
+        <a href="/admin/ai-assistant">{t('themeDesign.assistant')}</a>
+      </div>}
       <ConfirmDestructive isOpen={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}
         title={t('themes.build.deleteTitle', { name: deleting ? pickText(deleting.name, locale) : '' })}
         description={t('themes.build.deleteDescription')} confirmText={deleting?.key ?? ''}
@@ -149,8 +163,9 @@ function BuildList({ list, reason, error }: { list: Build.ThemeBuildSummary[] | 
   );
 }
 
-function BuildDetail({ id, reason, canMake, onSaved, children }: {
+function BuildDetail({ id, reason, canMake, onSaved, children, guided }: {
   id: string;
+  guided: boolean;
   reason: Readiness | null;
   canMake: boolean;
   onSaved: Saved;
@@ -198,7 +213,22 @@ function BuildDetail({ id, reason, canMake, onSaved, children }: {
       </> : null}
       {children}
       {query.isError ? <Alert>{buildError(t, query.error)}</Alert> : null}
-      {query.data ? <BuildEditor build={query.data} reason={reason} canMake={canMake} onSaved={onSaved} onBack={back}
+      {query.data && guided ? <div className="cc-card cc-stack">
+        <div><Button onPress={back}>{t('common.back')}</Button></div>
+        <h1 id="theme-build-heading" className="cc-h1">{t('themes.build.heading')}</h1>
+        <PictureSteps data={{ ...query.data, scheme: query.data.package.scheme === 'dark' ? 'dark' : 'light',
+          review: query.data.savedRevision === null ? 'making' : 'waiting' }}
+          canEdit={!query.isError}
+          pictureUrl={(picture, sha) => urlFor(Build.themeBuildPicture, { id, picture, sha })}
+          queue={async (input) => { qc.setQueryData(key, await call(Build.makeBuildPictures, input)); }}
+          save={async () => {
+            const { theme, report } = await call(Build.saveThemeBuild, { id });
+            if (theme) onSaved(theme.key, report);
+            return Boolean(theme);
+          }}
+          refresh={() => query.refetch()} />
+        <div><Button onPress={() => void navigate({ to: '/admin/themes', search: { build: id } })}>{t('themeDesign.editPictures')}</Button></div>
+      </div> : query.data ? <BuildEditor build={query.data} reason={reason} canMake={canMake} onSaved={onSaved} onBack={back}
         setBuild={(next) => {
           if (canContinueEditing(qc, account)) {
             qc.setQueryData<Build.ThemeBuild>(key, (previous) => previous && previous.version > next.version ? previous : next);

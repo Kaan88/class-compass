@@ -68,9 +68,10 @@ function designAvailable(ctx: RequestContext) {
 export function designAvailability(ctx: RequestContext) {
   const user = buildActor(ctx);
   const reason = designAvailable(ctx);
-  const latest = ctx.db.select({ id: themeDesigns.id }).from(themeDesigns).where(eq(themeDesigns.userId, user.id))
-    .orderBy(desc(themeDesigns.createdAt), desc(themeDesigns.id)).get();
-  return { open: reason === null, reason, latestId: latest?.id ?? null };
+  const latest = ctx.db.select({ id: themeDesigns.id, state: themeDesigns.state }).from(themeDesigns)
+    .where(eq(themeDesigns.userId, user.id)).orderBy(desc(themeDesigns.createdAt), desc(themeDesigns.id)).get();
+  // Once purchased, resume from the build list. The build may also have been deleted since.
+  return { open: reason === null, reason, latestId: latest && latest.state !== 'started' ? latest.id : null };
 }
 
 function checkDescription(db: Db, input: Description) {

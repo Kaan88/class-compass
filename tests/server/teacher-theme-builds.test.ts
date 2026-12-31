@@ -253,9 +253,12 @@ it('THM-10: a design returns immediately, uses one job and bounded corrections, 
   expect(hooks.chat.mock.calls[1]?.[0].messages[0]?.content).toContain('correct');
   expect(usageOf(env.deps, connection, school.ayse.id).todayMessages).toBe(1);
   expect(hooks.picture).not.toHaveBeenCalled();
+  expect(await ok(school.teacherA.get(`${TEACHER}/design`))).toMatchObject({ latestId: ready.id });
   const confirm = { count: 1, maker: ready.maker, opId: randomUUID() };
   const b = await ok(school.teacherA.post(`${TEACHER}/design/${ready.id}/start`, confirm));
   await ok(school.teacherA.post(`${TEACHER}/design/${ready.id}/start`, confirm));
+  expect(await ok(school.teacherA.get(`${TEACHER}/design`))).toMatchObject({ latestId: null });
+  expect(await latest(ready.id)).toMatchObject({ state: 'started', buildId: b.id });
   await flush(b.id);
   expect(hooks.picture).toHaveBeenCalledTimes(1);
   expect(jobs(b.id).map((j) => j.picture)).toEqual(['mascot.idle']);

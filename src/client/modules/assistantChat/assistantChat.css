@@ -34,11 +34,6 @@
   min-height: var(--cc-touch);
   cursor: pointer;
 }
-.cc-assistant__mascot {
-  display: block;
-  width: min(100%, 12rem);
-  height: auto;
-}
 .cc-assistant__swatch {
   display: inline-block;
   padding: 0.5em 1em;

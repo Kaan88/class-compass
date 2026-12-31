@@ -89,8 +89,8 @@ describe('client module manifests', () => {
     expect(pages.slice(0, 4).map((p) => p.key)).toEqual(['profile', 'emails', 'setup', 'classes']);
   });
 
-  it('teacher menu (S14e3, D-156): Today holds Attendance, Homework, Goals, Class Points and its privileges (S38a, S38b), Reports, Notifications, Avatar pictures (S24) and the Assistant (S19b); every other menu page is in a Class setup tab', () => {
-    expect(todayPages().map((p) => p.key)).toEqual(['attendance', 'homework', 'goals', 'classPoints', 'classPointsPrivileges', 'reports', 'notifications', 'avatarPictures', 'assistantChat']);
+  it('teacher menu (S14e3, D-156): Today holds Attendance, Homework, Goals, Class Points and its privileges (S38a, S38b), Reports, Notifications, Avatar pictures (S24), the Assistant (S19b) and My themes (S61); every other menu page is in a Class setup tab', () => {
+    expect(todayPages().map((p) => p.key)).toEqual(['attendance', 'homework', 'goals', 'classPoints', 'classPointsPrivileges', 'reports', 'notifications', 'avatarPictures', 'assistantChat', 'themeDesign']);
     for (const p of menuTeacherPages()) {
       expect(['today', 'setup'], p.key).toContain(p.group);
       if (p.group === 'setup') expect(SETUP_TABS, p.key).toContain(p.setupTab);

@@ -152,7 +152,7 @@ const Source = z.string().min(1).max(700_000);
 export const listThemeBuilds = endpoint({
   method: 'GET', path: '/api/admin/theme-builds', access: 'admin', input: Empty,
   output: z.object({
-    builds: z.array(ThemeBuildSummary.extend({ ownerName: z.string().nullable().optional().meta(pii('staffName')) })),
+    builds: z.array(ThemeBuildSummary.extend({ ownerName: z.string().nullable().optional().meta(pii('staffName')), used: z.number().int().optional() })),
     /** Why pictures cannot be made now (the reasons of `pictureReadiness`), or null when they can. */
     notReady: z.enum(['noConnection', 'notReady', 'notTested']).nullable(),
   }),
@@ -231,6 +231,7 @@ export const TeacherBuild = TeacherBuildSummary.extend({
   left: BuildPicturesLeft,
   maker: z.string().max(64).nullable(),
 });
+export type TeacherBuild = z.infer<typeof TeacherBuild>;
 const teacherBuildPath = '/api/teacher/theme-builds' as const;
 export const teacherBuilds = endpoint({ method: 'GET', path: teacherBuildPath, access: 'teacher', input: Empty,
   output: z.object({ builds: z.array(TeacherBuildSummary), picturesAllowed: z.boolean() }) });

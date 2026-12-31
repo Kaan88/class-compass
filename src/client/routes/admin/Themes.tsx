@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Th from '../../../shared/contracts/themes.ts';
-import { resumeThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
+import { listThemeBuilds, resumeThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
 import { reasonOf } from '../../lib/errors.ts';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
 import '../../../shared/i18n/areas/theming.ts';
@@ -40,7 +40,7 @@ import { customThemesVersion, getCustomTheme, removeCustomTheme, subscribeCustom
 import { ILLUSTRATIONS, MASCOT_POSES, SOUND_EVENTS, type ThemeDefinition } from '../../themes/types.ts';
 import { Button } from '../../ui/Button.tsx';
 import { FilePick } from '../../ui/FilePick.tsx';
-import { ConfirmDestructive } from '../../ui/Dialog.tsx';
+import { ConfirmDestructive, DialogActions, Modal } from '../../ui/Dialog.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
 import { Select, TextArea } from '../../ui/Fields.tsx';
 import { IconCheck, IconFile, IconPlay, IconTrash, IconUpload } from '../../ui/icons.tsx';
@@ -705,11 +705,11 @@ const ThemeBuild = lazy(() => import('./ThemeBuild.tsx'));
 
 export function ThemesPage() {
   const { t } = useI18n();
-  const { build } = useSearch({ strict: false }) as { build?: string };
+  const { build, guided, design } = useSearch({ strict: false }) as { build?: string; guided?: string; design?: string };
   const navigate = useNavigate();
   const builds = (
     <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
-      <ThemeBuild key={build ?? ''} id={build} onSaved={(key) => {
+      <ThemeBuild key={build ?? ''} id={build} guided={guided === '1'} showDesign={design === '1'} onSaved={(key) => {
         showToast({ message: t('themes.build.savedDraft'), kind: 'success' });
         void navigate({ to: '/admin/themes', search: { draft: key }, replace: true });
       }} />
@@ -734,6 +734,26 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
   const [shownRevision, setShownRevision] = useState<number | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [reviewDigest, setReviewDigest] = useState<string | null>(null);
+  const [returning, setReturning] = useState<{ key: string; revision: number } | null>(null);
+  const [returnNote, setReturnNote] = useState('');
+  const [sendingBack, setSendingBack] = useState(false);
+  const reviewBuilds = useQuery({ queryKey: ['sensitive', 'theme-builds'], queryFn: () => call(listThemeBuilds, {}),
+    enabled: Boolean(bundleReview?.proposedBy && shownRevision !== null && shownRevision === bundleReview.pendingRevision) });
+  const reviewBuild = reviewBuilds.data?.builds.find((b) => b.key === bundleReview?.key && b.savedRevision === shownRevision && b.ownerName);
+  const sendBack = async () => {
+    if (!returning || sendingBack || !returnNote.trim()) return;
+    setSendingBack(true);
+    try {
+      const done = await run(() => call(Th.sendBackThemeRevision, { ...returning, note: returnNote }),
+        { success: t('themeDesign.state.returned'), invalidate: [THEMES_KEY, ['sensitive', 'theme-builds']] });
+      if (done) {
+        setReturning(null);
+        setBundleReview(done);
+        setReviewed(false);
+        setPreviewFocus((n) => n + 1);
+      }
+    } finally { setSendingBack(false); }
+  };
   const publish = async (s: Summary) => {
     if (!reviewed || !reviewDigest || shownRevision === null || shownRevision !== s.pendingRevision) return;
     const done = await run(() => call(Th.publishThemeRevision, { key: s.key, revision: shownRevision, reviewed: true, reviewDigest }),
@@ -986,7 +1006,11 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
                 <input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.currentTarget.checked)} />
                 {t('themes.bundle.review')}
               </label>
-              <Button variant="primary" isDisabled={!reviewed} onPress={() => void publish(bundleReview)}>{t('themes.bundle.publish', { revision: shownRevision })}</Button>
+              {reviewBuild ? <p>{t('themes.proposedBy', { name: reviewBuild.ownerName ?? '' })} {t('themeDesign.used', { count: reviewBuild.used ?? 0 })}</p> : null}
+              <div className="cc-row">
+                <Button variant="primary" isDisabled={!reviewed} onPress={() => void publish(bundleReview)}>{t('themes.bundle.publish', { revision: shownRevision })}</Button>
+                {reviewBuild ? <Button onPress={() => { setReturnNote(''); setReturning({ key: bundleReview.key, revision: shownRevision }); }}>{t('themeDesign.sendBack')}</Button> : null}
+              </div>
             </div>
           ) : linked && shown === cataloguePreviewKey(linked.key) ? (linked.status === 'draft' ? (
             <div className="cc-row" role="group" aria-label={t('themes.preview.decide')} data-testid="theme-preview-decide">
@@ -1015,6 +1039,16 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
       {bundleReview && shown === cataloguePreviewKey(bundleReview.key) && bundleReport ? <ReportView report={bundleReport} /> : null}
 
       <ImportPanel themes={themes} onSaved={(key) => void showPreview(key)} />
+      <Modal title={t('themeDesign.sendBack')} isOpen={returning !== null} dismissable={!sendingBack}
+        onOpenChange={(open) => { if (!open && !sendingBack) setReturning(null); }}>
+        <form className="cc-stack" onSubmit={(event) => { event.preventDefault(); void sendBack(); }}>
+          <TextArea label={t('themeDesign.returnNote')} value={returnNote} onChange={setReturnNote} maxLength={500} rows={3} autoFocus isRequired />
+          <DialogActions>
+            <Button isDisabled={sendingBack} onPress={() => setReturning(null)}>{t('common.cancel')}</Button>
+            <Button type="submit" variant="primary" isDisabled={!returnNote.trim()} isPending={sendingBack}>{t('themeDesign.sendBack')}</Button>
+          </DialogActions>
+        </form>
+      </Modal>
 
       <ConfirmDestructive
         isOpen={deleting !== null}

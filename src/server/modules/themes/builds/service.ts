@@ -193,8 +193,8 @@ export function listThemeBuilds(ctx: RequestContext) {
   buildActor(ctx, 'admin');
   const readiness = pictureReadiness(ctx);
   const builds = ctx.db.select().from(themeBuilds).orderBy(desc(themeBuilds.updatedAt), themeBuilds.id).all().map((row) => {
-    const { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt } = view(ctx, row, false);
-    return { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt, ownerName: buildOwnerName(ctx.db, row) };
+    const { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt, used } = view(ctx, row, false);
+    return { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt, used, ownerName: buildOwnerName(ctx.db, row) };
   });
   return { builds, notReady: readiness.ready ? null : readiness.reason };
 }
