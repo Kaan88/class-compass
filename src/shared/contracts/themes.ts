@@ -68,6 +68,7 @@ export const CustomThemeSummary = z.object({
   revision: z.number().int().optional(),
   publishedRevision: z.number().int().nullable().optional(),
   pendingRevision: z.number().int().nullable().optional(),
+  returned: z.literal(true).optional(),
   bundle: z.boolean().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -152,7 +153,7 @@ export const publishThemeRevision = endpoint({
 });
 export const sendBackThemeRevision = endpoint({
   method: 'POST', path: '/api/admin/themes/:key/send-back', access: 'admin',
-  input: ExactRevision.extend({ note: z.string().trim().min(1).max(500).regex(/^[^\p{Cc}\p{Cf}]*$/u) }), output: CustomThemeSummary,
+  input: ExactRevision.extend({ note: z.string().trim().min(1).max(500).refine((note) => !/[\p{Cc}\p{Cf}]/u.test(note.replace(/[\n\r\u200D]/gu, ''))) }), output: CustomThemeSummary,
 });
 export const rollbackThemeRevision = endpoint({
   method: 'POST', path: '/api/admin/themes/:key/rollback', access: 'admin',

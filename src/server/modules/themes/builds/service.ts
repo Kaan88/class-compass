@@ -102,6 +102,12 @@ function accessBuild(ctx: RequestContext, id: string, access: 'staff' | 'admin' 
   return row;
 }
 
+function editableBuild(ctx: RequestContext, id: string, access: 'staff' | 'admin' = 'staff') {
+  const build = accessBuild(ctx, id, access);
+  if (build.ownerUserId !== null && build.ownerUserId !== ctx.user?.id) throw forbidden();
+  return build;
+}
+
 function buildOwnerName(db: Db, row: Build): string | null {
   return row.ownerUserId === null ? null : db.select({ name: users.displayName }).from(users).where(eq(users.id, row.ownerUserId)).get()?.name ?? null;
 }
@@ -139,7 +145,7 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
     });
   }
   const ready = pictureReadiness(ctx);
-  const canMake = ctx.user?.role === 'admin' || connectionSettings(ctx.db).teacherPicturesAllowed;
+  const canMake = ctx.user?.role === 'admin' ? row.ownerUserId === null : connectionSettings(ctx.db).teacherPicturesAllowed;
   const supportsReference = ready.ready && canSendReference(ready);
   const queued = new Map([...latest].flatMap(([id, { job }]) => job.state === 'making' || job.state === 'queued' ? [[id, job.seq] as const] : []));
   const slots: C.BuildPicture[] = C.BUILD_PICTURES.map((picture) => {
@@ -194,7 +200,7 @@ export function listThemeBuilds(ctx: RequestContext) {
   const readiness = pictureReadiness(ctx);
   const builds = ctx.db.select().from(themeBuilds).orderBy(desc(themeBuilds.updatedAt), themeBuilds.id).all().map((row) => {
     const { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt, used } = view(ctx, row, false);
-    return { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt, used, ownerName: buildOwnerName(ctx.db, row) };
+    return { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt, used, ownerName: buildOwnerName(ctx.db, row), ...(row.ownerUserId ? { teacherOwned: true as const } : {}) };
   });
   return { builds, notReady: readiness.ready ? null : readiness.reason };
 }
@@ -204,7 +210,7 @@ export async function getThemeBuild(ctx: RequestContext, { id }: In<typeof C.get
   const build = view(ctx, row, ctx.user?.role === 'admin');
   const band = storedPicture(ctx.config, id, picturesOf(ctx.db, id).get('topBand')!);
   const current = currentThemeRevision(ctx.db, build.key);
-  return { ...build, ...(ctx.user?.role === 'admin' ? { ownerName: buildOwnerName(ctx.db, row) } : {}), ...(current !== undefined && current !== build.savedRevision ? { olderThanDraft: true as const } : {}),
+  return { ...build, ...(ctx.user?.role === 'admin' ? { ownerName: buildOwnerName(ctx.db, row), ...(row.ownerUserId ? { teacherOwned: true as const } : {}) } : {}), ...(current !== undefined && current !== build.savedRevision ? { olderThanDraft: true as const } : {}),
     bandColor: band ? await bandGround(band) : null };
 }
 
@@ -219,6 +225,8 @@ export function listTeacherThemeBuilds(ctx: RequestContext) {
 
 export function themeLook(pkg: ThemePackage): z.infer<typeof C.ThemeLook> {
   return { palette: [pkg.colors.accent, pkg.colors['accent-soft'], pkg.colors.surface, pkg.colors.text],
+    sample: { bg: pkg.colors.bg, surface: pkg.colors.surface, text: pkg.colors.text, bar: pkg.colors['accent-soft'],
+      button: pkg.colors.accent, buttonText: pkg.colors['accent-text'], border: pkg.colors['border-strong'] },
     letters: pkg.typography, frame: pkg.outline ?? null, sounds: pkg.sounds, scheme: pkg.scheme ?? 'light' };
 }
 
@@ -242,9 +250,20 @@ export const failedBuildJobs = (db: Db, id: string) => db.select({
 }).from(themeBuildJobs).where(and(eq(themeBuildJobs.buildId, id), eq(themeBuildJobs.state, 'failed'))).orderBy(desc(themeBuildJobs.seq)).all();
 
 export function assertFreeKey(db: Db, key: string) {
-  if (isStored(db, key) || db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.key, key)).get()) {
+  if (isThemeKey(key) || isStored(db, key) || db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.key, key)).get()) {
     throw conflict('A theme or build with this key exists', { reason: 'THEME_KEY_TAKEN' });
   }
+}
+
+/** Stable key for a new theme, including a build whose original key was imported meanwhile. */
+export function freeThemeKey(db: Db, stem: string) {
+  for (let n = 1; n <= 1000; n++) {
+    const key = n === 1 ? stem : `${stem.slice(0, 25).replace(/-$/u, '')}-${n}`;
+    try { assertFreeKey(db, key); return key; } catch (error) {
+      if (!(error instanceof AppError) || error.code !== 'CONFLICT') throw error;
+    }
+  }
+  throw conflict('Choose a different theme name', { reason: 'THEME_KEY_TAKEN' });
 }
 
 function logChange(ctx: RequestContext, id: string, action: string, after?: Record<string, unknown>) {
@@ -275,12 +294,16 @@ export function insertThemeBuild(ctx: RequestContext, pkg: ThemePackage, texts: 
 export function resumeThemeBuild(ctx: RequestContext, input: In<typeof C.resumeThemeBuild>) {
   buildActor(ctx, 'admin');
   if (isThemeKey(input.key)) throw notFound('Theme');
-  if (currentThemeRevision(ctx.db, input.key) !== input.revision) {
+  const selected = getTheme(ctx, { key: input.key });
+  if (selected.selectedRevision !== input.revision) {
     throw conflict('Reload the theme before changing it', { reason: 'THEME_REVISION_CHANGED' });
   }
   const existing = ctx.db.select().from(themeBuilds).where(eq(themeBuilds.key, input.key)).get();
-  if (existing) return getThemeBuild(ctx, existing);
-  const { assetHashes: _hashes, revision: _revision, ...manifest } = getTheme(ctx, { key: input.key }).package as Record<string, unknown>;
+  if (existing) {
+    editableBuild(ctx, existing.id, 'admin');
+    return getThemeBuild(ctx, existing);
+  }
+  const { assetHashes: _hashes, revision: _revision, ...manifest } = selected.package as Record<string, unknown>;
   const parsed = ThemePackage.safeParse(manifest);
   const owned = parsed.success ? bundlePictures(parsed.data.pictures) : [];
   if (!parsed.success || !owned.length) throw invalid('This theme has no saved pictures to restore', { reason: 'BUILD_NO_SAVED_PICTURES' });
@@ -315,7 +338,7 @@ const sameTexts = (a: C.BuildTexts, b: C.BuildTexts) => a.mascot === b.mascot &&
 
 export function updateThemeBuild(ctx: RequestContext, input: In<typeof C.updateThemeBuild>) {
   tx(ctx.db, () => {
-    const row = accessBuild(ctx, input.id, 'admin');
+    const row = editableBuild(ctx, input.id, 'admin');
     if (input.texts && input.was && !sameTexts(row.textsJson, input.was)) {
       throw conflict('Reload the build before changing its texts', { reason: 'BUILD_TEXTS_CHANGED' });
     }
@@ -334,7 +357,7 @@ export function updateThemeBuild(ctx: RequestContext, input: In<typeof C.updateT
 }
 
 export function updateBuildPicture(ctx: RequestContext, input: In<typeof C.updateBuildPicture>) {
-  accessBuild(ctx, input.id);
+  editableBuild(ctx, input.id);
   if (input.note !== undefined) promptGuard(ctx.db)([input.note], true);
   tx(ctx.db, () => {
     if (input.choice === undefined && input.note === undefined) return;
@@ -364,7 +387,7 @@ export function queueBuildPictures(ctx: RequestContext, input: In<typeof C.makeB
   const requested = [...new Set(input.pictures)];
   const discarded: string[] = [];
   tx(ctx.db, () => {
-    const build = accessBuild(ctx, input.id);
+    const build = editableBuild(ctx, input.id);
     if (user.role === 'teacher') assertMayGenerate(ctx);
     const repeated = ctx.db.select({ buildId: themeBuildJobs.buildId }).from(themeBuildJobs).where(eq(themeBuildJobs.opId, input.opId)).get();
     if (repeated?.buildId === build.id) return;
@@ -445,7 +468,7 @@ export function stopTeacherPictureJobs(db: Db, now: number) {
 }
 
 export function cancelBuildPictures(ctx: RequestContext, input: In<typeof C.cancelBuildPictures>) {
-  accessBuild(ctx, input.id);
+  editableBuild(ctx, input.id);
   tx(ctx.db, () => { if (cancelQueued(ctx.db, input.id)) bump(ctx, input.id); });
   return getThemeBuild(ctx, input);
 }
@@ -500,7 +523,7 @@ function putPictures(ctx: AppDeps, id: string, output: Output[], commit: () => v
 }
 
 export async function uploadBuildPicture(ctx: RequestContext, input: In<typeof C.uploadBuildPicture>, source: Buffer) {
-  accessBuild(ctx, input.id, 'admin');
+  editableBuild(ctx, input.id, 'admin');
   const assertNotBusy = () => {
     if (activeJobs(ctx.db, input.id).some(({ picture }) => picture === input.picture)) throw conflict('Wait for the picture job to finish', { reason: 'BUILD_PICTURE_BUSY' });
   };
@@ -514,7 +537,7 @@ export async function uploadBuildPicture(ctx: RequestContext, input: In<typeof C
     const reason = error instanceof PictureInputFault ? error.reason : error instanceof CutOffPicture ? 'BUILD_PICTURE_CUT_OFF' : 'BUILD_PICTURE_UNUSABLE';
     throw invalid('The file cannot become this picture', { reason });
   }
-  accessBuild(ctx, input.id, 'admin');
+  editableBuild(ctx, input.id, 'admin');
   assertNotBusy();
   putPictures(ctx, input.id, output, () => logChange(ctx, input.id, 'upload', { picture: input.picture, rights: input.rights }));
   return getThemeBuild(ctx, input);
@@ -592,7 +615,10 @@ export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.sav
   if (build.ownerUserId && build.ownerUserId !== user.id) throw forbidden();
   if (input.version !== undefined && input.version !== build.version) throw conflict('Reload the build before saving', { reason: 'BUILD_CHANGED' });
   if (user.role === 'teacher' && activeJobs(ctx.db, build.id).length) throw conflict('Wait for the pictures before saving', { reason: 'BUILD_PICTURE_BUSY' });
-  const { manifest, contents, origins, fallbackMascot, partialMascot } = await buildBundle(ctx, build);
+  // Pre-review designs could already have paid for a key that belongs to a built-in theme.
+  const packageJson = build.savedRevision === null && isThemeKey(build.key)
+    ? { ...build.packageJson, key: freeThemeKey(ctx.db, build.key) } : build.packageJson;
+  const { manifest, contents, origins, fallbackMascot, partialMascot } = await buildBundle(ctx, { ...build, packageJson });
   const warnings: Awaited<ReturnType<typeof validateThemeBundle>>['report']['warnings'] = [];
   const validate = () => {
     contents.set('theme.json', Buffer.from(JSON.stringify(manifest)));
@@ -622,13 +648,22 @@ export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.sav
   if (fallbackMascot) report.warnings.push({ code: partialMascot ? 'BUILD_PARTIAL_MASCOT' : 'MASCOT_FROM_BASE', path: 'pictures', message: 'The base mascot is used for all five poses. To use your own mascot, choose your own pictures for all five.' });
   if (!pkg || !report.ok) return { theme: null, report };
   if (accessBuild(ctx, input.id).version !== build.version) throw conflict('Reload the build before saving', { reason: 'BUILD_CHANGED' });
-  const current = currentThemeRevision(ctx.db, pkg.key);
-  const expected = input.replace ?? (current === undefined ? undefined : build.savedRevision ?? undefined);
+  let key = pkg.key;
+  let current = currentThemeRevision(ctx.db, key);
+  const review = proposalReview(ctx.db, key, build.savedRevision).state;
+  // The teacher explicitly resends an obsolete theme as a new proposal; never replace another revision.
+  if (user.role === 'teacher' && current !== undefined && (build.savedRevision === null || review === 'superseded')) {
+    key = freeThemeKey(ctx.db, key);
+    current = undefined;
+  }
+  const resumeCurrent = user.role === 'admin' && current !== undefined &&
+    getTheme(ctx, { key }).selectedRevision === build.savedRevision;
+  const expected = input.replace ?? (current === undefined ? undefined : resumeCurrent ? current : build.savedRevision ?? undefined);
   if (expected !== current) {
     throw conflict('Reload the theme before replacing it', { reason: 'THEME_REVISION_CHANGED', revision: current ?? null });
   }
-  const theme = saveBundleDraft(ctx, pkg, report, assets.map((a) => ({ ...a, origin: origins.get(a.id) })), expected, (saved) => {
-    bump(ctx, build.id, { savedRevision: saved.revision });
+  const theme = saveBundleDraft(ctx, { ...pkg, key }, report, assets.map((a) => ({ ...a, origin: origins.get(a.id) })), expected, (saved) => {
+    bump(ctx, build.id, { key, packageJson: { ...build.packageJson, key }, savedRevision: saved.revision });
     logChange(ctx, build.id, 'save', { revision: saved.revision });
   });
   return { theme, report };

@@ -123,6 +123,8 @@ export type ThemeBuildSummary = z.infer<typeof ThemeBuildSummary>;
 export const BuildPicturesLeft = z.object({ today: z.number().int().nonnegative(), month: z.number().int().nonnegative(), build: z.number().int().nonnegative(), teacherMonth: z.number().int().nonnegative().optional() });
 export type BuildPicturesLeft = z.infer<typeof BuildPicturesLeft>;
 export const picturesAvailable = ({ today, month, build, teacherMonth = Infinity }: BuildPicturesLeft) => Math.min(today, month, build, teacherMonth);
+export const paidThemePictures = (look: { scheme: 'light' | 'dark' }) =>
+  BUILD_PICTURES.filter((id) => !DERIVED_PICTURES.includes(id) && pictureOffered(id, look));
 export const needsIdleMascot = (picture: string) => picture !== 'mascot.idle' && (picture.startsWith('mascot.') || picture.startsWith('illustration.'));
 
 /** Pictures that are worth making for this look: a card texture is never readable on a dark theme. */
@@ -130,6 +132,7 @@ export const pictureOffered = (picture: string, look: { scheme: 'light' | 'dark'
 
 export const ThemeBuild = ThemeBuildSummary.extend({
   ownerName: z.string().nullable().optional().meta(pii('staffName')),
+  teacherOwned: z.literal(true).optional(),
   package: PackageDto,
   texts: BuildTexts,
   pictures: z.array(BuildPicture),
@@ -152,7 +155,7 @@ const Source = z.string().min(1).max(700_000);
 export const listThemeBuilds = endpoint({
   method: 'GET', path: '/api/admin/theme-builds', access: 'admin', input: Empty,
   output: z.object({
-    builds: z.array(ThemeBuildSummary.extend({ ownerName: z.string().nullable().optional().meta(pii('staffName')), used: z.number().int().optional() })),
+    builds: z.array(ThemeBuildSummary.extend({ ownerName: z.string().nullable().optional().meta(pii('staffName')), teacherOwned: z.literal(true).optional(), used: z.number().int().optional() })),
     /** Why pictures cannot be made now (the reasons of `pictureReadiness`), or null when they can. */
     notReady: z.enum(['noConnection', 'notReady', 'notTested']).nullable(),
   }),
@@ -215,18 +218,20 @@ export const TeacherBuildSummary = ThemeBuildSummary.pick({
   id: true, name: true, version: true, ready: true, working: true, total: true, createdAt: true, updatedAt: true,
 }).extend({
   review: z.discriminatedUnion('state', [
-    z.object({ state: z.enum(['making', 'waiting', 'published']) }),
+    z.object({ state: z.enum(['making', 'waiting', 'published', 'declined', 'superseded']) }),
     z.object({ state: z.literal('returned'), note: z.string().max(500) }),
   ]),
 });
 /** Enough to preview the look and sound after a reload, not a reusable theme package. */
 export const ThemeLook = z.object({
-  palette: z.array(HexColor).max(8), letters: Typography, frame: ThemeOutlineSchema.nullable(),
+  palette: z.array(HexColor).max(8),
+  sample: z.object({ bg: HexColor, surface: HexColor, text: HexColor, bar: HexColor, button: HexColor, buttonText: HexColor, border: HexColor }).optional(),
+  letters: Typography, frame: ThemeOutlineSchema.nullable(),
   sounds: Sounds, scheme: z.enum(['light', 'dark']),
 });
 export const TeacherBuild = TeacherBuildSummary.extend({
   look: ThemeLook,
-  pictures: z.array(BuildPicture.pick({ id: true, state: true, sha: true, failure: true, choice: true, attempts: true })),
+  pictures: z.array(BuildPicture.pick({ id: true, state: true, sha: true, failure: true, choice: true, attempts: true, note: true })),
   used: z.number().int(),
   left: BuildPicturesLeft,
   maker: z.string().max(64).nullable(),

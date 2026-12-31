@@ -129,11 +129,18 @@ function pendingRevision(db: Db, r: Row): number | null {
 export function proposalReview(db: Db, key: string, revision: number | null) {
   if (revision === null) return { state: 'making' } as const;
   const theme = db.select().from(customThemes).where(eq(customThemes.key, key)).get();
-  if (!theme) return { state: 'making' } as const;
+  if (!theme) {
+    const wasLive = db.select({ id: auditEvents.id }).from(auditEvents).where(and(
+      eq(auditEvents.entity, 'custom_theme'), eq(auditEvents.entityId, key),
+      inArray(auditEvents.action, ['theme.enable', 'theme.rollback']),
+      sql`json_extract(${auditEvents.afterJson}, '$.revision') = ${revision}`,
+    )).get();
+    return { state: wasLive ? 'superseded' : 'declined' } as const;
+  }
   const saved = revisionRow(db, key, revision);
-  if (saved?.returnedNote) return { state: 'returned', note: saved.returnedNote } as const;
-  if (theme.publishedRevision === revision) return { state: 'published' } as const;
-  return { state: pendingRevision(db, theme) === revision ? 'waiting' : 'making' } as const;
+  if (saved?.returnedNote && saved.retiredAt === null && theme.revision === revision) return { state: 'returned', note: saved.returnedNote } as const;
+  if (theme.publishedRevision === revision && theme.status === 'enabled') return { state: 'published' } as const;
+  return { state: pendingRevision(db, theme) === revision ? 'waiting' : 'superseded' } as const;
 }
 
 function summary(db: Db, r: Row): CustomThemeSummary {
@@ -152,6 +159,7 @@ function summary(db: Db, r: Row): CustomThemeSummary {
     revision: r.revision,
     publishedRevision: r.publishedRevision,
     pendingRevision: pending,
+    ...(r.formatVersion === 2 && revisionRow(db, r.key, r.revision)?.returnedNote && revisionRow(db, r.key, r.revision)?.retiredAt === null ? { returned: true as const } : {}),
     bundle: r.formatVersion === 2,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
@@ -219,7 +227,7 @@ function waitingTeacherDrafts(db: Db, userId?: string, except?: string): number 
     .get()!.n;
 }
 
-function assertProposalRoom(db: Db, userId: string, replacing?: string) {
+export function assertProposalRoom(db: Db, userId: string, replacing?: string) {
   if (waitingTeacherDrafts(db, userId, replacing) >= THEME_DRAFTS_PER_TEACHER) {
     throw conflict('Too many theme drafts are waiting', { reason: 'THEME_DRAFT_LIMIT', limit: THEME_DRAFTS_PER_TEACHER });
   }
@@ -400,6 +408,14 @@ function assertExpectedRevision(row: Row | undefined, expected: number | undefin
   if (row?.revision !== expected) throw conflict('Reload the theme before replacing it', { reason: 'THEME_REVISION_CHANGED' });
 }
 
+export function assertThemeRoom(ctx: RequestContext, replacing?: string) {
+  const user = requireUser(ctx);
+  if (user.role === 'teacher') return assertProposalRoom(ctx.db, user.id, replacing);
+  if (!replacing && listThemes(ctx).themes.filter((r) => !(r.status === 'draft' && (r.proposedBy || r.returned))).length >= PACKAGE_LIMITS.maxCustomThemes) {
+    throw conflict('Too many imported themes', { reason: 'THEME_LIMIT' });
+  }
+}
+
 /** Store a candidate without moving the public pointer. A concurrent replacement cannot overwrite a draft. */
 export function saveBundleDraft(ctx: RequestContext, pkg: ThemePackage, report: ThemeReportDto, assets: InspectedAsset[], expected?: number, onSaved?: (theme: CustomThemeSummary) => void): CustomThemeSummary {
   const db = ctx.db;
@@ -407,9 +423,7 @@ export function saveBundleDraft(ctx: RequestContext, pkg: ThemePackage, report: 
   assertPackageKey(pkg.key);
   const before = db.select().from(customThemes).where(eq(customThemes.key, pkg.key)).get();
   assertExpectedRevision(before, expected);
-  if (user.role === 'admin' && !before && listThemes(ctx).themes.filter((r) => !(r.status === 'draft' && r.proposedBy)).length >= PACKAGE_LIMITS.maxCustomThemes) {
-    throw conflict('Too many imported themes', { reason: 'THEME_LIMIT' });
-  }
+  assertThemeRoom(ctx, before?.key);
   const bytes = report.stats.bytes + assets.reduce((n, a) => n + a.bytes.length, 0);
   return withThemeFiles(ctx, assets, (ids) => {
     const before = db.select().from(customThemes).where(eq(customThemes.key, pkg.key)).get();
@@ -493,7 +507,7 @@ export function sendBackThemeRevision(ctx: RequestContext, { key, revision, note
     const pkg = packageAt(db, before, revision);
     db.update(themeRevisions).set({ returnedNote: note }).where(and(eq(themeRevisions.themeKey, key), eq(themeRevisions.revision, revision))).run();
     const decisionId = audit(db, ctx.actor, { action: 'theme.return', entity: 'custom_theme', entityId: key,
-      after: { name: pkg.name, revision, buildId: build.id, note } }, ctx.now());
+      after: { name: pkg.name, revision, buildId: build.id } }, ctx.now());
     notifyThemeDecision(ctx, { themeKey: key, proposerId: build.owner, actorUserId: user.id, decisionId });
     return summary(db, before);
   });

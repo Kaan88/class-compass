@@ -17,7 +17,7 @@ const row = (fullName: string, id: string) => ({ id, fullName, givenNames: null,
 /** Use the MCP scrubber's Turkish-aware matcher, without its permission or pseudonym modes.
  * Full names match in any case; for individuals' name parts, inspect only capitalised whole words.
  */
-export function promptGuard(db: Db) {
+export function promptGuard(db: Db, { singleLetterLabels = true } = {}) {
   const people = [
     ...db.select({ id: students.id, fullName: students.fullName, givenNames: students.givenNames, familyName: students.familyName }).from(students).all(),
     ...db.select({ id: users.id, name: users.displayName }).from(users).all().map((r) => row(r.name, r.id)),
@@ -41,7 +41,7 @@ export function promptGuard(db: Db) {
       const value = normal(raw);
       let fullMatch = false;
       full.scrub(value, () => { fullMatch = true; return null; });
-      const shortLabel = shortLabels.size > 0 && value.match(/[\p{L}\p{M}\p{N}]+/gu)?.some((word) => shortLabels.has(word));
+      const shortLabel = singleLetterLabels && shortLabels.size > 0 && value.match(/[\p{L}\p{M}\p{N}]+/gu)?.some((word) => shortLabels.has(word));
       const capitalName = [...value.matchAll(CAPITAL_WORD)].some(([word]) => {
         const folded = foldSameLength(word);
         return parts.has(folded) || [...folded].some((_, i) => parts.has(folded.slice(0, i)) && CASE_END.test(folded.slice(i)));

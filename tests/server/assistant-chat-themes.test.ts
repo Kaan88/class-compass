@@ -649,7 +649,8 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
           const chat = await ok(s.admin.post(`${API}/chats`, {}));
           const evs = await events(s.admin, (await ok(s.admin.post(`${API}/chats/${chat.id}/messages`, { text: 'Design Owl Tower.' }))).runId);
           const card = evs.find((e) => e.call?.id === 'start-owl');
-          expect(card?.call).toMatchObject({ state: 'pending', target: 'Owl Tower', pictureCount: 1 });
+          expect(card?.call).toMatchObject({ state: 'pending', target: 'Owl Tower', pictureCount: 1,
+            themeStartLook: { sample: { bg: expect.any(String), buttonText: expect.any(String) }, letters: expect.any(Object) } });
           expect(account()).toBe(before);
           expect((await ok(s.admin.get(buildRoute))).builds.some((b: { key: string }) => b.key === key)).toBe(false);
           if (queueRefused) await choose(null);

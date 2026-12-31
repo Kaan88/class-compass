@@ -47,6 +47,11 @@ export function themeStorageBytes(db: Db): number {
     .where(and(eq(files.kind, 'theme_asset'), isNull(files.deletedAt))).get()?.n ?? 0;
 }
 
+export function assertThemePictureRoom(ctx: RequestContext, size: number) {
+  assertQuota(ctx, null, size);
+  if (themeStorageBytes(ctx.db) + size > BUNDLE_LIMITS.school) throw conflict('Theme picture storage is full', { reason: 'QUOTA_GLOBAL' });
+}
+
 /** No await between journalling paths, renaming them and committing the revision (single DB writer). */
 export function withThemeFiles<T>(ctx: RequestContext, assets: InspectedAsset[], save: (ids: ReadonlyMap<string, string>) => T): T {
   const actor = requireUser(ctx);
@@ -68,8 +73,7 @@ export function withThemeFiles<T>(ctx: RequestContext, assets: InspectedAsset[],
       size += asset.bytes.length;
     }
   }
-  assertQuota(ctx, null, size);
-  if (themeStorageBytes(ctx.db) + size > BUNDLE_LIMITS.school) throw conflict('Theme picture storage is full', { reason: 'QUOTA_GLOBAL' });
+  assertThemePictureRoom(ctx, size);
   const journal = fresh.flatMap(({ key, staged }) => [{ area: 'uploads' as const, key }, { area: 'uploads' as const, key: staged }]);
   const forget = (key: string) => ctx.db.delete(pendingFileRemovals).where(and(eq(pendingFileRemovals.area, 'uploads'), eq(pendingFileRemovals.key, key))).run();
   tx(ctx.db, () => queueRemovals(ctx.db, journal, now));

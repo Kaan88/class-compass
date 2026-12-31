@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
-import type { BuildPicturesLeft } from '../../../shared/contracts/themeBuilds.ts';
+import { picturesAvailable, type BuildPicturesLeft } from '../../../shared/contracts/themeBuilds.ts';
 import '../../../shared/i18n/areas/assistantChat.ts';
 import { useI18n } from '../../lib/i18n.tsx';
+import type { MessageKey } from '../../../shared/i18n/index.ts';
 
 export type ThemeStep = 'stepDesign' | 'stepMascot' | 'stepOther' | 'stepSave';
 
@@ -24,7 +25,18 @@ export function ThemeMascot({ image, state, ready, total }: { image?: string | n
   </>;
 }
 
+export function pictureLabel(t: ReturnType<typeof useI18n>['t'], id: string) {
+  return t(`themes.build.picture.${id.replace(/\.\d+$/u, '')}` as MessageKey, { number: Number(/\d+$/u.exec(id)?.[0] ?? 0) + 1 });
+}
+
 export function PictureAllowance({ left }: { left: BuildPicturesLeft }) {
   const { t } = useI18n();
-  return <p>{t('themes.build.left', left)} {left.teacherMonth === undefined ? null : t('themeDesign.teacherLeft', { count: left.teacherMonth })}</p>;
+  const count = picturesAvailable(left);
+  return <div>
+    <p>{t(count === left.teacherMonth ? 'themeDesign.leftOwn' : count === 1 ? 'themeDesign.leftOne' : 'themeDesign.left', { count })}</p>
+    {left.teacherMonth === undefined ? <details className="cc-disclosure">
+      <summary>{t('themeDesign.limitDetails')}</summary>
+      <p>{t('themes.build.left', left)}</p>
+    </details> : null}
+  </div>;
 }

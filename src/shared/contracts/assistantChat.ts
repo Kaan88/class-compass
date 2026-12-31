@@ -24,7 +24,7 @@ import {
   ASSISTANT_UNAVAILABLE,
 } from '../assistantChat.ts';
 import { AiConnectionTypeSchema } from './aiConnections.ts';
-import { BuildPictureId, BuildPicturesLeft } from './themeBuilds.ts';
+import { BuildPictureId, BuildPicturesLeft, ThemeLook } from './themeBuilds.ts';
 import { PackageDto, ThemeReport } from './themes.ts';
 import { endpoint, Empty, Ok } from './define.ts';
 import { Id } from './school.ts';
@@ -109,6 +109,7 @@ export const AssistantCallView = z.object({
   themeBuildPath: z.string().optional(),
   /** An approved combined start-and-mascot card with a build linked durably in this chat. */
   themeFlow: z.boolean().optional(),
+  themeStartLook: ThemeLook.optional(),
   themeStartFailure: ThemeStartFailure.optional(),
   argumentRefusal: z.boolean().optional(),
 });
@@ -213,7 +214,7 @@ export const assistantThemeFlow = endpoint({
   method: 'GET', path: '/api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build',
   access: 'admin', background: true, input: ThemeFlowCall,
   output: z.object({
-    version: z.number().int(), maker: z.string().nullable(), left: BuildPicturesLeft,
+    version: z.number().int(), maker: z.string().nullable(), left: BuildPicturesLeft, look: ThemeLook.optional(),
     mascot: z.enum(['empty', 'working', 'ready', 'failed']), image: z.string().nullable(),
     ready: z.number().int(), total: z.number().int(), working: z.number().int(), otherNeeded: z.number().int(),
     missing: z.array(z.string()),

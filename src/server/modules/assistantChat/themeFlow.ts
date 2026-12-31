@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/assistantChat.ts';
 import * as B from '../../../shared/contracts/themeBuilds.ts';
+import { ThemePackage } from '../../../shared/themePackage/schema.ts';
 import { validateThemePackage } from '../../../shared/themePackage/validate.ts';
 import { tx } from '../../db/client.ts';
 import { assistantMessages, customThemes, type AssistantToolCallJson } from '../../db/schema.ts';
@@ -16,7 +17,7 @@ import { buildPrompt } from '../themes/builds/pictures.ts';
 import { promptGuard } from '../themes/builds/privacy.ts';
 import {
   assertFreeKey, buildIdOfKey, buildIdOfOperation, buildSaveState, createThemeBuild, decidedPictures, failedBuildJobs, getThemeBuild,
-  makeBuildPictures, makerTag, saveThemeBuild,
+  makeBuildPictures, makerTag, saveThemeBuild, themeLook,
 } from '../themes/builds/service.ts';
 import { assertAvailable } from './settings.ts';
 import { buildPictureLabel, loadChat } from './store.ts';
@@ -25,7 +26,7 @@ export const THEME_BUILD_START = 'theme_build_start';
 const MASCOT = 'mascot.idle';
 type Quote = {
   key: string; name: B.ThemeBuild['name']; maker: string; left: B.BuildPicturesLeft; opId: string; prompt: string;
-  buildId?: string; autoSave?: boolean;
+  buildId?: string; autoSave?: boolean; look?: ReturnType<typeof themeLook>;
 };
 // Stored in the existing call's JSON, not the provider history and not a new database column.
 type StartFailure = z.infer<typeof C.ThemeStartFailure>;
@@ -56,7 +57,7 @@ export function quoteThemeStart(ctx: RequestContext, args: Record<string, unknow
   assertFreeKey(ctx.db, pkg.key);
   const maker = makerTag(ready);
   const { prompt } = buildPrompt(MASCOT, pkg, texts, '', { reference: false });
-  return { key: pkg.key, name: pkg.name, maker, left, opId: newId(), prompt };
+  return { key: pkg.key, name: pkg.name, maker, left, opId: newId(), prompt, look: themeLook(pkg) };
 }
 
 function patch(ctx: RequestContext, messageId: string, callId: string, startFlow: Quote) {
@@ -173,7 +174,8 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
       charged: !!latest && latest.reservedDay !== null && !latest.refunded, repeated: p.repeatedRefusal === true };
   });
   actions.sort((a, b) => Number(a.kind === 'mascot') - Number(b.kind === 'mascot'));
-  return { version: b.version, maker: b.maker, left: b.left, mascot, image, ready: b.ready, total: b.total, working: b.working, otherNeeded: other.length,
+  const pkg = ThemePackage.safeParse(b.package);
+  return { version: b.version, maker: b.maker, left: b.left, look: pkg.success ? themeLook(pkg.data) : undefined, mascot, image, ready: b.ready, total: b.total, working: b.working, otherNeeded: other.length,
     missing: missing.map((p) => label(p.id)), failures, actions, save, saveWithFallback,
     uncertain: failed.filter((p) => p.failure === 'uncertain').map((p) => label(p.id)),
     saveWarnings: save === 'saved' ? savedWarnings(ctx, b) : [] };

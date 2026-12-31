@@ -672,16 +672,22 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       expect(queued).toEqual([]);
     });
 
-    it('LES-3: closed review names unsavable steps and deletes only after explicit confirmation (F2)', async () => {
+    it.each([true, false])('LES-3 R9: closed review protects remaining results (can save: %s)', async (canSave) => {
       const lesson = lessonWith(ALL, { status: 'ended', endedAt });
       await refuse('SECRET_ANSWER_CHANGED');
       const source = status.rejected[0]!;
       queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [], toFinish: [] });
-      replies.set('/api/teacher/lessons/:lessonId/fill-in', fillInData(lesson, { teacherPartOnly: false, closedReview: true }));
+      replies.set('/api/teacher/lessons/:lessonId/fill-in', fillInData(lesson, { teacherPartOnly: false, closedReview: true, notAvailable: canSave ? [] : ['secretStudents'] }));
       replies.set('/api/teacher/lessons/:lessonId/fill-in/secret', { state: secret, reveal: savedReveal });
       wrap(locale, <LessonNotices />);
       fireEvent.click(screen.getByRole('button', { name: m['lesson.endReview'] }));
-      await screen.findByText(m['lessonFillIn.closedReviewUnsavable'].replace('{steps}', m['reflection.title']));
+      await screen.findByText(m['lessonFillIn.closedReviewUnsavable'].replace('{steps}', canSave ? m['reflection.title'] : `${m['secret.endTitle']}, ${m['reflection.title']}`));
+      if (canSave) {
+        expect(screen.getByText(m['lessonFillIn.saveResultsFirst'])).toBeTruthy();
+        expect(screen.queryByRole('button', { name: m['lessonFillIn.deleteKept'] })).toBeNull();
+        expect(dismissed).toEqual([]);
+        return;
+      }
       fireEvent.click(screen.getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
       expect(dismissed).toEqual([]);
       expect(screen.getByText(m['lessonFillIn.deleteKeptConfirm'])).toBeTruthy();

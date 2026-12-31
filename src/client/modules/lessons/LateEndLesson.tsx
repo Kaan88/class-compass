@@ -174,15 +174,29 @@ export function LateEndLesson({
     );
   }
   if (!d || !override) return <p className="cc-muted">{t("common.loading")}</p>;
+  const entry = d.closedReview ? rejected.find((op) => op.opId === reopenOpId && op.type === "lesson.end" && op.lessonId === lessonId && op.contextId === d.contextId) : undefined;
+  const held = entry ? draftOfEnds([entry.payload]) : null;
+  const resultsSaved = Boolean(done?.summary && !done.summary.notApplied?.includes("secretStudents"));
+  const canSaveResults = Boolean(held?.secretStudents && d.state.lesson.endSteps.includes("secretStudents") &&
+    !d.notAvailable.includes("secretStudents") && !resultsSaved);
+  const unsavableSteps = endStepUis(Object.keys(held ?? {}).filter((key) => key !== "secretStudents" || !canSaveResults && !resultsSaved));
+  const remove = entry && unsavableSteps.length ? endRemoveWords(entry, t) : undefined;
+  const unsavable = entry && remove ? (
+    <Alert kind="warning">
+      <p>{t("lessonFillIn.closedReviewUnsavable", { steps: unsavableSteps.map((step) => t(step.title)).join(", ") })}</p>
+      {canSaveResults ? <p>{t("lessonFillIn.saveResultsFirst")}</p> :
+        <InlineConfirmButton guarded message={remove.question} confirmLabel={remove.label} cancelLabel={remove.cancel} onConfirm={async () => {
+          await getOutbox().dismiss(entry.opId);
+          onClose();
+        }}>{remove.label}</InlineConfirmButton>}
+    </Alert>
+  ) : null;
   if (done) {
     return (
-      <LessonSummaryView
-        lessonId={lessonId}
-        timezone={d.timezone}
-        initial={done.summary}
-        audience="teacher"
-        onDone={onClose}
-      />
+      <>
+        {unsavable}
+        <LessonSummaryView lessonId={lessonId} timezone={d.timezone} initial={done.summary} audience="teacher" onDone={onClose} />
+      </>
     );
   }
   if (queued) {
@@ -193,9 +207,6 @@ export function LateEndLesson({
       </section>
     );
   }
-  const entry = d.closedReview ? rejected.find((op) => op.opId === reopenOpId && op.type === "lesson.end" && op.lessonId === lessonId && op.contextId === d.contextId) : undefined;
-  const unsavableSteps = entry ? endStepUis(Object.keys(draftOfEnds([entry.payload]) ?? {}).filter((key) => key !== "secretStudents")) : [];
-  const remove = entry && unsavableSteps.length ? endRemoveWords(entry, t) : undefined;
   return (
     <div
       ref={box}
@@ -204,17 +215,7 @@ export function LateEndLesson({
       onKeyDownCapture={touch}
       onClickCapture={touch}
     >
-      {entry && remove ? (
-        <Alert kind="warning">
-          <p>{t("lessonFillIn.closedReviewUnsavable", { steps: unsavableSteps.map((step) => t(step.title)).join(", ") })}</p>
-          <InlineConfirmButton guarded message={remove.question} confirmLabel={remove.label} cancelLabel={remove.cancel} onConfirm={async () => {
-            await getOutbox().dismiss(entry.opId);
-            onClose();
-          }}>
-            {remove.label}
-          </InlineConfirmButton>
-        </Alert>
-      ) : null}
+      {unsavable}
       <LessonStateOverride.Provider value={override}>
         <EndLessonFlow
           key={kept.current.key}

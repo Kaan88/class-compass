@@ -467,8 +467,7 @@ for (const locale of ['en', 'tr'] as const) {
     const maker = fakeMaker(art, false);
     const draw = maker.fake.override;
     const gate = Promise.withResolvers<void>();
-    const label = { en: 'Wind Garden ' + (width === 375 ? 'Pocket ' : 'Wide ') + locale,
-      tr: 'Bakır Rüzgâr Bahçesi' };
+    const label = { en: width === 375 ? locale === 'en' ? 'Strawberry Milk' : 'Deepsea' : locale === 'en' ? 'Football' : 'Arena', tr: 'Bakır Rüzgâr Bahçesi' };
     // The format example mentions Derin Deniz, which matches a demo teacher's given name.
     const formReply = { package: { ...example, name: label, description: {
       en: 'A quiet garden with paper windmills.', tr: 'Kâğıt yel değirmenleriyle dolu sakin bir bahçe.',
@@ -495,7 +494,7 @@ for (const locale of ['en', 'tr'] as const) {
     const before = (await ok<{ settings: AiConnectionSettings }>(page, 'GET', CONNECTIONS)).settings;
     let modelId: string | undefined;
     let workId: string | undefined;
-    const themeKey = label.en.toLowerCase().replace(/ /gu, '-');
+    const themeKey = label.en.toLowerCase().replace(/ /gu, '-') + '-2';
     const themePath = '/api/admin/themes/' + themeKey;
     try {
       await ok(page, 'PATCH', '/api/auth/preferences', { locale });
@@ -516,7 +515,14 @@ for (const locale of ['en', 'tr'] as const) {
         pictureDailyLimit: LIMIT, pictureMonthlyLimit: LIMIT, pictureBuildLimit: LIMIT,
       });
       await ok(page, 'POST', CONNECTIONS + '/' + modelId + '/test-pictures', { model: MODEL });
-      await page.goto('/admin/themes?design=1');
+      const adminDesign = '/api/admin/theme-builds/design';
+      const openAdminDesign = async () => {
+        const availability = await ok<{ latestId: string | null }>(page, 'GET', adminDesign);
+        await page.goto('/admin/themes?design=1');
+        // The same administrator account is used by all four cases; start a fresh design.
+        if (availability.latestId) await button(page, words['themeDesign.tryDifferent']).press('Enter');
+      };
+      await openAdminDesign();
       await expect(page.getByRole('link', { name: words['themeDesign.connections'] })).toBeVisible();
       await shot(page, 'admin-no-chat');
       await t.goto('/teacher/themes?design=1');
@@ -524,12 +530,14 @@ for (const locale of ['en', 'tr'] as const) {
       await expect(t.getByRole('link', { name: words['themeDesign.connections'] })).toHaveCount(0);
       await shot(t, 'teacher-no-chat');
       await ok(page, 'PUT', SETTINGS, { defaultConnectionId: modelId, defaultModel: MODEL });
-      await page.reload();
-      await expect(page.getByTestId('theme-design')).toBeVisible();
+      await openAdminDesign();
+      await expect(page.getByRole('textbox', { name: words['themeDesign.description'] })).toBeVisible();
       await shot(page, 'admin-description');
       const moreOptions = page.getByTestId('theme-design').locator('summary');
       await moreOptions.press('Enter');
       await expect(page.getByTestId('theme-design').locator('details')).toHaveAttribute('open', '');
+      const fileOptions = page.getByTestId('theme-design').locator('summary + div');
+      expect(await fileOptions.evaluate((el) => parseFloat(getComputedStyle(el).marginBlockStart))).toBeGreaterThan(0);
       await shot(page, 'admin-more-options');
       await moreOptions.press('Enter');
       await t.reload();
@@ -546,7 +554,30 @@ for (const locale of ['en', 'tr'] as const) {
       await shot(t, 'teacher-designing');
       gate.resolve();
       await expect(t.getByText(formReply.adaptation[locale])).toBeVisible();
+      const designPreview = t.getByTestId('theme-design');
+      await expect(designPreview.getByRole('group', { name: words['themeDesign.sampleBeforePictures'] })).toBeVisible();
+      await expect(designPreview.getByText(words['themeDesign.needsPictures'].replace('{count}', '24'))).toBeVisible();
+      for (const cue of ['lessonStart', 'lessonEnd', 'timeUp'] as const) await expect(button(designPreview, words[`sound.${cue}`])).toBeVisible();
+      expect((await new AxeBuilder({ page: t }).include('[data-testid="theme-design"]').analyze()).violations).toEqual([]);
       await shot(t, 'teacher-design-ready');
+      await page.getByRole('textbox', { name: words['themeDesign.description'] }).fill(idea);
+      await button(page, words['themeDesign.design']).press('Enter');
+      const adminPreview = page.getByTestId('theme-design');
+      await expect(adminPreview.getByRole('group', { name: words['themeDesign.sampleBeforePictures'] })).toBeVisible();
+      await shot(page, 'admin-design-ready');
+      await ok(page, 'PUT', SETTINGS, { defaultConnectionId: null });
+      const withoutChat = await teacher.newPage();
+      try {
+        // Opening a new tab exercises recovery from the saved result without losing the original tab's words.
+        await withoutChat.goto('/teacher/themes?design=1');
+        expect(await ok(withoutChat, 'GET', '/api/teacher/theme-builds/design')).toMatchObject({ open: false, reason: 'noChat' });
+        await expect(withoutChat.getByText(formReply.adaptation[locale])).toBeVisible();
+        await expect(button(withoutChat, words['themeDesign.buyMascot'])).toBeEnabled();
+        await shot(withoutChat, 'teacher-design-ready-without-chat');
+      } finally {
+        await withoutChat.close();
+      }
+      await ok(page, 'PUT', SETTINGS, { defaultConnectionId: modelId, defaultModel: MODEL });
       expect(maker.calls).toHaveLength(0);
       maker.hold();
       await button(t, words['themeDesign.buyMascot']).press('Enter');
@@ -554,10 +585,21 @@ for (const locale of ['en', 'tr'] as const) {
       workId = new URL(t.url()).searchParams.get('build')!;
       const steps = t.getByTestId('theme-picture-steps');
       await expect(steps.getByText(words['themeDesign.pictureWork'])).toBeVisible();
+      await expect(button(steps, words['themeDesign.stop'])).toBeVisible();
       await shot(t, 'teacher-making-mascot');
+      await t.route('**/api/teacher/theme-builds/' + workId, (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
+      const retryRead = button(t, words['themeDesign.tryAgain']);
+      await expect(retryRead).toBeVisible();
+      await expect(steps.getByText(words['themeDesign.pictureWork'])).toBeVisible();
+      await expect(button(t, words['common.back'])).toBeVisible();
+      await shot(t, 'teacher-offline-with-pictures-running');
+      await retryRead.press('Enter');
+      await expect(retryRead).toBeHidden();
       maker.releaseBulk();
       maker.releaseBar();
       await expect(steps.getByRole('img')).toBeVisible({ timeout: 25_000 });
+      await expect(button(steps, words['themeDesign.retryMascot'])).toBeVisible();
+      await expect(t.locator('summary').filter({ hasText: words['themeDesign.editPictures'] })).toBeVisible();
       await shot(t, 'teacher-mascot-and-other-quote');
       expect(maker.calls).toHaveLength(1);
       const rest = BUILD_PICTURES.length - DERIVED_PICTURES.length - 1;
@@ -565,24 +607,40 @@ for (const locale of ['en', 'tr'] as const) {
       await expect(steps.getByText(words['themeDesign.state.waiting'], { exact: true })).toBeVisible({ timeout: 70_000 });
       expect(maker.calls).toHaveLength(rest + 1);
       await shot(t, 'teacher-waiting');
+      const gallery = t.locator('summary').filter({ hasText: words['themeDesign.finishedPictures'] });
+      await expect(steps.locator('figure')).toHaveCount(0);
+      await gallery.press('Enter');
+      await expect(steps.locator('figcaption').filter({ hasText: words['themes.build.picture.pattern'] })).toBeVisible();
+      await expect(steps.locator('figure')).toHaveCount(BUILD_PICTURES.length);
+      await shot(t, 'teacher-finished-pictures');
       const reopen = button(t, words['themes.build.open'].replace('{name}', label[locale]));
       await button(t, words['common.back']).press('Enter');
       await expect(reopen).toBeVisible();
       await page.goto('/admin/themes?draft=' + themeKey);
       const preview = page.getByTestId('theme-package-preview');
-      await expect(preview.getByText(words['themeDesign.used'].replace('{count}', String(rest + 1)), { exact: false })).toBeVisible();
-      await expect(preview.getByText(words['themes.proposedBy'].replace('{name}', teacherMe.displayName), { exact: false })).toBeVisible();
+      await expect(preview.getByText(words['themeDesign.used'].replace('{count}', String(rest + 1)), { exact: true })).toBeVisible();
+      await expect(preview.getByText(words['themes.proposedBy'].replace('{name}', teacherMe.displayName), { exact: true })).toBeVisible();
       await shot(page, 'admin-review');
       await button(preview, words['themeDesign.sendBack']).press('Enter');
-      const note = locale === 'en' ? 'Please leave the pattern out.' : 'Lütfen deseni kullanmayın.';
+      const note = locale === 'en' ? 'Please leave the pattern out.\nThanks! 👩‍🏫' : 'Lütfen deseni kullanmayın.\nTeşekkürler! 👩‍🏫';
       const dialog = page.getByRole('dialog', { name: words['themeDesign.sendBack'] });
+      await expect(dialog.getByText(words['themeDesign.returnNoteHint'])).toBeVisible();
       await dialog.getByRole('textbox', { name: words['themeDesign.returnNote'] }).fill(note);
       await shot(page, 'admin-send-back');
       expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
       await button(dialog, words['themeDesign.sendBack']).press('Enter');
       await expect(dialog).toBeHidden();
+      const catalogue = page.getByRole('region', { name: words['themes.imported.heading'] });
+      await expect(catalogue.getByText(words['themeDesign.state.returned'], { exact: true })).toBeVisible();
+      await expect(button(catalogue, words['themes.build.changeSaved'])).toHaveCount(0);
+      await expect(button(catalogue, words['themes.action.enable'])).toHaveCount(0);
+      await shot(page, 'admin-returned');
+      await page.goto(themeBuildPath(workId));
+      await expect(page.getByText(words['themeDesign.teacherOwned'].replace('{name}', teacherMe.displayName))).toBeVisible();
+      await expect(button(page, words['themes.import.saveDraft'])).toHaveCount(0);
+      await shot(page, 'admin-teacher-theme-read-only');
       await reopen.press('Enter');
-      await expect(t.getByText(note)).toBeVisible();
+      await expect(t.getByText(note.split('\n')[0]!, { exact: false })).toHaveCSS('white-space', 'pre-line');
       await shot(t, 'teacher-returned');
       expect((await new AxeBuilder({ page: t }).include('main').analyze()).violations).toEqual([]);
       await button(t, words['themeDesign.tryDifferent']).press('Enter');
@@ -596,6 +654,7 @@ for (const locale of ['en', 'tr'] as const) {
       await t.getByLabel(words['themeDesign.editPictures'], { exact: true }).selectOption('pattern');
       await button(t, words['themeDesign.noPicture']).press('Enter');
       await expect(t.getByText(words['common.saved'], { exact: true })).toBeVisible();
+      await shot(t, 'teacher-change-pictures');
       await button(t, words['themeDesign.send']).press('Enter');
       await expect(steps.getByText(words['themeDesign.state.waiting'], { exact: true })).toBeVisible();
       await page.goto('/admin/themes?draft=' + themeKey);
@@ -606,6 +665,19 @@ for (const locale of ['en', 'tr'] as const) {
       await t.reload();
       await expect(steps.getByText(words['themeDesign.state.published'], { exact: true })).toBeVisible();
       await shot(t, 'teacher-published');
+      await ok(page, 'DELETE', themePath, { confirm: themeKey });
+      await t.reload();
+      await expect(steps.getByText(words['themeDesign.state.superseded'])).toBeVisible();
+      await expect(button(steps, words['themeDesign.send'])).toBeVisible();
+      expect((await api(page, 'GET', themePath)).status).toBe(404);
+      await shot(t, 'teacher-no-longer-in-use');
+      await button(steps, words['themeDesign.send']).press('Enter');
+      await expect(steps.getByText(words['themeDesign.state.waiting'], { exact: true })).toBeVisible();
+      await ok(page, 'DELETE', themePath, { confirm: themeKey });
+      await t.reload();
+      await expect(steps.getByText(words['themeDesign.state.declined'])).toBeVisible();
+      await expect(button(steps, words['themeDesign.send'])).toBeVisible();
+      await shot(t, 'teacher-not-approved');
       expect(maker.calls).toHaveLength(rest + 1);
     } finally {
       gate.resolve();

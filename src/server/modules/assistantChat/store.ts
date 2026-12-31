@@ -474,7 +474,8 @@ export function callView(p: AssistantPrivacy, look: CardLookup, call: AssistantT
     id: call.id, tool: tool ? call.name : 'unknown', readOnly, state: call.state, target: targetOf(look, args),
     changes, failed: result ? result.isError : null, theme,
     ...(plan ? { pictureCount: plan.pictures.length, pictureLeft: plan.left, pictureLimited: plan.limited, pictureWaiting: plan.waiting } : {}),
-    ...(start ? { pictureCount: 1, pictureLeft: start.left, target: pickText(start.name, look.locale) } : {}),
+    ...(start ? { pictureCount: 1, pictureLeft: start.left, target: pickText(start.name, look.locale),
+      ...(call.state === 'pending' && start.look ? { themeStartLook: start.look } : {}) } : {}),
     ...(start?.buildId ? { themeFlow: true, themeBuildPath: themeBuildPath(start.buildId) } : path ? { themeBuildPath: path } : {}),
     ...(startFailure ? { themeStartFailure: startFailure } : {}),
     ...((call.state === 'refused' || result?.isError) && !!tool && (call.state === 'refused' && startFailure || call.invalidArguments || tool.input.safeParse((resolved?.ok ? resolved.args : call.arguments)).success === false)

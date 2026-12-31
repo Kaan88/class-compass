@@ -7,7 +7,7 @@ import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/server/app.ts';
-import { aiConnections, aiConnectionUsage, auditEvents, customThemes, notifications, themeBuildJobs, themeBuilds, themeDesigns, users } from '../../src/server/db/schema.ts';
+import { aiConnections, aiConnectionUsage, auditEvents, customThemes, notifications, themeBuildJobs, themeBuilds, themeDesigns, schoolSettings, users } from '../../src/server/db/schema.ts';
 import { AiCallError } from '../../src/server/modules/aiConnections/http.ts';
 import { usageOf } from '../../src/server/modules/aiConnections/service.ts';
 import type { ChatRequest, PictureRequest } from '../../src/server/modules/aiConnections/provider.ts';
@@ -46,6 +46,7 @@ const design = { package: { ...BASE, name: { en: 'Copper Workshop', tr: 'Bakır 
   texts: TEXTS, mascot: { en: 'A fox in a scarf.', tr: 'Atkılı bir tilki.' }, adaptation: null };
 const paidImage = { bytes: FAKE, mimeType: 'image/webp' as const, inputTokens: null, outputTokens: null };
 let env: TestEnv, school: School, dir: string, connection: string, mailer: FakeMailer;
+let logs: string[];
 const paid = () => usageOf(env.deps, connection, school.ayse.id).monthImages;
 const jobs = (id: string) => env.db.select().from(themeBuildJobs).where(eq(themeBuildJobs.buildId, id)).orderBy(themeBuildJobs.seq).all();
 const switchPictures = (teacherPicturesAllowed: boolean) => ok(school.admin.put(SETTINGS, { teacherPicturesAllowed }));
@@ -57,7 +58,8 @@ beforeEach(async () => {
   hooks.picture.mockImplementation(async (req) => { req.beforeSend?.(); return paidImage; });
   dir = fs.mkdtempSync(path.join(tmpdir(), 'compass-teacher-builds-'));
   mailer = new FakeMailer();
-  env = await makeEnv({ DATA_DIR: dir }, { mailer });
+  logs = [];
+  env = await makeEnv({ DATA_DIR: dir }, { mailer, logStream: { write: (line) => logs.push(line) } });
   env.clock.t = Date.UTC(2026, 10, 30, 20, 59, 58); // 23:59:58 in Istanbul.
   school = await buildSchool(env);
   connection = (await ok(school.admin.post('/api/admin/ai-connections', {
@@ -109,7 +111,7 @@ it('THM-9: the switch gates requests; own build and picture responses are allow-
   await switchPictures(true);
   const own = await get(b.id);
   expect(Object.keys(own).sort()).toEqual(['createdAt', 'id', 'left', 'look', 'maker', 'name', 'pictures', 'ready', 'review', 'total', 'updatedAt', 'used', 'version', 'working']);
-  expect(Object.keys(own.pictures[0]).sort()).toEqual(['attempts', 'choice', 'failure', 'id', 'sha', 'state']);
+  expect(Object.keys(own.pictures[0]).sort()).toEqual(['attempts', 'choice', 'failure', 'id', 'note', 'sha', 'state']);
   expect((await ok(school.admin.get(ADMIN))).builds[0].ownerName).toBe(school.ayse.displayName);
   const op = randomUUID();
   await ok(make(own, ['mascot.idle'], op));
@@ -164,16 +166,23 @@ it('THM-9: a disabled teacher cannot send a reserved picture', async () => {
   expect(paid()).toBe(0);
 });
 
-it('THM-9: deleted owners keep a tombstone and their waiting work never sends, even if queued by an admin', async () => {
+it('THM-9 R5: an admin cannot queue a teacher’s pictures; deleted owners keep a tombstone and their waiting work never sends', async () => {
   const removed = await seedUser(env, 'teacher', 'removed.teacher');
   const b = await seedBuild('removed-work', removed.id);
   const gate = Promise.withResolvers<void>();
   const sent = vi.fn();
   hooks.picture.mockImplementation(async (req) => { await gate.promise; req.beforeSend?.(); sent(); return paidImage; });
   try {
-    await ok(school.admin.post(`${ADMIN}/${b.id}/make`, { version: b.version, maker: b.maker, opId: randomUUID(),
-      pictures: ['mascot.idle', 'counter.empty', 'pattern', 'topBand'] }));
+    const queued = { version: b.version, maker: b.maker, opId: randomUUID(), pictures: ['mascot.idle', 'counter.empty', 'pattern', 'topBand'] };
+    expect((await school.admin.post(`${ADMIN}/${b.id}/make`, queued)).status).toBe(403);
+    expect((await school.admin.post(`${ADMIN}/${b.id}/save`)).status).toBe(403);
+    expect((await school.admin.patch(`${ADMIN}/${b.id}/pictures/pattern`, { note: 'a quiet garden' })).status).toBe(403);
+    expect(hooks.picture).not.toHaveBeenCalled();
+    // Model a legacy admin request queued before the teacher owner was attached.
+    env.db.update(themeBuilds).set({ ownerUserId: null }).where(eq(themeBuilds.id, b.id)).run();
+    await ok(school.admin.post(`${ADMIN}/${b.id}/make`, queued));
     await vi.waitFor(() => expect(hooks.picture).toHaveBeenCalledTimes(3));
+    env.db.update(themeBuilds).set({ ownerUserId: removed.id }).where(eq(themeBuilds.id, b.id)).run();
     env.db.delete(users).where(eq(users.id, removed.id)).run();
   } finally { gate.resolve(); }
   await vi.waitFor(() => expect(jobs(b.id).every((job) => job.state === 'failed')).toBe(true));
@@ -247,7 +256,7 @@ it('THM-10: a design returns immediately, uses one job and bounded corrections, 
   } finally { gate.resolve(); }
   const ready = await finishDesign(started.id);
   expect(ready).toMatchObject({ state: 'ready', preview: { name: design.package.name } });
-  expect(Object.keys(ready.preview).sort()).toEqual(['adaptation', 'frame', 'letters', 'mascot', 'name', 'palette', 'scheme', 'sounds']);
+  expect(Object.keys(ready.preview).sort()).toEqual(['adaptation', 'frame', 'letters', 'mascot', 'name', 'palette', 'sample', 'scheme', 'sounds']);
   expect(ready.preview).not.toHaveProperty('package');
   expect(hooks.chat).toHaveBeenCalledTimes(2);
   expect(hooks.chat.mock.calls[1]?.[0].messages[0]?.content).toContain('correct');
@@ -279,7 +288,7 @@ it.each([
     });
   const start = await ok(school.teacherA.post(`${TEACHER}/design`, WORDS));
   expect(await finishDesign(start.id)).toMatchObject({ state: 'failed', failure });
-  expect(hooks.chat).toHaveBeenCalledTimes(kind === 'invalid' ? DESIGN_LIMITS.rounds : 1);
+  expect(hooks.chat).toHaveBeenCalledTimes(kind === 'invalid' || kind === 'unsafe' ? DESIGN_LIMITS.rounds : 1);
   expect(hooks.picture).not.toHaveBeenCalled();
   expect(env.db.select().from(themeBuilds).all()).toEqual([]);
 });
@@ -302,7 +311,7 @@ it('THM-10: a full fenced package, large thinking usage and third-round contrast
   const start = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
   expect(await finishDesign(start.id)).toMatchObject({ state: 'ready' });
   const payload = JSON.parse(hooks.chat.mock.calls[2]![0].messages[0]!.content).correct;
-  expect(payload.previousReply).toEqual(bad);
+  expect(payload.previousReply).toEqual({ ...bad, package: { ...bad.package, key: 'new-theme', scheme: 'light' } });
   expect(payload.errors).toContainEqual(expect.objectContaining({ code: 'CONTRAST', path: 'colors.text',
     params: expect.objectContaining({ fg: 'text', bg: 'surface', ratio: 1, min: expect.any(Number) }) }));
   expect(usageOf(env.deps, connection, school.ayse.id)).toMatchObject({ todayMessages: 1, monthOutputTokens: 30_600 });
@@ -388,9 +397,10 @@ it('THM-10: a returned teacher draft can be revised; publish and send back canno
   const sendBack = (review: any, note: string) => school.admin.post(`${url}/send-back`, { revision: review.selectedRevision, note });
   expect((await sendBack(review1, '  ')).status).toBe(400);
   expect((await sendBack(review1, 'x'.repeat(501))).status).toBe(400);
-  await ok(sendBack(review1, 'A calmer background, please.'));
+  const note = 'A calmer background, please.\nOne fox. 👩‍🏫';
+  expect(await ok(sendBack(review1, note))).toMatchObject({ returned: true });
   expect((await publish(review1)).body).toMatchObject({ error: { details: { reason: 'THEME_REVIEW_CHANGED' } } });
-  expect((await get(b.id)).review).toEqual({ state: 'returned', note: 'A calmer background, please.' });
+  expect((await get(b.id)).review).toEqual({ state: 'returned', note });
   await themeEmailsIdle();
   expect(env.db.select().from(notifications).where(eq(notifications.userId, school.ayse.id)).all()).toEqual(
     expect.arrayContaining([expect.objectContaining({ category: 'themeDecided' })]),
@@ -409,7 +419,9 @@ it('THM-10: a returned teacher draft can be revised; publish and send back canno
   const review3 = await ok(school.admin.get(url));
   await ok(sendBack(review3, 'Keep the live version for now.'));
   expect(env.db.select().from(customThemes).where(eq(customThemes.key, key)).get()?.publishedRevision).toBe(review2.selectedRevision);
-  expect(env.db.select().from(auditEvents).where(eq(auditEvents.action, 'theme.return')).all()).toHaveLength(2);
+  const returns = env.db.select().from(auditEvents).where(eq(auditEvents.action, 'theme.return')).all();
+  expect(returns).toHaveLength(2);
+  for (const row of returns) expect(row.afterJson).not.toHaveProperty('note');
 });
 
 it.each([false, true])('THM-10: deleting a returned build removes only its candidate (live: %s)', async (live) => {
@@ -434,6 +446,8 @@ it.each([false, true])('THM-10: deleting a returned build removes only its candi
   if (live) {
     expect(await ok(school.admin.get(url))).toMatchObject({ selectedRevision: published, summary: { pendingRevision: null, publishedRevision: published } });
     expect((await school.admin.post(url + '/publish', { revision: candidate, reviewDigest: quoted.reviewDigest, reviewed: true })).status).toBe(404);
+    expect((await school.admin.post(ADMIN + '/resume', { key: 'teacher-work', revision: published })).body)
+      .toMatchObject({ error: { details: { reason: 'BUILD_NO_SAVED_PICTURES' } } });
   } else expect((await school.admin.get(url)).status).toBe(404);
 });
 
@@ -454,6 +468,7 @@ it('THM-10: an administrator’s replacement of a published teacher theme has no
   expect(second.summary.proposedBy).toBeNull();
   await publish(second);
   expect(decisions()).toHaveLength(1);
+  expect((await get(b.id)).review.state).toBe('superseded');
 });
 
 it('THM-10: an old submitted build can still be returned, freeing one place in the existing waiting limit', async () => {
@@ -473,6 +488,113 @@ it('THM-10: an old submitted build can still be returned, freeing one place in t
   await ok(school.admin.post('/api/admin/themes/teacher-work/send-back', { revision: review.selectedRevision, note: 'Please use a quieter pattern.' }));
   expect((await get(a.id)).review.state).toBe('returned');
   expect((await ok(save(b.id))).saved).toBe(true);
+});
+
+it.each(['Football', 'Arena', 'Strawberry Milk'])('THM-10 R1: %s gets a free key and can be saved', async (name) => {
+  await switchPictures(true);
+  await enableChat();
+  hooks.chat.mockImplementation(modelReply({ ...design, package: { ...design.package, name: { ...design.package.name, en: name } } }));
+  const { id } = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+  const ready = await finishDesign(id);
+  expect(ready).toMatchObject({ state: 'ready', needed: 24, blocked: null });
+  await ok(school.teacherA.post(`${TEACHER}/design/${id}/start`, { count: 1, maker: ready.maker, opId: randomUUID() }));
+  await flush(id);
+  // The picture stub is not a valid WebP; explicitly leave it out before testing the save.
+  await ok(school.teacherA.patch(`${TEACHER}/${id}/pictures/mascot.idle`, { choice: 'none' }));
+  expect(await ok(school.teacherA.post(`${TEACHER}/${id}/save`, { version: (await get(id)).version }))).toMatchObject({ saved: true });
+  expect((await ok(school.admin.get('/api/admin/themes/' + name.toLowerCase().replaceAll(' ', '-') + '-2'))).summary.status).toBe('draft');
+});
+
+it('THM-10 R6/R18: no pictures means no design call; allowance and waiting limits are rechecked before charging', async () => {
+  await switchPictures(true);
+  await enableChat();
+  await ok(school.admin.put(SETTINGS, { pictureConnectionId: null, pictureModel: null }));
+  expect(await ok(school.teacherA.get(TEACHER + '/design'))).toMatchObject({ picturesReady: false });
+  expect((await school.teacherA.post(TEACHER + '/design', WORDS)).status).toBe(403);
+  expect(hooks.chat).not.toHaveBeenCalled();
+  await ok(school.admin.put(SETTINGS, { pictureConnectionId: connection, pictureModel: 'gpt-image-1' }));
+  hooks.chat.mockImplementation(modelReply(design));
+  const { id } = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+  const ready = await finishDesign(id);
+  const buy = () => school.teacherA.post(`${TEACHER}/design/${id}/start`, { count: 1, maker: ready.maker, opId: randomUUID() });
+  await ok(school.admin.put(SETTINGS, { pictureDailyLimit: 12 }));
+  expect(await latest(id)).toMatchObject({ needed: 24, blocked: 'today' });
+  expect((await buy()).status).toBe(409);
+  await ok(school.admin.put(SETTINGS, { pictureDailyLimit: 60 }));
+  for (let i = 0; i < THEME_DRAFTS_PER_TEACHER; i++) await ok(school.teacherA.post('/api/teacher/themes/drafts', {
+    source: JSON.stringify({ ...BASE, key: `waiting-theme-${i}` }),
+  }));
+  expect(await latest(id)).toMatchObject({ blocked: 'waiting' });
+  expect((await buy()).body).toMatchObject({ error: { details: { reason: 'THEME_DRAFT_LIMIT' } } });
+  expect(hooks.picture).not.toHaveBeenCalled();
+  expect(env.db.select().from(themeBuilds).all()).toEqual([]);
+});
+
+it('THM-10 L4: one-letter labels and theme codes are not names; guarded text is replaced without echoing it', async () => {
+  await switchPictures(true);
+  await enableChat();
+  env.db.update(schoolSettings).set({ schoolName: 'A' }).run();
+  env.db.update(users).set({ displayName: 'Deniz Düş' }).where(eq(users.id, school.ayse.id)).run();
+  const clean = { ...design, package: { ...design.package, description: { en: 'A garden.', tr: 'Bir bahçe.' } } };
+  hooks.chat.mockImplementationOnce(modelReply({ ...clean, texts: { ...design.texts, mascot: 'Deniz with a scarf' } }))
+    .mockImplementationOnce(modelReply(clean));
+  const { id } = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+  expect(await finishDesign(id)).toMatchObject({ state: 'ready' });
+  const content = hooks.chat.mock.calls[1]![0].messages[0]!.content;
+  expect(JSON.stringify(content)).not.toContain('Deniz with a scarf');
+  expect(JSON.stringify(content)).toContain('texts.mascot');
+  expect(JSON.stringify(content)).toContain('USE_OTHER_WORDS');
+  expect(hooks.picture).not.toHaveBeenCalled();
+});
+
+it.each([400, 401, 402, 404])('THM-10 R11: only unclear quota refusals are retried, and provider status %s is logged safely', async (status) => {
+  await switchPictures(true);
+  await enableChat();
+  hooks.chat.mockImplementation(async function* (req) {
+    req.beforeSend?.();
+    const error = new AiCallError('PROVIDER_ERROR', status);
+    // Known non-limit field in the adapter's safe hint format.
+    if (status === 400) error.providerHint = 'invalid_prompt';
+    throw error;
+  });
+  const { id } = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+  expect(await finishDesign(id)).toMatchObject({ state: 'failed', failure: status === 400 ? 'provider' : 'notReady' });
+  expect(hooks.chat).toHaveBeenCalledOnce();
+  expect(logs.join('')).toContain('"assistantProviderFailure"');
+  expect(logs.join('')).not.toContain(WORDS.description);
+});
+
+it('THM-10 R4/R15/R2: extra words can be read and cleared; an intervening import is not overwritten', async () => {
+  await switchPictures(true);
+  const b = await seedBuild();
+  const picture = TEACHER + '/' + b.id + '/pictures/pattern';
+  const save = async () => ok(school.teacherA.post(TEACHER + '/' + b.id + '/save', { version: (await get(b.id)).version }));
+  expect((await ok(school.teacherA.patch(picture, { note: 'a quieter pattern', was: '' }))).pictures)
+    .toEqual(expect.arrayContaining([expect.objectContaining({ id: 'pattern', note: 'a quieter pattern' })]));
+  await ok(school.teacherA.patch(picture, { note: '', was: 'a quieter pattern' }));
+  expect((await get(b.id)).pictures).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'pattern', note: '' })]));
+  await ok(school.admin.post('/api/admin/themes', { source: JSON.stringify({ ...BASE, key: 'teacher-work' }) }));
+  expect(await save()).toMatchObject({ saved: true, build: { review: { state: 'waiting' } } });
+  expect((await ok(school.admin.get('/api/admin/themes/teacher-work'))).summary.proposedBy).toBeNull();
+  await ok(school.admin.req('DELETE', '/api/admin/themes/teacher-work-2', { confirm: 'teacher-work-2' }));
+  expect((await get(b.id)).review.state).toBe('declined');
+});
+
+it('THM-10 R16: returned proposals do not consume the administrator catalogue allowance', async () => {
+  const b = await seedBuild();
+  await ok(school.teacherA.post(TEACHER + '/' + b.id + '/save', { version: (await get(b.id)).version }));
+  const url = '/api/admin/themes/teacher-work';
+  const review = await ok(school.admin.get(url));
+  await ok(school.admin.post(url + '/send-back', { revision: review.selectedRevision, note: 'Please use less detail.' }));
+  const user = env.db.select().from(users).where(eq(users.id, school.adminUser.id)).get()!;
+  const ctx = { ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } as const };
+  const limit = (await ok(school.admin.get('/api/admin/themes'))).limit;
+  for (let i = 0; i <= limit; i++) {
+    const { pkg, report } = validateThemePackage({ ...BASE, key: `catalogue-theme-${i}` });
+    const save = () => saveBundleDraft(ctx, pkg!, report, []);
+    if (i < limit) expect(save().status).toBe('draft');
+    else expect(save).toThrow('Too many imported themes');
+  }
 });
 
 it('THM-10: 0061 upgrades existing builds, jobs and pictures without a cascading rebuild', () => {

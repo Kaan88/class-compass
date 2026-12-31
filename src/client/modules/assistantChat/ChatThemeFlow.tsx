@@ -8,6 +8,7 @@ import { useI18n } from "../../lib/i18n.tsx";
 import { Button, buttonClass } from "../../ui/Button.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
 import { PictureAllowance, ThemeMascot } from "../themeDesign/ThemeStages.tsx";
+import { LookPreview } from "../themeDesign/LookPreview.tsx";
 
 type Flow = z.infer<typeof C.assistantThemeFlow.output>;
 
@@ -100,6 +101,7 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
         <p role="status">{t("common.loading")}</p>
       ) : (
         <>
+          {data.look && !data.image && data.save !== "saved" ? <LookPreview look={data.look} /> : null}
           {data.save !== "saved" ? <ThemeMascot state={data.mascot} image={data.image} ready={data.ready} total={data.total} /> : null}
           {data.save !== "saved" && !data.working && refused > 0 ? (
             <p role="status">

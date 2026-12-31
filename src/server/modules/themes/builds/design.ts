@@ -2,23 +2,28 @@
 import { and, desc, eq, lt, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import * as C from '../../../../shared/contracts/themeDesigns.ts';
-import { BuildTexts } from '../../../../shared/contracts/themeBuilds.ts';
+import { BuildTexts, paidThemePictures, picturesAvailable, type BuildPicturesLeft } from '../../../../shared/contracts/themeBuilds.ts';
 import { ACCENT_HUE_MIN, ACCENT_TINT_MIN, CONTRAST_PAIRS, DERIVED_CONTRAST_PAIRS, GREY_CHROMA, HUE_PAIRS } from '../../../../shared/themePackage/contrast.ts';
 import { SOUND_LIMITS, SOUND_PARAM_LIMITS } from '../../../../shared/themePackage/limits.ts';
-import { themePackageJsonSchema } from '../../../../shared/themePackage/schema.ts';
+import { ThemePackage, themePackageJsonSchema } from '../../../../shared/themePackage/schema.ts';
 import { validateThemePackage } from '../../../../shared/themePackage/validate.ts';
 import { tx, type Db } from '../../../db/client.ts';
 import { themeDesigns, users } from '../../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../../lib/context.ts';
 import { newId } from '../../../lib/crypto.ts';
 import { AppError, conflict, notFound } from '../../../lib/errors.ts';
+import { otherCauseOf } from '../../aiConnections/adapters/repair.ts';
+import { providerFailureLog } from '../../assistantChat/agent.ts';
+import { PICTURE_BUDGETS } from '../../../../shared/themePackage/slots.ts';
+import { assertThemePictureRoom } from '../assets.ts';
+import { assertThemeRoom } from '../service.ts';
 import { AiCallError } from '../../aiConnections/http.ts';
 import { DEFAULT_MAX_TOKENS, smallerChatOutputLimit, streamChat } from '../../aiConnections/provider.ts';
 import { readExample } from '../../mcp/resources.ts';
 import { assertMayGenerate, beginAssistantMessage, connectionForUse, connectionSettings, pictureAllowance, recordTokens } from '../../aiConnections/service.ts';
 import { DRAWING_STYLE, NO_BUILD_NAMES, OWN_SOUNDS, OWN_THEME } from './designRules.ts';
 import { promptGuard } from './privacy.ts';
-import { assertFreeKey, buildActor, insertThemeBuild, makerTag, queueBuildPictures, themeLook } from './service.ts';
+import { buildActor, freeThemeKey, insertThemeBuild, makerTag, queueBuildPictures, themeLook } from './service.ts';
 
 type Failure = (typeof C.DESIGN_FAILURES)[number];
 type Description = z.infer<typeof C.teacherDesign.input>;
@@ -71,11 +76,12 @@ export function designAvailability(ctx: RequestContext) {
   const latest = ctx.db.select({ id: themeDesigns.id, state: themeDesigns.state }).from(themeDesigns)
     .where(eq(themeDesigns.userId, user.id)).orderBy(desc(themeDesigns.createdAt), desc(themeDesigns.id)).get();
   // Once purchased, resume from the build list. The build may also have been deleted since.
-  return { open: reason === null, reason, latestId: latest && latest.state !== 'started' ? latest.id : null };
+  return { open: reason === null, reason, latestId: latest && latest.state !== 'started' ? latest.id : null,
+    picturesReady: Boolean(designMaker(ctx)) };
 }
 
 function checkDescription(db: Db, input: Description) {
-  promptGuard(db)(C.DESIGN_FIELDS.map((key) => input[key] ?? ''), false, C.DESIGN_FIELDS);
+  promptGuard(db, { singleLetterLabels: false })(C.DESIGN_FIELDS.map((key) => input[key] ?? ''), false, C.DESIGN_FIELDS);
 }
 
 function ownerDesign(ctx: RequestContext, id: string): Design {
@@ -91,15 +97,27 @@ function slug(name: string) {
   return key.length >= 3 ? key : 'new-theme';
 }
 
-function designKey(db: Db, name: string) {
-  const stem = slug(name);
-  for (let n = 1; n <= 1000; n++) {
-    const key = n === 1 ? stem : `${stem}-${n}`;
-    try { assertFreeKey(db, key); return key; } catch (error) {
-      if (!(error instanceof AppError) || error.code !== 'CONFLICT') throw error;
-    }
+function designMaker(ctx: RequestContext) {
+  try { return makerTag(assertMayGenerate(ctx)); } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    return null;
   }
-  throw conflict('Choose a different theme name', { reason: 'THEME_KEY_TAKEN' });
+}
+
+function startBlock(ctx: RequestContext, maker: string | null, left: BuildPicturesLeft, needed: number) {
+  if (!maker) return 'pictures' as const;
+  const available = picturesAvailable(left);
+  if (needed > available) return left.build === available ? 'build' as const
+    : left.teacherMonth === available ? 'teacherMonth' as const : left.month === available ? 'month' as const : 'today' as const;
+  try { assertThemeRoom(ctx); } catch (error) {
+    if (!(error instanceof AppError) || error.code !== 'CONFLICT') throw error;
+    return ctx.user?.role === 'teacher' ? 'waiting' as const : 'catalogue' as const;
+  }
+  try { assertThemePictureRoom(ctx, PICTURE_BUDGETS.theme); } catch (error) {
+    if (!(error instanceof AppError) || error.code !== 'CONFLICT') throw error;
+    return 'storage' as const;
+  }
+  return null;
 }
 
 export function designResult(ctx: RequestContext, { id }: { id: string }): Result {
@@ -109,16 +127,14 @@ export function designResult(ctx: RequestContext, { id }: { id: string }): Resul
   const result = row.resultJson;
   if (!result || row.state === 'failed') return { id, state: 'failed', failure: z.enum(C.DESIGN_FAILURES).catch('provider').parse(row.failure) };
   const { pkg, mascot, adaptation } = result;
-  let maker: string | null = null;
-  try { maker = makerTag(assertMayGenerate(ctx)); } catch (error) {
-    if (!(error instanceof AppError)) throw error;
-  }
+  const maker = designMaker(ctx), left = pictureAllowance(ctx, 0);
+  const needed = paidThemePictures({ scheme: pkg.scheme ?? 'light' }).length;
   return { id, state: 'ready', preview: { ...themeLook(pkg), name: pkg.name, mascot, adaptation },
-    maker, left: pictureAllowance(ctx, 0) };
+    maker, left, needed, blocked: startBlock(ctx, maker, left, needed) };
 }
 
 type Fault = { code: string; path: string; params?: Record<string, string | number> };
-type Parsed = { result: ValidDesign } | { failure: Failure; errors?: Fault[]; previousReply?: unknown };
+type Parsed = { result: ValidDesign } | { failure: Failure; errors?: Fault[]; previousReply?: Parameters<typeof cleanCandidate>[1] };
 
 /** Ignore prose or a fence around one object, but never pick one of several answers. */
 function readObject(raw: string): unknown {
@@ -144,47 +160,61 @@ function readObject(raw: string): unknown {
   return found;
 }
 
-/** Check even fields of a rejected object before they can be copied into a correction request. */
-function checkCandidate(db: Db, candidate: unknown) {
-  const strings: string[] = [];
-  const stack = [candidate];
-  while (stack.length) {
-    const value = stack.pop();
-    if (typeof value === 'string') strings.push(value);
-    else if (value && typeof value === 'object') {
-      for (const [key, item] of Object.entries(value)) { strings.push(key); stack.push(item); }
+/** Only structured candidates may be echoed. Free text is scrubbed at known display and image fields. */
+function cleanCandidate(db: Db, candidate: { package: ThemePackage; texts: z.infer<typeof BuildTexts>; mascot: z.infer<typeof C.DesignSentence>; adaptation: z.infer<typeof C.DesignSentence> | null }) {
+  const guard = promptGuard(db, { singleLetterLabels: false });
+  const errors: Fault[] = [];
+  const clean = (value: string, path: string) => {
+    try { guard([value]); return value; } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      errors.push({ code: 'USE_OTHER_WORDS', path });
+      return '';
     }
-  }
-  promptGuard(db)(strings);
+  };
+  const pair = (label: { en: string; tr: string }, path: string) => ({
+    en: clean(label.en, path + '.en'), tr: clean(label.tr, path + '.tr'),
+  });
+  return { errors, candidate: {
+    package: { ...candidate.package, name: pair(candidate.package.name, 'package.name'), description: pair(candidate.package.description, 'package.description') },
+    texts: { mascot: clean(candidate.texts.mascot, 'texts.mascot'), scene: clean(candidate.texts.scene, 'texts.scene'), style: clean(candidate.texts.style, 'texts.style') },
+    mascot: pair(candidate.mascot, 'mascot'), adaptation: candidate.adaptation && pair(candidate.adaptation, 'adaptation'),
+  } };
 }
 
 export function parseDesignReply(db: Db, raw: string, scheme: Description['scheme']): Parsed {
   if (Buffer.byteLength(raw) > DESIGN_LIMITS.answerBytes) return { failure: 'tooLong' };
-  const previousReply = readObject(raw);
-  if (previousReply === undefined) return { failure: 'invalid', errors: [{ code: 'JSON_OBJECT_REQUIRED', path: '' }] };
-  try { checkCandidate(db, previousReply); } catch (error) {
-    if (!(error instanceof AppError)) throw error;
-    return { failure: 'unsafe' };
-  }
-  const reject = (errors: Fault[]): Parsed => ({ failure: 'invalid', previousReply, errors });
-  const data = replySchema.safeParse(previousReply);
-  if (!data.success) return reject(data.error.issues.slice(0, 30).map((issue) => ({ code: issue.code, path: issue.path.join('.') })));
+  const data = replySchema.safeParse(readObject(raw));
+  if (!data.success) return { failure: 'invalid', errors: [{ code: 'DESIGN_OBJECT_REQUIRED', path: '' }] };
   const { package: pkgInput, texts, mascot, adaptation } = data.data;
-  const { pkg, report } = validateThemePackage({ ...pkgInput, key: 'new-theme', scheme });
+  const input = { ...pkgInput, key: 'new-theme', scheme };
+  const { pkg, report } = validateThemePackage(input);
+  const shaped = ThemePackage.safeParse(input);
+  const faults = () => report.errors.slice(0, 60).map(({ code, path, params }) => ({ code, path, params }));
+  if (!shaped.success && !pkg) {
+    // Never echo arbitrary keys, unknown values or validator parameters from a malformed object.
+    return { failure: 'invalid', errors: faults().map(({ code }) => ({ code, path: 'package' })) };
+  }
+  const structured = shaped.success ? shaped.data : pkg!;
+  const { pictures, bandColor, sceneEdges, ...withoutFiles } = structured;
+  const { candidate: previousReply, errors } = cleanCandidate(db, { ...data.data, package: withoutFiles });
+  if (errors.length) return { failure: 'unsafe', previousReply, errors };
+  const reject = (errors: Fault[]): Parsed => ({ failure: 'invalid', previousReply, errors });
+  if (pictures || bandColor || sceneEdges) return reject([{ code: 'NO_PICTURES_IN_DESIGN', path: 'package' }]);
   if (!pkg) return reject(report.errors.slice(0, 60).map(({ code, path, params }) => ({ code, path, params })));
   if (!pkg.outline || !pkg.sounds?.overrides || !Object.keys(pkg.sounds.overrides).length) {
     return reject([{ code: 'OUTLINE_AND_ORIGINAL_CUE_REQUIRED', path: 'package' }]);
   }
-  return { result: { pkg: { ...pkg, key: designKey(db, pkg.name.en) },
+  return { result: { pkg: { ...pkg, key: freeThemeKey(db, slug(pkg.name.en)) },
     texts: { mascot: texts.mascot.toLowerCase(), scene: texts.scene.toLowerCase(), style: texts.style.toLowerCase() }, mascot, adaptation } };
 }
 
-const active = new WeakMap<Db, { abort: AbortController; tasks: Set<Promise<void>> }>();
+type FailureLog = (failure: ReturnType<typeof providerFailureLog>) => void;
+const active = new WeakMap<Db, { abort: AbortController; tasks: Set<Promise<void>>; log: FailureLog }>();
 
 /** Recover durable status but never replay an interrupted model call. */
-export function registerDesignRunner(deps: AppDeps) {
+export function registerDesignRunner(deps: AppDeps, log: FailureLog = () => {}) {
   deps.db.update(themeDesigns).set({ state: 'failed', failure: 'interrupted' }).where(eq(themeDesigns.state, 'designing')).run();
-  const runner = { abort: new AbortController(), tasks: new Set<Promise<void>>() };
+  const runner = { abort: new AbortController(), tasks: new Set<Promise<void>>(), log };
   active.set(deps.db, runner);
   return async () => {
     runner.abort.abort();
@@ -202,13 +232,13 @@ function currentDesigner(ctx: RequestContext): RequestContext {
   return { ...ctx, user };
 }
 
-async function runDesign(ctx: RequestContext, id: string, input: Description, shutdown: AbortSignal): Promise<void> {
+async function runDesign(ctx: RequestContext, id: string, input: Description, shutdown: AbortSignal, log: FailureLog): Promise<void> {
   const finish = (failure: Failure) => {
     ctx.db.update(themeDesigns).set({ state: 'failed', failure }).where(eq(themeDesigns.id, id)).run();
   };
   const deadline = AbortSignal.timeout(DESIGN_LIMITS.designMs);
   const signal = AbortSignal.any([shutdown, deadline]);
-  let correction: { errors: Fault[]; previousReply?: unknown } | undefined;
+  let correction: { errors: Fault[]; previousReply?: Parameters<typeof cleanCandidate>[1] } | undefined;
   let usedTokens = 0;
   let outputLimit: number = DESIGN_LIMITS.outputTokens;
   try {
@@ -224,7 +254,14 @@ async function runDesign(ctx: RequestContext, id: string, input: Description, sh
         throw new AppError('FEATURE_DISABLED', 'The school chat connection changed', { reason: 'THEME_DESIGN_NOT_READY' });
       }
       checkDescription(ctx.db, input);
-      if (correction?.previousReply !== undefined) checkCandidate(ctx.db, correction.previousReply);
+      if (correction?.previousReply) {
+        const clean = cleanCandidate(ctx.db, correction.previousReply);
+        if (clean.errors.length) {
+          correction = { previousReply: clean.candidate, errors: [...correction.errors, ...clean.errors] };
+          return true;
+        }
+      }
+      return false;
     };
     for (let round = 0; round < DESIGN_LIMITS.rounds;) {
       if (signal.aborted) { finish(shutdown.aborted ? 'interrupted' : 'tooLong'); return; }
@@ -236,10 +273,19 @@ async function runDesign(ctx: RequestContext, id: string, input: Description, sh
       let raw = '', bytes = 0, reasoningBytes = 0, reasoningChars = 0, sent = false, completed = false;
       let metered: { inputTokens: number; outputTokens: number } | undefined;
       let rejectedLimit = false;
+      const started = performance.now();
+      let changedBeforeSend = false;
       try {
         for await (const event of streamChat(requester, { connection: conn.row, model: conn.model, system: DESIGN_SYSTEM,
           messages: [{ role: 'user', content }], tools: [], maxTokens, timeoutMs: DESIGN_LIMITS.callMs, signal,
-          beforeSend: () => { checkBeforeSend(); sent = true; },
+          beforeSend: () => {
+            // The adapter already has the serialized body. Never send it if the roster changed.
+            if (checkBeforeSend()) {
+              changedBeforeSend = true;
+              throw new Error('Theme correction changed before dispatch');
+            }
+            sent = true;
+          },
         })) {
           if (event.type === 'usage') metered = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
           if (event.type === 'done') completed = event.stop === 'end';
@@ -251,11 +297,14 @@ async function runDesign(ctx: RequestContext, id: string, input: Description, sh
           if (event.type === 'text') raw += event.text;
         }
       } catch (error) {
-        if (!signal.aborted && error instanceof AiCallError && error.httpStatus === 400 &&
-            maxTokens > DEFAULT_MAX_TOKENS && !metered && !bytes && !reasoningBytes) {
-          outputLimit = smallerChatOutputLimit(maxTokens);
-          rejectedLimit = true;
-        } else throw error;
+        if (changedBeforeSend) { round++; if (round === DESIGN_LIMITS.rounds) finish('unsafe'); continue; }
+        if (!(error instanceof AiCallError) || signal.aborted) throw error;
+        rejectedLimit = (error.failure === 'PROVIDER_ERROR' || error.failure === 'BAD_RESPONSE' && !error.detail) && error.httpStatus === 400 && maxTokens > DEFAULT_MAX_TOKENS &&
+          !metered && !bytes && !reasoningBytes && !error.effortRefusal && otherCauseOf(error.providerHint) !== 'other';
+        log(providerFailureLog(error, { round: round + 1, connectionType: conn.row.type, model: conn.model,
+          elapsedMs: performance.now() - started, retry: rejectedLimit ? 'halve' : null }));
+        if (!rejectedLimit) throw error;
+        outputLimit = smallerChatOutputLimit(maxTokens);
       } finally {
         if (metered || (sent && !rejectedLimit)) {
           const usage = metered ?? { inputTokens: inputEstimate, outputTokens: Math.ceil((bytes + reasoningChars) / 4) };
@@ -281,9 +330,10 @@ async function runDesign(ctx: RequestContext, id: string, input: Description, sh
     }
   } catch (error) {
     const details = error instanceof AppError ? error.details as { reason?: string } | undefined : undefined;
+    const providerNotReady = error instanceof AiCallError && ([401, 402, 403, 404].includes(error.httpStatus ?? 0) || ['KEY_REJECTED', 'NEEDS_KEY', 'MODEL_NOT_FOUND', 'OVER_BUDGET'].includes(error.failure) || /\b(?:BILLING|insufficient_quota|model_not_found|invalid_api_key)\b/u.test(error.providerHint ?? ''));
     finish(shutdown.aborted ? 'interrupted' : deadline.aborted || (error instanceof AiCallError && error.failure === 'TIMEOUT') ? 'tooLong' :
       details?.reason === 'NAME_IN_PROMPT' ? 'unsafe' :
-      error instanceof AppError && error.code === 'RATE_LIMITED' ? 'budget' : error instanceof AppError ? 'notReady' : 'provider');
+      error instanceof AppError && error.code === 'RATE_LIMITED' ? 'budget' : error instanceof AppError || providerNotReady ? 'notReady' : 'provider');
   }
 }
 
@@ -294,6 +344,7 @@ export function startDesign(ctx: RequestContext, input: Description): Result {
   if (reason) throw new AppError(reason === 'budget' ? 'RATE_LIMITED' : 'FEATURE_DISABLED', 'Theme design is not available', {
     reason: reason === 'noChat' ? 'THEME_DESIGN_NO_CHAT' : reason === 'teacherPicturesOff' ? 'AI_PICTURES_TEACHERS_OFF' : 'THEME_DESIGN_NOT_READY',
   });
+  if (!designMaker(ctx)) throw new AppError('FEATURE_DISABLED', 'Pictures cannot be made yet', { reason: 'THEME_DESIGN_NOT_READY' });
   const runner = active.get(ctx.db);
   if (!runner || runner.abort.signal.aborted) throw new AppError('FEATURE_DISABLED', 'Theme design is not available', { reason: 'THEME_DESIGN_NOT_READY' });
   const id = tx(ctx.db, () => {
@@ -306,7 +357,7 @@ export function startDesign(ctx: RequestContext, input: Description): Result {
     return key;
   });
   const task = new Promise<void>((resolve) => setImmediate(resolve))
-    .then(() => runDesign(ctx, id, input, runner.abort.signal))
+    .then(() => runDesign(ctx, id, input, runner.abort.signal, runner.log))
     .catch(() => { /* The DB may be closing; recovery marks any unfinished state. */ });
   runner.tasks.add(task);
   void task.finally(() => runner.tasks.delete(task));
@@ -320,7 +371,13 @@ export function confirmDesign(ctx: RequestContext, input: z.infer<typeof C.teach
     if (row.state === 'started' && row.startOpId === input.opId) return row.id;
     if (row.state !== 'ready' || !row.resultJson) throw conflict('Review a finished design first', { reason: 'THEME_DESIGN_CHANGED' });
     const { pkg, texts } = row.resultJson;
-    const id = insertThemeBuild(ctx, { ...pkg, key: designKey(ctx.db, pkg.name.en) }, texts, row.id);
+    const maker = designMaker(ctx);
+    const needed = paidThemePictures({ scheme: pkg.scheme ?? 'light' }).length;
+    const blocked = startBlock(ctx, maker, pictureAllowance(ctx, 0), needed);
+    if (blocked === 'waiting' || blocked === 'catalogue') assertThemeRoom(ctx);
+    if (blocked === 'storage') assertThemePictureRoom(ctx, PICTURE_BUDGETS.theme);
+    if (blocked) throw conflict('Review the new picture allowance or connection before making pictures', { reason: 'BUILD_LIMIT_CHANGED' });
+    const id = insertThemeBuild(ctx, { ...pkg, key: freeThemeKey(ctx.db, slug(pkg.name.en)) }, texts, row.id);
     queueBuildPictures(ctx, { id, pictures: ['mascot.idle'], opId: input.opId, version: 1, maker: input.maker });
     ctx.db.update(themeDesigns).set({ state: 'started', startOpId: input.opId, resultJson: null }).where(eq(themeDesigns.id, id)).run();
     return id;

@@ -738,7 +738,7 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
   const [returnNote, setReturnNote] = useState('');
   const [sendingBack, setSendingBack] = useState(false);
   const reviewBuilds = useQuery({ queryKey: ['sensitive', 'theme-builds'], queryFn: () => call(listThemeBuilds, {}),
-    enabled: Boolean(bundleReview?.proposedBy && shownRevision !== null && shownRevision === bundleReview.pendingRevision) });
+    enabled: Boolean(q.data?.themes.some((item) => item.bundle) || bundleReview?.proposedBy), staleTime: 0 });
   const reviewBuild = reviewBuilds.data?.builds.find((b) => b.key === bundleReview?.key && b.savedRevision === shownRevision && b.ownerName);
   const sendBack = async () => {
     if (!returning || sendingBack || !returnNote.trim()) return;
@@ -859,9 +859,10 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
   };
   const themes = q.data?.themes ?? [];
   const changeTheme = async (s: Summary) => {
-    if (!s.revision) return;
+    const revision = s.pendingRevision ?? s.publishedRevision ?? s.revision;
+    if (!revision) return;
     try {
-      const openedBuild = await call(resumeThemeBuild, { key: s.key, revision: s.revision });
+      const openedBuild = await call(resumeThemeBuild, { key: s.key, revision });
       void navigate({ to: '/admin/themes', search: { build: openedBuild.id } });
     } catch (error) {
       const reason = reasonOf(error);
@@ -929,7 +930,8 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
               header: t('themes.col.status'),
               render: (r) => (
                 <>
-                  <StatusWord status={r.status} />
+                  {r.returned ? <p>{t('themeDesign.state.returned')}</p> : <StatusWord status={r.status} />}
+                  {r.returned && r.status === 'enabled' ? <StatusWord status={r.status} /> : null}
                   {/* A teacher's proposal (S27d, D-196): who suggested it, so the administrator can ask before enabling. */}
                   {r.proposedBy ? (
                     <span className="cc-muted" style={{ display: 'block' }} data-testid={`theme-proposed-${r.key}`}>
@@ -955,6 +957,7 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
               header: t('themes.col.actions'),
               render: (r) => {
                 const pending = r.pendingRevision != null;
+                const teacherBuild = reviewBuilds.data?.builds.find((b) => b.key === r.key && (b.teacherOwned || b.ownerName));
                 const published = pending ? r.publishedRevision : null;
                 const exportBundle = (revision?: number) => window.location.assign(urlFor(Th.exportThemeBundle, { key: r.key, ...(revision === undefined ? {} : { revision }) }));
                 return (
@@ -963,8 +966,9 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
                       {pending ? t('themes.bundle.previewPending', { revision: r.revision! }) : t('themes.action.preview')}
                     </Button>
                     {published != null ? <Button size="small" onPress={() => void showPreview(r.key, published)}>{t('themes.bundle.previewPublished', { revision: published })}</Button> : null}
-                    {r.bundle && !isThemeKey(r.key) ? <Button size="small" onPress={() => void changeTheme(r)}>{t('themes.build.changeSaved')}</Button> : null}
-                    {isThemeKey(r.key) ? null : r.status === 'enabled' ? (
+                    {teacherBuild ? <p>{t('themeDesign.teacherOwned', { name: teacherBuild.ownerName ?? t('themeDesign.teacherUnknown') })}</p> : null}
+                    {r.bundle && reviewBuilds.isSuccess && !teacherBuild && !r.returned && !isThemeKey(r.key) ? <Button size="small" onPress={() => void changeTheme(r)}>{t('themes.build.changeSaved')}</Button> : null}
+                    {isThemeKey(r.key) || r.returned && !r.publishedRevision ? null : r.status === 'enabled' ? (
                       <Button size="small" variant="danger-outline" onPress={() => void setStatus(r, false)}>
                         {t('themes.action.disable')}
                       </Button>
@@ -1006,13 +1010,13 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
                 <input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.currentTarget.checked)} />
                 {t('themes.bundle.review')}
               </label>
-              {reviewBuild ? <p>{t('themes.proposedBy', { name: reviewBuild.ownerName ?? '' })} {t('themeDesign.used', { count: reviewBuild.used ?? 0 })}</p> : null}
+              {reviewBuild ? <div><p>{t('themes.proposedBy', { name: reviewBuild.ownerName ?? '' })}</p><p>{t('themeDesign.used', { count: reviewBuild.used ?? 0 })}</p></div> : null}
               <div className="cc-row">
                 <Button variant="primary" isDisabled={!reviewed} onPress={() => void publish(bundleReview)}>{t('themes.bundle.publish', { revision: shownRevision })}</Button>
                 {reviewBuild ? <Button onPress={() => { setReturnNote(''); setReturning({ key: bundleReview.key, revision: shownRevision }); }}>{t('themeDesign.sendBack')}</Button> : null}
               </div>
             </div>
-          ) : linked && shown === cataloguePreviewKey(linked.key) ? (linked.status === 'draft' ? (
+          ) : linked && shown === cataloguePreviewKey(linked.key) ? (linked.status === 'draft' && !linked.returned ? (
             <div className="cc-row" role="group" aria-label={t('themes.preview.decide')} data-testid="theme-preview-decide">
               {isThemeKey(linked.key) ? (
                 <span className="cc-muted">{t('themes.builtinKey')}</span>
@@ -1029,7 +1033,7 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
           ) : (
             // Already decided (by another administrator, or disabled later): say so instead of no buttons at all.
             <p className="cc-muted" data-testid="theme-preview-state">
-              {t(`notifications.admin.themeState.${linked.status}`)}
+              {linked.returned ? t('themeDesign.state.returned') : t(`notifications.admin.themeState.${linked.status}`)}
             </p>
           )) : null}
         />
@@ -1042,7 +1046,7 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
       <Modal title={t('themeDesign.sendBack')} isOpen={returning !== null} dismissable={!sendingBack}
         onOpenChange={(open) => { if (!open && !sendingBack) setReturning(null); }}>
         <form className="cc-stack" onSubmit={(event) => { event.preventDefault(); void sendBack(); }}>
-          <TextArea label={t('themeDesign.returnNote')} value={returnNote} onChange={setReturnNote} maxLength={500} rows={3} autoFocus isRequired />
+          <TextArea label={t('themeDesign.returnNote')} description={t('themeDesign.returnNoteHint')} value={returnNote} onChange={setReturnNote} maxLength={500} rows={3} autoFocus isRequired />
           <DialogActions>
             <Button isDisabled={sendingBack} onPress={() => setReturning(null)}>{t('common.cancel')}</Button>
             <Button type="submit" variant="primary" isDisabled={!returnNote.trim()} isPending={sendingBack}>{t('themeDesign.sendBack')}</Button>

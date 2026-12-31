@@ -112,7 +112,7 @@ function BuildList({ list, reason, error, showDesign }: { showDesign: boolean; l
           return (
             <li key={item.id} className="cc-stack">
               <strong>{name}</strong>
-              {item.ownerName ? <span>{t('themes.proposedBy', { name: item.ownerName })}</span> : null}
+              {item.teacherOwned ? <span>{t('themeDesign.teacherOwned', { name: item.ownerName ?? t('themeDesign.teacherUnknown') })}</span> : null}
               <span>{t('themes.build.count', { ready: item.ready, total: item.total })}</span>
               <div className="cc-row">
                 <a className={buttonClass()} href={Build.themeBuildPath(item.id)} onClick={(event) => {
@@ -191,20 +191,20 @@ function BuildDetail({ id, reason, canMake, onSaved, children, guided }: {
   const { refetch } = query;
   const working = (query.data?.working ?? 0) > 0;
   useEffect(() => {
-    if (!working) return;
+    if (!working && !query.isError) return;
     let timer: ReturnType<typeof setInterval> | undefined;
     const visibility = () => {
       clearInterval(timer);
       if (document.visibilityState !== 'hidden') {
         timer = setInterval(() => {
           if (document.visibilityState !== 'hidden') void refetch({ cancelRefetch: false });
-        }, 3000);
+        }, query.isError ? 6000 : 3000);
       }
     };
     visibility();
     document.addEventListener('visibilitychange', visibility);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', visibility); };
-  }, [working, refetch]);
+  }, [working, refetch, query.isError]);
   return (
     <>
       {!query.data ? <>
@@ -212,8 +212,12 @@ function BuildDetail({ id, reason, canMake, onSaved, children, guided }: {
         <h1 id="theme-build-heading" className="cc-h1">{t('themes.build.heading')}</h1>
       </> : null}
       {children}
-      {query.isError ? <Alert>{buildError(t, query.error)}</Alert> : null}
-      {query.data && guided ? <div className="cc-card cc-stack">
+      {query.isError ? <Alert>{buildError(t, query.error)} <Button onPress={() => void refetch()}>{t('themeDesign.tryAgain')}</Button></Alert> : null}
+      {query.data?.teacherOwned ? <div className="cc-card cc-stack">
+        <h1 id="theme-build-heading" className="cc-h1">{t('themes.build.heading')}</h1>
+        <p>{t('themeDesign.teacherOwned', { name: query.data.ownerName ?? t('themeDesign.teacherUnknown') })}</p>
+        <div><Button onPress={back}>{t('common.back')}</Button></div>
+      </div> : query.data && guided ? <div className="cc-card cc-stack">
         <div><Button onPress={back}>{t('common.back')}</Button></div>
         <h1 id="theme-build-heading" className="cc-h1">{t('themes.build.heading')}</h1>
         <PictureSteps data={{ ...query.data, scheme: query.data.package.scheme === 'dark' ? 'dark' : 'light',
