@@ -30,8 +30,16 @@ function hasShortClass(value: string, labels: ReadonlySet<string>) {
     if (!following) return false;
     const matches = (next: string) => isLabel ? CLASS_WORD.test(next) : labels.has(next);
     const gap = folded.slice(end, following.index);
-    // Bare English "a class" is an article, not a class label. Punctuation makes it explicit.
-    const article = isLabel && word === 'a' && /^\s+$/u.test(gap) && ENGLISH_CLASS.test(following[0]);
+    const original = value.slice(words[i]!.index, end);
+    const before = value.slice(0, words[i]!.index);
+    const sentenceStart = /(?:^|[.!?])\s*$/u.test(before);
+    // English articles are not class labels. Keep explicit labels such as "our A class" and "Class A".
+    const articleBefore = isLabel && (original === 'a' || original === 'A' && sentenceStart) &&
+      /^\s+$/u.test(gap) && ENGLISH_CLASS.test(following[0]);
+    const nextEnd = following.index + following[0].length;
+    const articleAfter = !isLabel && ENGLISH_CLASS.test(word) && value[following.index] === 'a' && following[0] === 'a' &&
+      /^\s+\p{L}/u.test(value.slice(nextEnd));
+    const article = articleBefore || articleAfter;
     if (!article && CLASS_GAP.test(gap) && matches(following[0])) return true;
     const afterSuffix = words[i + 2];
     return gap === "'" && (isLabel ? CASE_END : CLASS_SUFFIX).test(following[0]) &&

@@ -394,7 +394,7 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
     }
   });
 
-  it('offers other mascot poses when the resting mascot is set to No picture', async () => {
+  it('D1 excludes the other mascot poses from paid plans when the resting mascot is left out', async () => {
     const builds = mockThemeBuildEndpoints();
     try {
       const idle = builds.b.pictures.find((p) => p.id === 'mascot.idle')!;
@@ -403,8 +403,9 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
       const user = env.db.select().from(users).where(eq(users.id, s.adminUser.id)).get()!;
       const ctx = { ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } as const };
       const toolEnv = { app: env.app, ctx };
-      expect(await prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' }))
-        .toMatchObject({ pictures: ['mascot.cheer'], waiting: false });
+      await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow('No picture');
+      await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, pictures: ['mascot.cheer'] })).rejects.toThrow('No picture');
+      expect((await prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'missing' })).pictures).not.toContain('mascot.cheer');
       idle.choice = 'base';
       await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow('resting mascot is missing');
       Object.assign(idle, { state: 'failed', failure: 'unusable' });

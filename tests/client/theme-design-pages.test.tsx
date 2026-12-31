@@ -378,6 +378,62 @@ it('THM-10 C4: remaking a finished pattern cannot spend the last picture needed 
   expect(api).not.toHaveBeenCalled();
 });
 
+it('THM-10 D2: a left-out texture does not get the last picture; restarting the mascot counts it once', async () => {
+  const user = userEvent.setup();
+  wrap(changePictures({ ...extraWordsBuild, left: { ...extraWordsBuild.left, today: 2 }, pictures: [
+    { ...extraWordsBuild.pictures[0]!, choice: 'none', sha: null }, extraWordsBuild.pictures[2]!,
+    { ...extraWordsBuild.pictures[2]!, id: 'texture', choice: 'none' },
+  ] }), 'en');
+  openExtraWords();
+  const pay = screen.getByRole('button', { name: en['themeDesign.retryOne'] });
+  expect(pay).toHaveProperty('disabled', false);
+  await user.selectOptions(screen.getByRole('combobox', { name: en['themeDesign.editPictures'] }), 'texture');
+  cleanup();
+  wrap(changePictures({ ...extraWordsBuild, left: { ...extraWordsBuild.left, today: 1 }, pictures: [
+    ...extraWordsBuild.pictures, { ...extraWordsBuild.pictures[2]!, id: 'texture', choice: 'none' },
+  ] }), 'en');
+  openExtraWords();
+  await user.selectOptions(screen.getByRole('combobox', { name: en['themeDesign.editPictures'] }), 'texture');
+  expect(screen.getByRole('button', { name: en['themeDesign.retryOne'] })).toHaveProperty('disabled', true);
+});
+
+it('THM-10 D5/D6: explains the borrowed poses and does not sell one while the resting mascot is left out', async () => {
+  const user = userEvent.setup();
+  wrap(changePictures({ ...extraWordsBuild, pictures: [
+    { ...extraWordsBuild.pictures[0]!, choice: 'none' }, ...extraWordsBuild.pictures.slice(1),
+    { ...extraWordsBuild.pictures[2]!, id: 'mascot.cheer' },
+  ] }), 'en');
+  openExtraWords();
+  await user.selectOptions(screen.getByRole('combobox', { name: en['themeDesign.editPictures'] }), 'mascot.cheer');
+  expect(screen.getByText(en['themeDesign.baseMascotElsewhere'])).toBeTruthy();
+  expect(screen.getByText(en['themeDesign.poseNeedsMascot'])).toBeTruthy();
+  expect(screen.getByRole('button', { name: en['themeDesign.retryOne'] })).toHaveProperty('disabled', true);
+});
+
+it('THM-10 D7: picture selection retains drafts and a lost paid reply stays an error', async () => {
+  const user = userEvent.setup();
+  const saved = { ...extraWordsBuild, pictures: [{ ...extraWordsBuild.pictures[0]!, note: 'a new scarf' }, ...extraWordsBuild.pictures.slice(1)] };
+  function Sample() {
+    const [build, update] = useState(extraWordsBuild);
+    return <PictureChanges build={build} update={update} refresh={async () => update(saved)} disabled={false}
+      steps={(dirty) => <span data-testid="dirty">{String(dirty)}</span>} />;
+  }
+  api.mockRejectedValueOnce(new TypeError('lost reply'));
+  wrap(<Sample />, 'en');
+  const field = openExtraWords();
+  const picker = screen.getByRole('combobox');
+  fireEvent.change(field, { target: { value: 'a new scarf' } });
+  await user.selectOptions(picker, 'pattern');
+  expect(field.value).toBe('');
+  expect(screen.getByTestId('dirty').textContent).toBe('true');
+  await user.selectOptions(picker, 'mascot.idle');
+  expect(field.value).toBe('a new scarf');
+  await user.click(screen.getByRole('button', { name: en['themeDesign.retryOne'] }));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBeTruthy());
+  expect(screen.getByRole('status').textContent).not.toBe(en['common.saved']);
+  expect(api).toHaveBeenCalledTimes(1);
+});
+
 it('THM-10 C5: a choice save is not unsaved words; stale words disable payment', async () => {
   const queue = vi.fn();
   let finish!: (data: B.TeacherBuild) => void;

@@ -422,6 +422,7 @@ the return note. It can show sent-back themes as waiting again and let an admini
 Earlier S61 builds treat teachers’ builds as the administrators’ own. Older code also has no My themes page
 or design jobs. Restore the pre-migration backup as above;
 if an older app has already started against the newer database, do not act on theme proposals there.
+Code before the S61 mascot-choice fix also refuses saved themes that leave out some poses and borrow the others. Restore the matching backup rather than keeping those newer rows.
 
 **Rolling back to `74067ee` without restoring the database (theme packages).** This build accepts only
 `explorer`, `animals` and `classroom` as package bases. A package on any newer base can make its Themes

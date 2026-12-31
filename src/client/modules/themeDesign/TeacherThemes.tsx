@@ -49,10 +49,11 @@ function PictureGallery({ build }: { build: B.TeacherBuild }) {
 }
 
 function remakeNeeds(build: B.TeacherBuild, picture: string) {
-  if (!build.pictures.find((p) => p.id === picture)?.sha) return 1;
+  const selected = build.pictures.find((p) => p.id === picture);
+  if (!selected?.sha && selected?.choice !== 'none') return 1;
   const pictures = picture === 'mascot.idle' ? build.pictures.map((p) => p.id === picture ? { ...p, choice: 'own' as const } : p) : build.pictures;
   const { other, mascotDone } = B.guidedPictures(pictures, build.look);
-  return 1 + other.length + Number(!mascotDone);
+  return 1 + other.length + Number(!mascotDone && picture !== 'mascot.idle');
 }
 
 export function PictureChanges({ build, refresh, update, disabled, showEditor = true, steps }: {
@@ -61,7 +62,9 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
 }) {
   const { t } = useI18n();
   const [picture, setPicture] = useState('mascot.idle');
-  const [edit, setEdit] = useState<{ note: string; was: string } | null>(null);
+  const [edits, setEdits] = useState<Record<string, { note: string; was: string }>>({});
+  const edit = edits[picture];
+  const clearEdit = (id: string) => setEdits(({ [id]: _removed, ...rest }) => rest);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
@@ -73,19 +76,22 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
   const conflict = Boolean(dirty && edit?.was !== stored);
   const needed = remakeNeeds(build, picture);
   const limit = B.pictureLimitBlock(build.left, needed);
-  const previous = useRef({ picture, stored });
+  const idleLeftOut = build.pictures.some((p) => p.id === 'mascot.idle' && p.choice === 'none');
+  const blockedPose = B.poseSkipped(picture, idleLeftOut ? 'none' : undefined);
+  const basePose = idleLeftOut && build.pictures.some((p) => B.poseSkipped(p.id, 'none') && p.choice !== 'none');
+  const anyDirty = build.pictures.some((p) => edits[p.id] && edits[p.id]!.note.trim() !== (p.note ?? ''));
   useEffect(() => {
-    const changed = previous.current.picture === picture && previous.current.stored !== stored;
-    previous.current = { picture, stored };
-    // A trimmed match alone is not a save: the next keystroke may turn a space into part of the note.
-    if (changed && edit && !dirty) {
-      setMessage(t('common.saved'));
-      setEdit(null);
-    }
-  }, [dirty, edit, picture, stored, t]);
+    // Only a changed stored value can acknowledge a lost reply. Keep the request's error.
+    const applied = build.pictures.filter((p) => {
+      const draft = edits[p.id];
+      return draft && draft.was !== (p.note ?? '') && draft.note.trim() === (p.note ?? '');
+    });
+    if (applied.length) setEdits((current) => Object.fromEntries(Object.entries(current)
+      .filter(([id, draft]) => !applied.some((p) => p.id === id && edits[id] === draft))));
+  }, [build.pictures, edits]);
   const unavailable = disabled || busy || Boolean(build.working);
   const change = async (action: 'note' | 'none' | 'own' | 'pay') => {
-    if (locked.current || unavailable || action === 'pay' && (limit || conflict)) return;
+    if (locked.current || unavailable || action === 'pay' && (limit || conflict || blockedPose)) return;
     locked.current = true;
     setBusy(true);
     setMessage('');
@@ -96,7 +102,7 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
         current = await call(B.teacherUpdateBuildPicture, { id: build.id, picture,
           ...(dirty ? { note: note.trim(), was: edit?.was } : {}), ...(choice ? { choice } : {}) });
         update(current);
-        if (dirty) setEdit(null);
+        if (dirty) clearEdit(picture);
       }
       if (action === 'pay') {
         const blocked = B.pictureLimitBlock(current.left, remakeNeeds(current, picture));
@@ -115,19 +121,20 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
     }
   };
   return <>
-    {steps?.(showEditor && dirty, busy)}
+    {steps?.(showEditor && anyDirty, busy)}
+    {basePose ? <p>{t('themeDesign.baseMascotElsewhere')}</p> : null}
     {showEditor ? <details className="cc-disclosure">
     <summary>{t('themeDesign.editPictures')}</summary>
     <div className="cc-stack">
       <Select label={t('themeDesign.editPictures')} value={picture}
         items={B.paidThemePictures(build.look).map((id) => ({ id, label: pictureLabel(t, id) }))}
-        onChange={(id) => { if (!locked.current) { setPicture(id); setEdit(null); setMessage(''); } }} />
+        onChange={(id) => { if (!locked.current) { setPicture(id); setMessage(''); } }} />
       <TextArea label={t('themeDesign.pictureNote')} description={t('themeDesign.noNames')} value={note} isReadOnly={unavailable} onChange={(value) => {
-        setEdit({ note: value, was: edit?.was ?? stored });
+        setEdits((current) => ({ ...current, [picture]: { note: value, was: edit?.was ?? stored } }));
       }} maxLength={B.BUILD_TEXT_LIMITS.note} rows={2} />
       <div className="cc-row">
         <Button isDisabled={unavailable || !dirty} onPress={() => void change('note')}>{t('common.save')}</Button>
-        {dirty ? <Button isDisabled={busy} onPress={() => { setEdit(null); setMessage(''); }}>
+        {dirty ? <Button isDisabled={busy} onPress={() => { clearEdit(picture); setMessage(''); }}>
           {t('themeDesign.discardWords')}
         </Button> : null}
         <Button isDisabled={unavailable} onPress={() => void change('none')}>{t('themeDesign.noPicture')}</Button>
@@ -136,7 +143,8 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
       <PictureAllowance left={build.left} />
       {build.maker && limit ? <p>{needed > 1 && !B.pictureLimitBlock(build.left, 1) ? t('themeDesign.remakePictureNeedsRoom') + ' ' : ''}{t(`themeDesign.blocked.${limit}`)}</p> : null}
       {conflict ? <p>{t('themeDesign.wordsChanged')}</p> : null}
-      <div><Button isDisabled={unavailable || !build.maker || Boolean(limit) || conflict}
+      {blockedPose ? <p>{t('themeDesign.poseNeedsMascot')}</p> : null}
+      <div><Button isDisabled={unavailable || !build.maker || Boolean(limit) || conflict || blockedPose}
         onPress={() => void change('pay')}>{t('themeDesign.retryOne')}</Button></div>
       {message ? <p role="status">{message}</p> : null}
     </div>

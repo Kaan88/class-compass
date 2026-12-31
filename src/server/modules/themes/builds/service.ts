@@ -414,6 +414,10 @@ export function queueBuildPictures(ctx: RequestContext, input: In<typeof C.makeB
     const active = new Map(ctx.db.select().from(themeBuildJobs).where(and(eq(themeBuildJobs.buildId, build.id),
       inArray(themeBuildJobs.state, WORKING))).all().map((job) => [job.picture, job.seq]));
     const pictures = picturesOf(ctx.db, build.id);
+    if (user.role === 'teacher' && !requested.includes('mascot.idle') &&
+        requested.some((p) => C.poseSkipped(p, pictures.get('mascot.idle')?.choice))) {
+      throw invalid('This picture is not offered for this theme', { reason: 'BUILD_PICTURE_NOT_OFFERED' });
+    }
     const guard = promptGuard(ctx.db);
     const words = textWords(build.textsJson);
     guard(words);

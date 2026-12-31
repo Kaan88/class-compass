@@ -547,12 +547,12 @@ it('THM-10 N7/C3: checks one-character class references before dispatch and corr
   const classIds = env.db.select({ id: classes.id }).from(classes).all();
   env.db.update(classes).set({ name: 'A' }).where(eq(classes.id, classIds[0]!.id)).run();
   env.db.update(classes).set({ name: '3' }).where(eq(classes.id, classIds[1]!.id)).run();
-  for (const description of ['Class-A', 'Class A', 'A sınıfı', 'Sınıf: A', 'sınıf (A)', 'class: A', '3 class', '“a” SINIFINDA', "ŞUBESİNDEN 'A'", "A’nın sınıfı", "A'class", '3 sınıf']) {
+  for (const description of ['Class-A', 'Class A', 'our A class', 'A sınıfı', 'Sınıf: A', 'sınıf (A)', 'class: A', '3 class', '“a” SINIFINDA', "ŞUBESİNDEN 'A'", "A’nın sınıfı", "A'class", '3 sınıf']) {
     expect((await school.teacherA.post(TEACHER + '/design', { ...WORDS, description })).status, description).toBe(400);
   }
   expect(hooks.chat).not.toHaveBeenCalled();
   const guard = promptGuard(env.db, { singleLetterLabels: false });
-  for (const text of ['A class', 'a class', 'A classes', 'a classes', 'a classy jazz club', 'A classroom', 'a classical garden', 'a sınıflandırma']) {
+  for (const text of ['A class', 'a class', 'A classes', 'a classes', 'Look here. A class in a harbour', 'For my class: a quiet harbour', 'a classy jazz club', 'A classroom', 'a classical garden', 'a sınıflandırma']) {
     expect(() => guard([text]), text).not.toThrow();
   }
   env.db.update(classes).set({ name: 'B' }).where(eq(classes.id, classIds[0]!.id)).run();
@@ -562,7 +562,7 @@ it('THM-10 N7/C3: checks one-character class references before dispatch and corr
   const classText = 'A sınıfına bir bahçe';
   hooks.chat.mockImplementationOnce(modelReply({ ...clean, mascot: { ...clean.mascot, tr: classText },
     texts: { ...clean.texts, scene: '3 small boats' } })).mockImplementationOnce(modelReply(clean));
-  const { id } = await ok(school.teacherA.post(TEACHER + '/design', { ...WORDS, description: 'A fox in a garden for a class.' }));
+  const { id } = await ok(school.teacherA.post(TEACHER + '/design', { ...WORDS, description: 'For my class: a quiet harbour. A class in a garden for a class.' }));
   const ready = await finishDesign(id);
   expect(ready.state).toBe('ready');
   const correctionBody = hooks.chat.mock.calls[1]![0].messages[0]!.content;

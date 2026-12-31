@@ -253,6 +253,8 @@ export const en = {
   'themeDesign.changed': "This theme changed. Check the latest pictures and try again.",
   'themeDesign.wordsChanged': "The saved words changed elsewhere. Keep a copy of your changes if you need them, then discard them to see the saved words.",
   'themeDesign.remakePictureNeedsRoom': "Remaking this picture would leave too few pictures for the rest of the theme.",
+  'themeDesign.poseNeedsMascot': "Choose a resting mascot before making other poses.",
+  'themeDesign.baseMascotElsewhere': "The base theme’s mascot can still appear in other poses.",
   'themeDesign.adminBlocked.build': "The limit for one theme is too low. You can raise it.",
   'themeDesign.adminBlocked.todayLimit': "The school’s daily picture limit is too low. You can raise it.",
   'themeDesign.adminBlocked.monthLimit': "The school’s monthly picture limit is too low. You can raise it.",

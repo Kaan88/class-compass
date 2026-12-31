@@ -255,13 +255,16 @@ export const ThemeLook = z.object({
   letters: Typography, frame: ThemeOutlineSchema.nullable(),
   sounds: Sounds, scheme: z.enum(['light', 'dark']),
 });
+export const poseSkipped = (picture: string, idleChoice: BuildPicture['choice'] | null | undefined) =>
+  idleChoice === 'none' && picture !== 'mascot.idle' && picture.startsWith('mascot.');
+
 type WorkPicture = Pick<BuildPicture, 'id' | 'choice' | 'sha' | 'attempts'>;
 /** Same completeness rule on the guided pages and in the teacher's list. */
 export function guidedPictures<T extends WorkPicture>(pictures: T[], look: { scheme: 'light' | 'dark' }) {
   const idle = pictures.find((p) => p.id === 'mascot.idle');
   const mascotDone = Boolean(idle?.sha) || idle?.choice === 'none';
   const other = pictures.filter((p) => p.id !== 'mascot.idle' && !DERIVED_PICTURES.includes(p.id) &&
-    pictureOffered(p.id, look) && p.choice !== 'none' && !p.sha && !(idle?.choice === 'none' && p.id.startsWith('mascot.')));
+    pictureOffered(p.id, look) && p.choice !== 'none' && !p.sha && !poseSkipped(p.id, idle?.choice));
   const confirmed = pictures.some((p) => !DERIVED_PICTURES.includes(p.id) && p.id !== 'mascot.idle' && (p.attempts > 0 || p.sha));
   return { mascotDone, other, confirmed };
 }

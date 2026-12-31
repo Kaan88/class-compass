@@ -482,10 +482,10 @@ export function buildFailureWords(p: Pick<B.BuildPicture, 'id' | 'failure'>, loc
   return translate(locale, `themes.build.failure.${tag}`);
 }
 
-export const outstandingBuildPictures = (b: B.ThemeBuild) => b.pictures.filter((p) =>
-  B.BUILD_PICTURES.includes(p.id) && !B.DERIVED_PICTURES.includes(p.id) &&
-  B.pictureOffered(p.id, { scheme: b.package.scheme === 'dark' ? 'dark' : 'light' }) && p.choice !== 'none' && !p.sha,
-);
+export function outstandingBuildPictures(b: B.ThemeBuild) {
+  const { mascotDone, other } = B.guidedPictures(b.pictures, { scheme: b.package.scheme === 'dark' ? 'dark' : 'light' });
+  return mascotDone ? other : b.pictures.filter((p) => p.id === 'mascot.idle').concat(other);
+}
 
 const describeBuild = (b: B.ThemeBuild, locale: Locale) => ({
   ...summarizeBuild(b),
@@ -603,7 +603,7 @@ export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promis
     throw new AppError('VALIDATION', buildErrors.BUILD_PICTURE_NOT_OFFERED);
   }
   const offered = b.pictures.filter((p) => B.BUILD_PICTURES.includes(p.id) && !derived(p.id) && !busyPicture(p) &&
-    B.pictureOffered(p.id, look) &&
+    B.pictureOffered(p.id, look) && !B.poseSkipped(p.id, requested?.has('mascot.idle') ? 'own' : idle?.choice) &&
     ('group' in input ? p.choice !== 'none' && inGroup(p, input.group) : requested?.has(p.id)));
   const waiting = idle?.choice !== 'none' && !idle?.sha && (!idle || !busyPicture(idle)) && offered.some((p) => B.needsIdleMascot(p.id));
   const eligible = offered.filter((p) => !waiting || !B.needsIdleMascot(p.id));

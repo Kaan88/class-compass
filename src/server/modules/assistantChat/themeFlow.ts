@@ -113,6 +113,7 @@ function savedWarnings(ctx: RequestContext, b: B.ThemeBuild): string[] {
   const { locale } = requireUser(ctx);
   return warnings.flatMap((warning) => {
     if (warning?.code === 'BUILD_REUSE_IDLE_MASCOT') return [translate(locale, 'themes.issue.BUILD_REUSE_IDLE_MASCOT')];
+    if (warning?.code === 'BUILD_PARTIAL_MASCOT') return [translate(locale, 'themes.issue.BUILD_PARTIAL_MASCOT')];
     if (warning?.code === 'BUILD_GROUND_LEFT_OUT') {
       const slot: unknown = warning.params?.slot;
       if (slot === 'pattern' || slot === 'texture' || slot === 'topBand') {
@@ -125,7 +126,9 @@ function savedWarnings(ctx: RequestContext, b: B.ThemeBuild): string[] {
 
 function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   const { locale } = requireUser(ctx);
-  const offered = b.pictures.filter((p) => B.pictureOffered(p.id, { scheme: b.package.scheme === 'dark' ? 'dark' : 'light' }));
+  const idleChoice = b.pictures.find((p) => p.id === MASCOT)?.choice;
+  const offered = b.pictures.filter((p) => !B.poseSkipped(p.id, idleChoice) &&
+    B.pictureOffered(p.id, { scheme: b.package.scheme === 'dark' ? 'dark' : 'light' }));
   const decisions = decidedPictures(ctx.db, b.id);
   const pending = outstandingBuildPictures(b);
   const idle = offered.find((p) => p.id === MASCOT);

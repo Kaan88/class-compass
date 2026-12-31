@@ -250,6 +250,8 @@ export const tr = {
   'themeDesign.changed': "Tema değişti. Güncel resimleri kontrol edip yeniden deneyin.",
   'themeDesign.wordsChanged': "Kayıtlı ek tarif başka bir yerde değişti. Gerekirse yazdıklarınızı kopyalayın. Kayıtlı tarifi görmek için düzenlemenizi geri alın.",
   'themeDesign.remakePictureNeedsRoom': "Bu resmi yeniden yaparsanız temanın geri kalanı için yeterli resim hakkı kalmaz.",
+  'themeDesign.poseNeedsMascot': "Diğer pozları yapmadan önce maskotun dinlenme pozunu seçin.",
+  'themeDesign.baseMascotElsewhere': "Temel temanın maskotu diğer pozlarda görünmeye devam edebilir.",
   'themeDesign.adminBlocked.build': "Tema başına resim sınırı çok düşük. Bu sınırı artırabilirsiniz.",
   'themeDesign.adminBlocked.todayLimit': "Okulun günlük resim sınırı çok düşük. Bu sınırı artırabilirsiniz.",
   'themeDesign.adminBlocked.monthLimit': "Okulun aylık resim sınırı çok düşük. Bu sınırı artırabilirsiniz.",
