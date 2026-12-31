@@ -24,7 +24,9 @@ function conditional<T>(data: T, { req, reply }: { req: FastifyRequest; reply: F
 export function registerThemeBuildRoutes(app: FastifyInstance, deps: AppDeps) {
   const stop = startThemeBuildRunner(deps, (code, detail) => app.log.warn({ code, ...detail }, 'theme build'));
   app.addHook('onClose', stop);
-  app.addHook('onClose', registerDesignRunner(deps, (failure) => app.log.warn({ assistantProviderFailure: failure }, 'theme design provider call failed')));
+  app.addHook('onClose', registerDesignRunner(deps,
+    (failure) => app.log.warn({ assistantProviderFailure: failure }, 'theme design provider call failed'),
+    (event) => app.log.warn({ themeDesignFailure: event }, 'theme design failed')));
   route(app, deps, D.adminDesignAvailability, designAvailability);
   route(app, deps, D.teacherDesignAvailability, designAvailability);
   route(app, deps, D.adminDesign, startDesign);
