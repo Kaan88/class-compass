@@ -3933,6 +3933,7 @@ export const tr = {
   'lessonFillIn.unlockSave': 'Kilidi aç ve kaydet',
   'lessonFillIn.keptInTeacherMenu': 'Önceki kaydetme denemeniz bu cihazda saklanıyor. Gözden geçirmek için öğretmen menüsünü açın.',
   'lessonFillIn.closedReview': 'Bu ders zaten bitti. Buradaki sonuçları {until} gününün sonuna kadar kaydedebilirsiniz. Diğer kayıtlar değişmeyecek.',
+  'lessonFillIn.closedReviewUnsavable': 'Ders bittiği için şu yanıtlar artık kaydedilemez: {steps}. Bu kaydetme denemesini cihazdan silebilirsiniz.',
   'summary.partiallySaved': 'Bazı yanıtlar kaydedilmedi.',
   'summary.ended': 'Ders bitti',
   'summary.secretUnversionedNotSaved': 'Bazı Gizli Öğrenci sonuçları, son kaydedilen yanıtlarla karşılaştırılamadığı için kaydedilmedi.',

@@ -159,7 +159,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.each(['display', 'teacher menu'] as const)('LES-3/4: Use the saved answer after the phone closed the lesson clears Needs attention (%s)', async (where) => {
+it.each(['display', 'teacher menu', 'switch class before saving'] as const)('LES-3/4: Use the saved answer after the phone closed the lesson clears Needs attention (%s)', async (where) => {
   const { Client, makeEnv } = await import('../helpers.ts');
   const { addStudent, buildSchool, ok } = await import('../school-fixture.ts');
   const env = await makeEnv();
@@ -207,8 +207,14 @@ it.each(['display', 'teacher menu'] as const)('LES-3/4: Use the saved answer aft
       const [draft, setDraft] = useState<Draft | null>({ secretStudents: {
         outcomes: [{ selectionId, expectedRevision: null, outcome: 'goal_met', note: 'Draft on display' }],
       } });
-      return <EndLessonFlow context={{ ...context, id: contextId }} lesson={lesson} live={false} part="cover"
-        draft={draft} onDraft={(fn) => setDraft((d) => fn(d))} onCancel={() => {}} onQueued={() => {}} onEnded={onEnded} />;
+      const [shown, setShown] = useState(true);
+      const [decisions] = useState<import('../../src/client/modules/lessons/EndLesson.tsx').EndDecisions>(() => new Map());
+      return <>
+        <button type="button" onClick={() => setShown((value) => !value)}>Switch class</button>
+        {shown ? <EndLessonFlow context={{ ...context, id: contextId }} lesson={lesson} live={false} part="cover"
+          draft={draft} reviewDecisions={decisions} restoredEnds={realBox?.getStatus().rejected.map((op) => op.opId) ?? []}
+          onDraft={(fn) => setDraft((d) => fn(d))} onCancel={() => {}} onQueued={() => {}} onEnded={onEnded} /> : null}
+      </>;
     }
     const display = wrap('en', <Display />);
     press(en['lesson.cover.continue']);
@@ -224,7 +230,13 @@ it.each(['display', 'teacher menu'] as const)('LES-3/4: Use the saved answer aft
     }
     expect(card.textContent).toContain(note);
     fireEvent.click(within(card).getByRole('button', { name: en['secret.review.useSavedFor'].replace('{name}', 'Ece Deniz Kaya') }));
-    press(where === 'display' ? en['lesson.saveAndEnd'] : en['common.save']);
+    if (where === 'switch class before saving') {
+      const switchClass = screen.getByRole('button', { name: 'Switch class' });
+      fireEvent.click(switchClass);
+      fireEvent.click(switchClass);
+      press(en['lesson.cover.continue']);
+    }
+    press(where === 'teacher menu' ? en['common.save'] : en['lesson.saveAndEnd']);
     await waitFor(() => expect(onEnded).toHaveBeenCalled());
     expect(accepted).toHaveBeenCalledWith(expect.objectContaining({ type: 'lesson.end' }), expect.objectContaining({ result: expect.objectContaining({ notApplied: [] }) }));
     await waitFor(() => expect(realBox?.getStatus().rejected).toEqual([]));
@@ -657,6 +669,25 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       expect(screen.getByDisplayValue('Draft note')).toBeTruthy();
       expect(screen.getByDisplayValue('Keep my reflection')).toBeTruthy();
       expect(retried).toEqual([]);
+      expect(queued).toEqual([]);
+    });
+
+    it('LES-3: closed review names unsavable steps and deletes only after explicit confirmation (F2)', async () => {
+      const lesson = lessonWith(ALL, { status: 'ended', endedAt });
+      await refuse('SECRET_ANSWER_CHANGED');
+      const source = status.rejected[0]!;
+      queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [], toFinish: [] });
+      replies.set('/api/teacher/lessons/:lessonId/fill-in', fillInData(lesson, { teacherPartOnly: false, closedReview: true }));
+      replies.set('/api/teacher/lessons/:lessonId/fill-in/secret', { state: secret, reveal: savedReveal });
+      wrap(locale, <LessonNotices />);
+      fireEvent.click(screen.getByRole('button', { name: m['lesson.endReview'] }));
+      await screen.findByText(m['lessonFillIn.closedReviewUnsavable'].replace('{steps}', m['reflection.title']));
+      fireEvent.click(screen.getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
+      expect(dismissed).toEqual([]);
+      expect(screen.getByText(m['lessonFillIn.deleteKeptConfirm'])).toBeTruthy();
+      skew += PRESS_GUARD_MS;
+      fireEvent.click(screen.getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
+      await waitFor(() => expect(dismissed).toEqual([source.opId]));
       expect(queued).toEqual([]);
     });
 

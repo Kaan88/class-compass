@@ -256,12 +256,30 @@ describe('classification (D-161)', () => {
       .toBe("[name]'a sor, [name]'ın ödevi, [name]'in ödevi, [name]'ın ödevi");
   });
 
+  it('DAT-4: erasure removes lower-case common words alongside another part of the same name (F3)', () => {
+    const rows = ['Ali Can Kaya', 'Elif Su Demir', 'Deniz Ay Eren'].map((fullName, id) => ({ id: String(id), fullName, givenNames: null, familyName: null }));
+    const original = 'ali can bugün; elif su; can kaya; ali su; ali, can use; elif\nsu; ayda iki kez; suya at; you can use';
+    expect(new NameScrubber(rows, 'erasure').scrub(original, () => null))
+      .toBe('[name] [name] bugün; [name] [name]; [name] [name]; [name] su; [name], can use; [name]\nsu; ayda iki kez; suya at; you can use');
+    expect(new NameScrubber(rows).scrub(original, () => null))
+      .toBe('[name] can bugün; [name] su; can [name]; [name] su; [name], can use; [name]\nsu; ayda iki kez; suya at; you can use');
+  });
+
   it('DAT-4: erasure removes adjacent numbers on the same line across light punctuation', () => {
     const rows = [{ id: 'a', fullName: 'Elif Kaya', givenNames: null, familyName: null, studentNumber: '123' }];
     const scrubber = new NameScrubber(rows, 'erasure');
     const scrub = (s: string) => scrubber.scrub(s, () => null);
     for (const [text, expected] of [
       ['Elif Kaya (123)', '[name] ([student no.])'],
+      ['Elif Kaya - 123', '[name] - [student no.]'],
+      ['Elif Kaya: 123', '[name]: [student no.]'],
+      ['(123) Elif Kaya', '([student no.]) [name]'],
+      ['123, Elif Kaya', '[student no.], [name]'],
+      ['123: Elif Kaya', '[student no.]: [name]'],
+      ['123 – Elif Kaya', '[student no.] – [name]'],
+      ['**Elif Kaya** (123)', '**[name]** ([student no.])'],
+      ['123; *Elif Kaya*', '[student no.]; *[name]*'],
+      ['**Elif Kaya**: 123:45; 10:123 - **Elif Kaya**', '**[name]**: 123:45; 10:123 - **[name]**'],
       ['Elif Kaya, 123', '[name], [student no.]'],
       ['123 - Elif Kaya', '[student no.] - [name]'],
       ['123. Elif Kaya', '[student no.]. [name]'],

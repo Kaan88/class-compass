@@ -114,6 +114,8 @@ export class NameScrubber {
   private numbers = new Set<string>();
   private adjacentNumber: { before: RegExp; after: RegExp } | undefined;
   private erasure: boolean;
+  private nextName: RegExp | null;
+  private horizontal = /[\p{Zs}\t]+/uy;
   constructor(rows: ReadonlyArray<StudentNameParts & { id: string }>, mode: 'privacy' | 'erasure' = 'privacy') {
     this.erasure = mode === 'erasure';
     const add = (key: string, id: string, full: boolean) => {
@@ -131,15 +133,16 @@ export class NameScrubber {
     const keys = [...this.entries.keys()].sort((a, b) => b.length - a.length).map((k) => escapeRe(k).replace(/ /gu, '\\s+'));
     const suffix = this.erasure ? `['’]?${ERASURE_SUFFIX}` : SUFFIX;
     this.re = keys.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${keys.join('|')})(${suffix})?(?![\\p{L}\\p{N}])`, 'gu') : null;
+    this.nextName = this.erasure && this.re ? new RegExp(this.re.source, 'uy') : null;
     if (this.erasure && this.numbers.size) {
       const numbers = [...this.numbers].filter((n) => /^\p{N}+$/u.test(n)).map(escapeRe).join('|');
       // Horizontal space and at most one separator. Anchor to the name edge, and never take
       // a piece of a date, time or decimal. Neither separator can consume digits or a line break.
       const h = '[\\p{Zs}\\t]';
-      const gap = (punctuation: string) => `(?:${h}+|${h}*[${punctuation}]${h}*)`;
+      const gap = `(?:${h}+|${h}*[|.,:;()–-]${h}*)`;
       if (numbers) this.adjacentNumber = {
-        before: new RegExp(`(?<![\\p{L}\\p{N}]|\\p{N}[-./:,])(?:${numbers})(${gap('|.-')})(?![\\s\\S])`, 'u'),
-        after: new RegExp(`^(${gap(',|(')})(?:${numbers})(?![\\p{L}\\p{N}]|[-./:,]\\p{N})`, 'u'),
+        before: new RegExp(`(?<![\\p{L}\\p{N}]|\\p{N}[-./:,])(?:${numbers})(${gap}\\**)(?![\\s\\S])`, 'u'),
+        after: new RegExp(`(\\**${gap})(?:${numbers})(?![\\p{L}\\p{N}]|[-./:,]\\p{N})`, 'uy'),
       };
     }
   }
@@ -151,6 +154,7 @@ export class NameScrubber {
     const folded = foldSameLength(src);
     let out = '';
     let last = 0;
+    let previous: { end: number; ids: Set<string> } | undefined;
     this.re.lastIndex = 0;
     for (let m = this.re.exec(folded); m; m = this.re.exec(folded)) {
       const e = this.entries.get(m[1]!.replace(/\s+/gu, ' '));
@@ -158,20 +162,23 @@ export class NameScrubber {
       const first = src[m.index]!;
       const lower = first === first.toLocaleLowerCase('tr-TR') && first !== first.toLocaleUpperCase('tr-TR');
       const suffix = m[2] ? src.slice(m.index + m[1]!.length, m.index + m[0].length) : '';
+      const end = m.index + m[0].length;
       if (!e.full && lower) {
         const common = COMMON_WORD_NAMES.has(m[1]!);
         if (!this.erasure && (suffix || common)) continue;
         // Erasure cannot be undone: "can", "ayda" and "suya" stay ordinary words unless an apostrophe marks a name.
         if (this.erasure && common && !/^['’]/u.test(suffix)) {
           const word = src.slice(m.index, m.index + m[0].length);
-          if (word === word.toLocaleLowerCase('tr-TR')) continue;
+          if (word === word.toLocaleLowerCase('tr-TR') && !this.besideName(src, folded, m.index, end, e.ids, previous)) continue;
         }
       }
       const one = e.ids.size === 1 ? [...e.ids][0]! : null;
       const replacement = (e.full && one ? label(one) : null) ?? NAME_WITHHELD;
       const prefix = src.slice(last, m.index);
-      const end = m.index + m[0].length;
-      const after = this.adjacentNumber?.after.exec(src.slice(end));
+      previous = { end, ids: e.ids };
+      const afterPattern = this.adjacentNumber?.after;
+      if (afterPattern) afterPattern.lastIndex = end;
+      const after = afterPattern?.exec(src);
       const ending = this.erasure ? suffix.replace(/^['’]/u, '') : suffix;
       out += (this.adjacentNumber ? prefix.replace(this.adjacentNumber.before, (_, space: string) => NUMBER_WITHHELD + space) : prefix)
         + replacement + (ending ? `'${ending}` : '')
@@ -179,6 +186,24 @@ export class NameScrubber {
       last = end + (after?.[0].length ?? 0);
     }
     return last === 0 ? src : out + src.slice(last);
+  }
+
+  /** Only spaces and a matched part of the very same name can turn a common word into a name. */
+  private besideName(src: string, folded: string, start: number, end: number, ids: Set<string>, previous?: { end: number; ids: Set<string> }): boolean {
+    const same = (other: Set<string>) => [...ids].some((id) => other.has(id));
+    if (previous && same(previous.ids)) {
+      this.horizontal.lastIndex = previous.end;
+      if (this.horizontal.test(src) && this.horizontal.lastIndex === start) return true;
+    }
+    this.horizontal.lastIndex = end;
+    if (!this.nextName || !this.horizontal.test(src)) return false;
+    this.nextName.lastIndex = this.horizontal.lastIndex;
+    const next = this.nextName.exec(folded);
+    if (!next) return false;
+    const entry = this.entries.get(next[1]!.replace(/\s+/gu, ' '));
+    if (!entry || !same(entry.ids)) return false;
+    const word = src.slice(next.index, next.index + next[0].length);
+    return entry.full || !COMMON_WORD_NAMES.has(next[1]!) || /^['’]/u.test(next[2] ?? '') || word !== word.toLocaleLowerCase('tr-TR');
   }
 
   private scrubNumbers(src: string): string {

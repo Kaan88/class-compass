@@ -19,20 +19,24 @@ import { call } from "../../lib/api.ts";
 import { errorText } from "../../lib/errors.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { madeOrder } from "../../lib/outbox.ts";
-import { useOutboxStatus } from "../../lib/outbox-client.ts";
+import { getOutbox, useOutboxStatus } from "../../lib/outbox-client.ts";
 import { buttonClass } from "../../ui/Button.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
+import { InlineConfirmButton } from "../../ui/InlineConfirm.tsx";
+import { endStepUis } from "../registry.ts";
 import {
   draftOfEnds,
   endRefusal,
   EndLessonFlow,
   keptEndRefusal,
   LessonSummaryView,
+  type EndDecisions,
   type EndDraft,
   type EndRefusal,
 } from "./EndLesson.tsx";
 import {
   awaitCommand,
+  endRemoveWords,
   LessonStateOverride,
   type LessonQueryData,
 } from "./lessonClient.ts";
@@ -61,6 +65,7 @@ export function LateEndLesson({
     staleTime: Infinity,
   });
   const [draft, setDraft] = useState<EndDraft | null>(null);
+  const decisions = useRef<EndDecisions>(new Map());
   const [done, setDone] = useState<{ summary: LessonSummary | null } | null>(
     null,
   );
@@ -188,6 +193,9 @@ export function LateEndLesson({
       </section>
     );
   }
+  const entry = d.closedReview ? rejected.find((op) => op.opId === reopenOpId && op.type === "lesson.end" && op.lessonId === lessonId && op.contextId === d.contextId) : undefined;
+  const unsavableSteps = entry ? endStepUis(Object.keys(draftOfEnds([entry.payload]) ?? {}).filter((key) => key !== "secretStudents")) : [];
+  const remove = entry && unsavableSteps.length ? endRemoveWords(entry, t) : undefined;
   return (
     <div
       ref={box}
@@ -196,6 +204,17 @@ export function LateEndLesson({
       onKeyDownCapture={touch}
       onClickCapture={touch}
     >
+      {entry && remove ? (
+        <Alert kind="warning">
+          <p>{t("lessonFillIn.closedReviewUnsavable", { steps: unsavableSteps.map((step) => t(step.title)).join(", ") })}</p>
+          <InlineConfirmButton guarded message={remove.question} confirmLabel={remove.label} cancelLabel={remove.cancel} onConfirm={async () => {
+            await getOutbox().dismiss(entry.opId);
+            onClose();
+          }}>
+            {remove.label}
+          </InlineConfirmButton>
+        </Alert>
+      ) : null}
       <LessonStateOverride.Provider value={override}>
         <EndLessonFlow
           key={kept.current.key}
@@ -218,6 +237,7 @@ export function LateEndLesson({
             closedReview: d.closedReview,
           }}
           draft={draft ?? kept.current.draft}
+          reviewDecisions={decisions.current}
           onDraft={(fn) => setDraft((x) => fn(x ?? kept.current.draft))}
           onCancel={onClose}
           onEnded={(summary) => {

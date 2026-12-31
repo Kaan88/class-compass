@@ -104,6 +104,8 @@ export const fillInDay = (until: number, locale: Locale, timezone: string): stri
 
 /** Values typed into the End Lesson steps so far; kept by the classroom page per class and lesson (LES-4). */
 export type EndDraft = Record<string, unknown>;
+/** Decisions belong to the refused saves the teacher reviewed, not to a mounted view. */
+export type EndDecisions = Map<string, Map<string, 'edited' | 'omitted'>>;
 
 /** The answers of an end that waits or was refused, as the steps hold them: she goes on from what she typed. */
 export function draftOfEnd(payload: unknown): EndDraft {
@@ -184,6 +186,7 @@ export function EndLessonFlow({
   teacherRecovery = false,
   initialRefusal,
   restoredEnds = [],
+  reviewDecisions,
   keptInTeacherMenu = false,
   part: startPart,
   onPart,
@@ -220,6 +223,7 @@ export function EndLessonFlow({
   initialRefusal?: EndRefusal | null | undefined;
   /** Refused saves used to fill this form, not every save for the lesson. */
   restoredEnds?: readonly string[];
+  reviewDecisions?: EndDecisions;
   keptInTeacherMenu?: boolean;
   /** The part this class was at (kept by the classroom page like the draft, LES-4); absent = the first one. */
   part?: EndPart | undefined;
@@ -243,10 +247,11 @@ export function EndLessonFlow({
   /** Why the last save was refused (the server's reason, or another failure's message). */
   const [refused, setRefused] = useState<EndRefusal | null>(initialRefusal ?? null);
   const [reviewAttempt, setReviewAttempt] = useState(0);
-  const decisions = useRef(new Map<string, Map<string, 'edited' | 'omitted'>>());
+  const localDecisions = useRef<EndDecisions>(new Map());
+  const decisions = reviewDecisions ?? localDecisions.current;
   const reviewSources = () => getOutbox().getStatus().rejected.filter((op) =>
     op.type === 'lesson.end' && op.lessonId === lesson.id && op.contextId === context.id &&
-    (restoredEnds.includes(op.opId) || op.opId === refused?.opId || decisions.current.has(op.opId)));
+    (restoredEnds.includes(op.opId) || op.opId === refused?.opId || decisions.has(op.opId)));
   const rememberDecision = (key: string, decision: 'edited' | 'omitted') => {
     // Use the same source as the merged draft: the newest row that answered this step. Never
     // credit an older row just because a later edit happens to match what it contained.
@@ -259,9 +264,9 @@ export function EndLessonFlow({
       return JSON.stringify(typeof note === 'string' ? { ...(value as ReflectionValue), note: note.trim() } : value);
     };
     if (!source || compare(draftOfEnd(source.payload)[key]) !== compare(values[key])) return;
-    const keys = decisions.current.get(source.opId) ?? new Map<string, 'edited' | 'omitted'>();
+    const keys = decisions.get(source.opId) ?? new Map<string, 'edited' | 'omitted'>();
     keys.set(key, decision);
-    decisions.current.set(source.opId, keys);
+    decisions.set(source.opId, keys);
   };
   const [pinOpen, setPinOpen] = useState(false);
   /** "Cancel this lesson" is on its way (D-360). */
@@ -347,7 +352,7 @@ export function EndLessonFlow({
     // All other answers in a reviewed row must still be carried. A hidden step or one left for
     // later is not a decision to discard it, unless the teacher confirmed the omission.
     const reviewedEndIds = reviewSources().filter((op) => {
-      const decided = decisions.current.get(op.opId);
+      const decided = decisions.get(op.opId);
       const before = endStepsOf(op.payload);
       return decided && before && Object.entries(before).every(([key, old]) =>
         coversEndStep(key, old, steps[key]) || decided.get(key) === 'omitted' ||

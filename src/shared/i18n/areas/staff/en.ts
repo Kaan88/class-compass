@@ -3947,6 +3947,7 @@ export const en = {
   'lessonFillIn.unlockSave': 'Unlock and save',
   'lessonFillIn.keptInTeacherMenu': 'An earlier save is still kept on this device. Open the teacher menu to review it.',
   'lessonFillIn.closedReview': 'This lesson has already ended. You can still save the results shown here until the end of {until}. Other records will not change.',
+  'lessonFillIn.closedReviewUnsavable': 'These answers can no longer be saved because the lesson has ended: {steps}. You can delete this attempt from this device.',
   'summary.partiallySaved': 'Some answers were not saved.',
   'summary.ended': 'Lesson ended',
   'summary.secretUnversionedNotSaved': 'Some Secret Student results were not saved because they could not be checked against the latest answers.',

@@ -29,7 +29,7 @@ import { useOutboxStatus } from '../lib/outbox-client.ts';
 import { useMe } from '../lib/session.ts';
 import { LessonBoard } from '../modules/lessons/board/Board.tsx';
 import { classLabel } from '../modules/lessons/labels.ts';
-import { EndLessonFlow, hasEarlierRefusedEnd, LessonSummaryView, QueuedEndCard, refusedEndsOnDisplay, type EndDraft, type EndPart, type EndRefusal } from '../modules/lessons/EndLesson.tsx';
+import { EndLessonFlow, hasEarlierRefusedEnd, LessonSummaryView, QueuedEndCard, refusedEndsOnDisplay, type EndDecisions, type EndDraft, type EndPart, type EndRefusal } from '../modules/lessons/EndLesson.tsx';
 import { QueuedCancelCard } from '../modules/lessons/CancelLesson.tsx';
 import { OverdueNote } from '../modules/lessons/OverdueNote.tsx';
 import { endRemoveWords, serverNow, useActiveLessons, useLessonState, useQueuedCancel, useQueuedEnd, useQueuedStart, useServerOffset } from '../modules/lessons/lessonClient.ts';
@@ -109,10 +109,10 @@ const COMMAND_TEXT: Record<string, MessageKey> = {
  */
 type Mode =
   /** `kept`: End Lesson answers of a running lesson the teacher went back to (D-356); opened again, it starts at the class part. */
-  | { kind: 'idle'; kept?: { lessonId: string; draft: EndDraft | null } }
+  | { kind: 'idle'; kept?: { lessonId: string; draft: EndDraft | null; decisions: EndDecisions } }
   | { kind: 'starting'; draft: StartDraft }
   /** `lesson`: as it was when End Lesson opened; the flow stays with its draft if the lesson ends underneath (S37). */
-  | { kind: 'ending'; lessonId: string; lesson: LessonState; draft: EndDraft | null; part?: EndPart; initialRefusal: EndRefusal | null; restored: string[] }
+  | { kind: 'ending'; lessonId: string; lesson: LessonState; draft: EndDraft | null; decisions: EndDecisions; part?: EndPart; initialRefusal: EndRefusal | null; restored: string[] }
   | { kind: 'summary'; lessonId: string; summary: LessonSummary | null };
 
 export const classroomContextsKey = ['classroom', 'contexts'] as const;
@@ -183,6 +183,7 @@ function ClassroomScreen({
   const openEnd = (id: string, l: LessonState) => {
     const recovered = refusedEndsOnDisplay(outbox.rejected, id, l.id);
     updateMode(id, (m) => ({ kind: 'ending', lessonId: l.id, lesson: l, initialRefusal: recovered.refusal, restored: recovered.restored,
+      decisions: m.kind === 'idle' && m.kept?.lessonId === l.id ? m.kept.decisions : new Map(),
       draft: m.kind === 'idle' && m.kept?.lessonId === l.id ? m.kept.draft ?? recovered.draft : recovered.draft }));
   };
 
@@ -310,13 +311,14 @@ function ClassroomScreen({
           live={lesson?.id === shown.id && lesson.status === 'active'}
           attendanceOn={Boolean(lessonQ.data && lessonQ.data.data.attendanceStamp !== 'off')}
           draft={mode.draft}
+          reviewDecisions={mode.decisions}
           initialRefusal={mode.initialRefusal}
           restoredEnds={mode.restored}
           keptInTeacherMenu={hasEarlierRefusedEnd(outbox.rejected, contextId, shown.id)}
           onDraft={(fn) => updateMode(contextId, (m) => (m.kind === 'ending' && m.lessonId === shown.id ? { ...m, draft: fn(m.draft) } : m))}
           part={mode.part}
           onPart={(part) => updateMode(contextId, (m) => (m.kind === 'ending' && m.lessonId === shown.id ? { ...m, part } : m))}
-          onCancel={() => updateMode(contextId, (m) => (m.kind === 'ending' ? { kind: 'idle', kept: { lessonId: m.lessonId, draft: m.draft } } : { kind: 'idle' }))}
+          onCancel={() => updateMode(contextId, (m) => (m.kind === 'ending' ? { kind: 'idle', kept: { lessonId: m.lessonId, draft: m.draft, decisions: m.decisions } } : { kind: 'idle' }))}
           onEnded={(summary) => setMode(active.id, { kind: 'summary', lessonId: shown.id, summary })}
           onQueued={() => setMode(contextId, { kind: 'idle' })}
           onLessonCancelled={(restoreFocus) => {
@@ -327,7 +329,7 @@ function ClassroomScreen({
           // Refused later, the lesson goes on: what was typed here is still in End Lesson.
           onCancelQueued={(restoreFocus) => {
             if (restoreFocus) setCancelFocus({ contextId, target: 'queued' });
-            updateMode(contextId, (m) => (m.kind === 'ending' ? { kind: 'idle', kept: { lessonId: m.lessonId, draft: m.draft } } : { kind: 'idle' }));
+            updateMode(contextId, (m) => (m.kind === 'ending' ? { kind: 'idle', kept: { lessonId: m.lessonId, draft: m.draft, decisions: m.decisions } } : { kind: 'idle' }));
           }}
         />
       );
@@ -360,7 +362,7 @@ function ClassroomScreen({
           key={queuedEnd.opId}
           context={active}
           opId={queuedEnd.opId}
-          onTakenBack={(draft) => setMode(contextId, { kind: 'idle', kept: { lessonId, draft } })}
+          onTakenBack={(draft) => setMode(contextId, { kind: 'idle', kept: { lessonId, draft, decisions: new Map() } })}
           onEnded={(summary) => {
             setMode(contextId, { kind: 'summary', lessonId, summary });
             void qc.invalidateQueries({ queryKey: ['classroom', 'lessons'] });
