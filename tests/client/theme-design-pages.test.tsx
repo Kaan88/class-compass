@@ -48,6 +48,17 @@ it.each(['admin', 'teacher'] as const)('THM-10 N5: a failed design cannot reopen
   expect(screen.queryAllByRole('link', { name: en['themeDesign.connections'] })).toHaveLength(role === 'admin' ? 1 : 0);
 });
 
+it.each(['en', 'tr'] as const)('THM-10: a preview without adaptation explains the original-idea rule (%s)', async (locale) => {
+  const words = locale === 'en' ? en : tr;
+  api.mockImplementation(async (ep) => ep === D.teacherDesignAvailability
+    ? { open: true, reason: null, latestId: 'preview' }
+    : { id: 'preview', state: 'ready', left: { today: 30, month: 30, build: 30 }, needed: 24, blocked: null,
+      preview: { name: { en: 'Kite Garden', tr: 'Uçurtma Bahçesi' }, mascot: { en: 'A fox.', tr: 'Bir tilki.' },
+        adaptation: null, palette: [], letters: { display: 'rounded', weightHeading: 700 }, sounds: null } });
+  wrap(<DesignPanel role="teacher" {...blankActions} />, locale);
+  expect(await screen.findByText(words['themeDesign.originalIdeas'])).toBeTruthy();
+});
+
 it('THM-10: closing and reopening keeps the description and a returned failure does not buy anything', async () => {
   api.mockImplementation(async (ep) => ep === D.teacherDesignAvailability
     ? { open: true, reason: null, latestId: null } : { id: 'job-id', state: ep === D.teacherDesign ? 'designing' : 'failed', failure: 'invalid' });

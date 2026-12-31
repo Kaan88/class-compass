@@ -138,7 +138,7 @@ export function DesignPanel({ role, onCancel, onStarted, onOpenBuild, more, rede
     {data?.state === 'ready' ? <>
       <PreviewHeading className="cc-h3">{pickText(data.preview.name, locale)}</PreviewHeading>
       <p>{pickText(data.preview.mascot, locale)}</p>
-      {data.preview.adaptation ? <p>{pickText(data.preview.adaptation, locale)}</p> : null}
+      <p>{data.preview.adaptation ? pickText(data.preview.adaptation, locale) : t('themeDesign.originalIdeas')}</p>
       <LookPreview look={data.preview} />
       <PictureAllowance left={data.left} />
       <p>{t('themeDesign.needsPictures', { count: data.needed })}</p>

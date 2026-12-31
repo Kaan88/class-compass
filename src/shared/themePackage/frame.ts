@@ -94,6 +94,9 @@ export interface ThemeOutline {
   cornerAccent: OutlineCornerAccent | null;
 }
 
+export const OUTLINE_FLAT_EDGE = 'straight';
+export const OUTLINE_TWO_TOKEN_TRIM = 'candyStripe';
+
 /** Every problem of an outline against the limits and the vocabulary (empty = within them). */
 export function outlineProblems(o: ThemeOutline): string[] {
   const out: string[] = [];
@@ -102,7 +105,7 @@ export function outlineProblems(o: ThemeOutline): string[] {
   };
   if (!(OUTLINE_EDGES as readonly string[]).includes(o.edge)) out.push(`edge ${o.edge} is not a preset`);
   within('radius', o.radius, OUTLINE_LIMITS.radius);
-  if (o.edge !== 'straight') within('amp', o.amp, OUTLINE_LIMITS.amp);
+  if (o.edge !== OUTLINE_FLAT_EDGE) within('amp', o.amp, OUTLINE_LIMITS.amp);
   within('ampSmall', o.ampSmall, OUTLINE_LIMITS.ampSmall);
   within('border', o.border.weight, OUTLINE_LIMITS.border);
   if (o.border.strongWeight !== undefined) within('border strong', o.border.strongWeight, OUTLINE_LIMITS.border);
@@ -112,7 +115,7 @@ export function outlineProblems(o: ThemeOutline): string[] {
       within('trim weight', o.trim.weight, OUTLINE_LIMITS.trimWeight);
       within('trim opacity', o.trim.opacity, OUTLINE_LIMITS.trimOpacity);
       within('trim offset', o.trim.offset, OUTLINE_LIMITS.trimOffset);
-      if (o.trim.preset === 'candyStripe' && !o.trim.token2) out.push('candyStripe needs token2');
+      if (o.trim.preset === OUTLINE_TWO_TOKEN_TRIM && !o.trim.token2) out.push('candyStripe needs token2');
     }
   }
   if (o.cornerAccent) {
@@ -133,7 +136,7 @@ const num = (r: { min: number; max: number }) => z.number().min(r.min).max(r.max
 const Token = z.enum(COLOR_TOKENS);
 const Box = z.enum(BOX_KEYS);
 const Shadow = z.enum(SHADOW_PRESET_NAMES as [ShadowPreset, ...ShadowPreset[]]);
-export const ThemeOutlineSchema = z
+export const ThemeOutlineFields = z
   .object({
     radius: num(OUTLINE_LIMITS.radius),
     edge: z.enum(OUTLINE_EDGES),
@@ -152,5 +155,5 @@ export const ThemeOutlineSchema = z
       .strict()
       .nullable(),
   })
-  .strict()
-  .refine((o) => outlineProblems(o).length === 0, { message: 'outline outside the limits' });
+  .strict();
+export const ThemeOutlineSchema = ThemeOutlineFields.refine((o) => outlineProblems(o).length === 0, { message: 'outline outside the limits' });

@@ -278,6 +278,7 @@ export const en = {
   'themeDesign.returnNoteHint': "Up to 500 characters. Do not write children’s names.",
   'themeDesign.noNames': "Do not write the names of children, staff, classes or the school, even in lower case.",
   'themeDesign.sample': "A sample of this theme",
+  'themeDesign.originalIdeas': "If you name a well-known film, book, game or brand, the design uses it as inspiration for an original idea.",
   'themeDesign.sampleBeforePictures': "This is how it will look; the pictures come next.",
   'themeDesign.sampleClass': "The Kite Class",
   'themeDesign.sampleChild': "Avery",

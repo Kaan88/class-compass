@@ -11,7 +11,7 @@ import { builtinColors, renderSchema, renderThemingMd, SCHEMA_JSON, THEMING_MD }
 import { ASSISTANT_RESULT_MAX } from '../../src/server/modules/mcp/assistant.ts';
 import { THEMING_HEADINGS, THEMING_PART_NAMES, THEMING_PARTS, themingPart } from '../../src/server/modules/mcp/themingGuide.ts';
 import { ACCENT_HUE_MIN } from '../../src/shared/themePackage/contrast.ts';
-import { compressedPeakDb, outputPeakDb, SOUND_LIMITS, SOUND_PARAM_LIMITS } from '../../src/shared/themePackage/limits.ts';
+import { compressedPeakDb, outputPeakDb, SOUND_LIMITS, SOUND_PARAM_LIMITS, SOUND_WORKING_RANGES } from '../../src/shared/themePackage/limits.ts';
 import { makeSoundPack, playedPeak, SOUND_SCALES, soundPackProblems } from '../../src/shared/themePackage/sound.ts';
 import { COLOR_TOKENS, SOUND_EVENTS, SOUND_STYLES, TOKEN_DOCS } from '../../src/shared/themePackage/tokens.ts';
 import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
@@ -92,12 +92,12 @@ describe('what THEMING.md tells an agent to do passes the validator (S58b)', () 
   });
 
   it('every corner of the safe sound ranges gives a full valid set', () => {
-    expect(md).toContain('| `root` | 150–1000 Hz | 150–660 |');
-    expect(md).toContain('| `gain` | 0.05–0.2 | 0.08–0.14 |');
-    expect(md).toContain('| `tempo` | 0.5–2 | 0.85–2 |');
+    expect(md).toContain(`| \`root\` | 150–1000 Hz | ${SOUND_WORKING_RANGES.root.join('–')} |`);
+    expect(md).toContain(`| \`gain\` | 0.05–0.2 | ${SOUND_WORKING_RANGES.gain.join('–')} |`);
+    expect(md).toContain(`| \`tempo\` | 0.5–2 | ${SOUND_WORKING_RANGES.tempo.join('–')} |`);
     expect(SOUND_PARAM_LIMITS).toEqual({ rootHz: [150, 1000], gain: [0.05, 0.2], tempo: [0.5, 2] });
-    for (const root of [150, 262, 392, 523, 660])
-      for (const scale of SOUND_SCALES) for (const gain of [0.08, 0.14]) for (const tempo of [0.85, 1, 2]) expect(soundPackProblems(makeSoundPack({ root, scale, gain, tempo, wave: 'sine' })), `${root} ${scale} ${gain} ${tempo}`).toEqual([]);
+    for (const root of [...SOUND_WORKING_RANGES.root, 262, 392, 523])
+      for (const scale of SOUND_SCALES) for (const gain of SOUND_WORKING_RANGES.gain) for (const tempo of [...SOUND_WORKING_RANGES.tempo, 1]) expect(soundPackProblems(makeSoundPack({ root, scale, gain, tempo, wave: 'sine' })), `${root} ${scale} ${gain} ${tempo}`).toEqual([]);
     for (const style of SOUND_STYLES) expect(soundPackProblems(makeSoundPack({ root: 440, scale: 'major', gain: 0.1, wave: 'triangle', style })), style).toEqual([]);
   });
 

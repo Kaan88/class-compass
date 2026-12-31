@@ -79,7 +79,7 @@ const OLD_FIELDS: ReadonlyArray<{ field: string; code: ThemeIssueCode; message: 
 ];
 
 /** The package without the old fields, and one warning for each kind that was there. */
-function withoutOldFields(pkg: Record<string, unknown>): { value: Record<string, unknown>; warnings: ThemeIssue[] } {
+export function normaliseLegacyRecolour(pkg: Record<string, unknown>): { value: Record<string, unknown>; warnings: ThemeIssue[] } {
   const value = { ...pkg };
   const warnings: ThemeIssue[] = [];
   for (const { field, code, message } of OLD_FIELDS) {
@@ -92,6 +92,7 @@ function withoutOldFields(pkg: Record<string, unknown>): { value: Record<string,
     value.sets = sets;
     if (!warnings.some((w) => w.code === 'MASCOT_FROM_BASE')) warnings.push({ code: 'MASCOT_FROM_BASE', path: 'sets.mascotFrom', message: 'sets.mascotFrom is left out: the mascot and its name are the base theme’s.' });
   }
+  if (value.version === 1) value.version = 2;
   return { value, warnings };
 }
 
@@ -148,8 +149,7 @@ export function validateThemeManifest(input: unknown, legacyRecolour = false): {
   }
   let knownBase = true;
   if (isRecord(value)) {
-    const old = legacyRecolour ? withoutOldFields(value) : { value: { ...value }, warnings: [] };
-    if (legacyRecolour && old.value.version === 1) old.value.version = 2;
+    const old = legacyRecolour ? normaliseLegacyRecolour(value) : { value: { ...value }, warnings: [] };
     warnings.push(...old.warnings);
     const { base } = old.value;
     knownBase = typeof base !== 'string' || isThemeKey(base);

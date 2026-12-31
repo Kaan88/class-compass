@@ -1,17 +1,23 @@
 import { z } from 'zod';
 
 type Detail = Record<string, string | number>;
-export type Fault = { code: string; path: string; params?: Detail; count?: number; details?: Detail[] };
+export type Fault = { code: string; path: string; params?: Detail; count?: number; details?: Detail[]; message?: string };
 
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function shapeFault(issue: z.core.$ZodIssue, path: string): Fault {
+const jsonType = (expected: string) => expected === 'record' ? 'object' : expected === 'int' ? 'integer' : expected;
+export const ADAPTATION_TYPE = 'object or null';
+
+function shapeFault(issue: z.core.$ZodIssue, path: string, value: unknown): Fault {
   if (issue.code === 'unrecognized_keys') return { code: 'UNKNOWN_FIELD', path, count: issue.keys.length };
   const code = path === 'package' || path.startsWith('package.') ? 'SCHEMA' : 'DESIGN_FIELD';
   switch (issue.code) {
-    case 'invalid_type': return { code, path, params: { expected: issue.expected } };
-    case 'too_big': return { code, path, params: { max: Number(issue.maximum), unit: issue.origin } };
+    case 'invalid_type': return { code: value === undefined ? 'MISSING_FIELD' : code, path,
+      params: { expected: path === 'adaptation' ? ADAPTATION_TYPE : jsonType(issue.expected) } };
+    case 'too_big': return { code, path, params: typeof value === 'string' && issue.origin === 'string'
+      ? { length: value.trim().length, max: Number(issue.maximum), unit: 'characters' }
+      : { max: Number(issue.maximum), unit: issue.origin } };
     case 'too_small': return { code, path, params: { min: Number(issue.minimum), unit: issue.origin } };
     case 'invalid_value': return { code, path, params: { expected: 'allowed value from the schema' } };
     case 'invalid_format': return { code, path, params: { expected: 'string matching the schema pattern' } };
@@ -27,7 +33,7 @@ export function recoverShape(schema: z.ZodType, value: unknown, path: string, fa
     return recoverShape(schema.unwrap() as z.ZodType, value, path, faults);
   }
   const local = checked.error.issues.filter((issue) => !issue.path.length);
-  faults.push(...local.map((issue) => shapeFault(issue, path)));
+  faults.push(...local.map((issue) => shapeFault(issue, path, value)));
   const child = (key: string | number, field: z.ZodType, input: unknown) =>
     recoverShape(field, input, path + '.' + key, faults);
   if (isObject(value) && schema instanceof z.ZodObject) {
@@ -65,9 +71,85 @@ export function summariseDesignFaults(faults: Fault[]): Fault[] {
     group.count += fault.count ?? 1;
     for (const detail of fault.details ?? (fault.params ? [fault.params] : [])) group.details.set(JSON.stringify(detail), detail);
   }
-  return [...groups.values()].slice(0, 60).map(({ fault, count, details }) => {
-    if (count === 1) return fault;
-    const { code, path } = fault;
-    return { code, path, count, ...(details.size ? { details: [...details.values()] } : {}) };
-  });
+  const sections = new Map<string, Fault[]>();
+  let omitted = 0;
+  for (const { fault, count, details } of groups.values()) {
+    const { code, path, message } = fault;
+    if (code === 'MORE_FAULTS') { omitted += count; continue; }
+    let items = [...details.values()];
+    if (code === 'CONTRAST' && path === 'avatar') {
+      const worst = new Map<string | number, Detail>();
+      for (const item of items) {
+        const size = item.avatarSize ?? '';
+        const previous = worst.get(size);
+        if (!previous || Number(item.ratio) < Number(previous.ratio)) worst.set(size, item);
+      }
+      items = [...worst.values()];
+    }
+    const segments = path.split('.');
+    const section = segments.slice(0, segments[0] === 'package' ? 2 : 1).join('.');
+    const entry = count === 1 ? fault : { code, path, count, ...(message ? { message } : {}), ...(items.length ? { details: items } : {}) };
+    const list = sections.get(section) ?? [];
+    list.push(entry);
+    sections.set(section, list);
+  }
+  const available = [...sections.values()].reduce((sum, list) => sum + list.length, 0);
+  const capacity = available + Number(omitted > 0) > 60 ? 59 : 60;
+  const selected: Fault[] = [];
+  for (let round = 0; selected.length < Math.min(capacity, available); round++) {
+    for (const list of sections.values()) {
+      const next = list[round];
+      if (next) selected.push(next);
+      if (selected.length === capacity) break;
+    }
+  }
+  omitted += available - selected.length;
+  if (omitted) selected.push({ code: 'MORE_FAULTS', path: '', count: omitted });
+  return selected;
+}
+
+const REPLY_MESSAGES = {
+  DESIGN_EMPTY: 'Return the JSON object; the reply was empty.',
+  DESIGN_NO_OBJECT: 'Return a JSON object, not prose or a scalar.',
+  DESIGN_BROKEN_JSON: 'Return a complete, valid JSON object; the JSON was broken or cut off.',
+  DESIGN_SEVERAL_OBJECTS: 'Return one JSON object, not several.',
+  DESIGN_ARRAY: 'Return one JSON object, not an array.',
+} as const;
+export const replyFault = (code: keyof typeof REPLY_MESSAGES): Fault => ({ code, path: '', message: REPLY_MESSAGES[code] });
+
+/** Preserve the older single-object tolerances without choosing between competing objects. */
+export function readDesignObject(raw: string): { object: Record<string, unknown> } | { fault: Fault } {
+  const trimmed = raw.trim();
+  const fenced = /^(`{3,}|~{3,})(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n\1$/iu.exec(trimmed);
+  const source = (fenced?.[2] ?? trimmed).trim();
+  if (!source) return { fault: replyFault('DESIGN_EMPTY') };
+  try {
+    const value: unknown = JSON.parse(source);
+    if (isObject(value)) return { object: value };
+    if (Array.isArray(value)) return value.length === 1 && isObject(value[0])
+      ? { object: value[0] } : { fault: replyFault('DESIGN_ARRAY') };
+    return { fault: replyFault('DESIGN_NO_OBJECT') };
+  } catch { /* One object with surrounding prose or a fence is also accepted. */ }
+  let start = -1, depth = 0, quoted = false, escaped = false;
+  let object: Record<string, unknown> | undefined;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') quoted = false;
+    } else if (ch === '{') {
+      if (depth++ === 0) start = i;
+    } else if (depth && ch === '"') quoted = true;
+    else if (depth && ch === '}' && --depth === 0) {
+      try {
+        const value: unknown = JSON.parse(source.slice(start, i + 1));
+        if (!isObject(value)) continue;
+        if (object) return { fault: replyFault('DESIGN_SEVERAL_OBJECTS') };
+        object = value;
+      } catch { /* If none can be read, report broken JSON below. */ }
+    }
+  }
+  const looksBroken = start >= 0 || '[}]"'.includes(source.charAt(0));
+  return object ? { object } : { fault: replyFault(looksBroken ? 'DESIGN_BROKEN_JSON' : 'DESIGN_NO_OBJECT') };
 }

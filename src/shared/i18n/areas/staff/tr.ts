@@ -275,6 +275,7 @@ export const tr = {
   'themeDesign.returnNoteHint': "En fazla 500 karakter. Çocukların adlarını yazmayın.",
   'themeDesign.noNames': "Çocukların, çalışanların, sınıfların veya okulun adını küçük harfle bile yazmayın.",
   'themeDesign.sample': "Temanın örnek görünümü",
+  'themeDesign.originalIdeas': "Tanınmış bir film, kitap, oyun veya marka adı verirseniz bu addan esinlenen özgün bir tema tasarlanır.",
   'themeDesign.sampleBeforePictures': "Tema böyle görünecek. Resimler daha sonra eklenecek.",
   'themeDesign.sampleClass': "Uçurtma Sınıfı",
   'themeDesign.sampleChild': "Masal",

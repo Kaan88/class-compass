@@ -19,7 +19,12 @@ import { validateThemeBundle } from '../../src/server/modules/themes/bundle.ts';
 import { promptGuard } from '../../src/server/modules/themes/builds/privacy.ts';
 import { DESIGN_LIMITS, DESIGN_SYSTEM, parseDesignReply } from '../../src/server/modules/themes/builds/design.ts';
 import { saveBundleDraft } from '../../src/server/modules/themes/service.ts';
-import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
+import { readExample } from '../../src/server/modules/mcp/resources.ts';
+import { OUTLINE_EDGES, OUTLINE_LIMITS, OUTLINE_TRIMS } from '../../src/shared/themePackage/frame.ts';
+import { SOUND_WORKING_RANGES } from '../../src/shared/themePackage/limits.ts';
+import { contrastFailures } from '../../src/shared/themePackage/contrast.ts';
+import { THEME_KEYS } from '../../src/shared/themes.ts';
+import { packageColors, validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 import { purgeThemeBuilds } from '../../src/server/modules/themes/builds/service.ts';
 import { PictureManifest } from '../../src/shared/themePackage/bundle.ts';
 import { THEME_DRAFTS_PER_TEACHER } from '../../src/shared/contracts/themes.ts';
@@ -125,6 +130,8 @@ it('THM-10: the design prompt specifies the reply shape, its schema limits and t
   }
   expect(reply.properties.adaptation.anyOf[1]).toEqual({ type: 'null' });
   expect(DESIGN_SYSTEM).toContain('plain lowercase English strings');
+  expect(DESIGN_SYSTEM).toContain('Lengths are checked after trimming; text must not be blank.');
+  expect(DESIGN_SYSTEM).toContain(`within ${DESIGN_LIMITS.answerBytes} UTF-8 bytes`);
   expect(DESIGN_LIMITS).toEqual({ rounds: 5, answerBytes: 48_000, reasoningBytes: 512_000,
     outputTokens: 65_536, totalTokens: 400_000, callMs: 240_000, designMs: 600_000 });
 });
@@ -138,24 +145,24 @@ it('THM-10: readable wrong fields get their own paths, types and limits, not a J
   for (const field of ['mascot', 'scene', 'style'] as const) {
     const max = BUILD_TEXT_LIMITS[field];
     expect(errors({ ...design, texts: { ...design.texts, [field]: 'x'.repeat(max + 1) } }))
-      .toEqual([{ code: 'DESIGN_FIELD', path: 'texts.' + field, params: { max, unit: 'string' } }]);
+      .toEqual([{ code: 'DESIGN_FIELD', path: 'texts.' + field, params: { length: max + 1, max, unit: 'characters' } }]);
   }
   for (const field of ['mascot', 'adaptation'] as const) {
     expect(errors({ ...design, [field]: { en: 'x'.repeat(251), tr: 'Bir tilki.' } }))
-      .toEqual([{ code: 'DESIGN_FIELD', path: field + '.en', params: { max: 250, unit: 'string' } }]);
+      .toContainEqual({ code: 'DESIGN_FIELD', path: field + '.en', params: { length: 251, max: 250, unit: 'characters' } });
   }
+  expect(errors({ ...design, texts: { ...design.texts, scene: '  ' } })).toEqual([
+    { code: 'DESIGN_FIELD', path: 'texts.scene', params: { min: 1, unit: 'string' } },
+  ]);
   expect(errors({ ...design, texts: Object.fromEntries(Object.keys(TEXTS).map((key) => [key, design.mascot])) }))
     .toEqual(Object.keys(TEXTS).map((key) => ({ code: 'DESIGN_FIELD', path: 'texts.' + key, params: { expected: 'string' } })));
-  expect(errors({ package: { ...design.package, texts: design.texts, mascot: design.mascot } })).toEqual([
-    { code: 'DESIGN_FIELD', path: 'texts', params: { expected: 'object' } },
-    { code: 'DESIGN_FIELD', path: 'mascot', params: { expected: 'object' } },
+  expect(errors({ package: { ...design.package, texts: design.texts, mascot: design.mascot } })).toEqual(expect.arrayContaining([
+    { code: 'MISSING_FIELD', path: 'texts', params: { expected: 'object' } },
+    { code: 'MISSING_FIELD', path: 'mascot', params: { expected: 'object' } },
     { code: 'UNKNOWN_FIELD', path: 'package', count: 2 },
-  ]);
+  ]));
   expect(errors({ ...design, package: { ...design.package, colors: { ...BASE.colors, text: [] } } }))
     .toEqual([{ code: 'SCHEMA', path: 'package.colors.text', params: { expected: 'string' } }]);
-  for (const raw of ['not json', '{ broken', '{} {}', '[]', '42', JSON.stringify([design]), '~~~json\n[{}]\n~~~']) {
-    expect(parseDesignReply(env.db, raw, 'light')).toEqual({ failure: 'invalid', errors: [{ code: 'DESIGN_OBJECT_REQUIRED', path: '' }] });
-  }
 });
 
 it('THM-10: missing adaptation and unknown outer fields do not cost a correction or enter the result', () => {
@@ -165,7 +172,7 @@ it('THM-10: missing adaptation and unknown outer fields do not cost a correction
     expect(JSON.stringify(parsed)).not.toContain('unknown writing');
   }
   expect(parseDesignReply(env.db, JSON.stringify({ ...design, adaptation: false }), 'light')).toMatchObject({
-    failure: 'invalid', errors: [{ code: 'DESIGN_FIELD', path: 'adaptation', params: { expected: 'object' } }],
+    failure: 'invalid', errors: [{ code: 'DESIGN_FIELD', path: 'adaptation', params: { expected: 'object or null' } }],
   });
 });
 
@@ -178,7 +185,15 @@ it('THM-10: one contrast fault per path includes the failing pairs without hidin
   expect(avatar).toEqual([expect.objectContaining({ count: expect.any(Number), details: expect.arrayContaining([
     expect.objectContaining({ fg: 'avatar-text', bg: expect.stringMatching(/^avatar-/u), ratio: expect.any(Number), min: expect.any(Number) }),
   ]) })]);
-  expect(avatar?.[0]?.count).toBeGreaterThan(60);
+  const pairs = contrastFailures(packageColors(bad.package), bad.package.avatar).filter((pair) => pair.avatar);
+  expect(avatar?.[0]?.count).toBe(pairs.length);
+  expect(pairs.length).toBeGreaterThan(60);
+  expect(avatar?.[0]?.details).toHaveLength(2);
+  for (const size of ['big', 'small']) {
+    expect(avatar?.[0]?.details).toContainEqual(expect.objectContaining({
+      avatarSize: size, ratio: Math.min(...pairs.filter((pair) => pair.avatar?.size === size).map((pair) => pair.ratio)),
+    }));
+  }
   expect(parsed).toMatchObject({ errors: expect.arrayContaining([
     expect.objectContaining({ code: 'SOUND', path: 'sounds.overrides.lessonStart' }),
   ]) });
@@ -220,7 +235,7 @@ it.each([true, false])('THM-10: repairs safely from shape feedback in round two,
     { code: 'SCHEMA', path: 'package.base', params: { expected: 'allowed value from the schema' } },
     { code: 'UNKNOWN_FIELD', path: 'package.colors', count: 1 },
     { code: 'UNKNOWN_FIELD', path: 'package.sounds.overrides', count: 1 },
-    { code: 'DESIGN_FIELD', path: 'texts.scene', params: { max: 300, unit: 'string' } },
+    { code: 'DESIGN_FIELD', path: 'texts.scene', params: { length: hostile.length * 9, max: 300, unit: 'characters' } },
     { code: 'USE_OTHER_WORDS', path: 'package.name.en' },
     { code: 'USE_OTHER_WORDS', path: 'mascot.en' },
     { code: 'USE_OTHER_WORDS', path: 'mascot.tr' },
@@ -250,6 +265,186 @@ it.each([true, false])('THM-10: repairs safely from shape feedback in round two,
     }
   }
   expect(hooks.picture).not.toHaveBeenCalled();
+});
+
+const promptLine = (prefix: string) => DESIGN_SYSTEM.split('\n').find((line) => line.startsWith(prefix))!.slice(prefix.length);
+const parseReply = (value: unknown, scheme: 'light' | 'dark' = 'light') => parseDesignReply(env.db, JSON.stringify(value), scheme);
+
+it('THM-10 review 7: the prompt schema and stated rules produce accepted boundary designs', () => {
+  type Node = { $ref?: string; properties?: Record<string, Node>; anyOf?: Node[]; enum?: string[]; minimum?: number; maximum?: number };
+  const schema = JSON.parse(promptLine('Package schema: ')) as Node & { $defs?: Record<string, Node> };
+  const resolve = (node: Node): Node => node.$ref ? schema.$defs![node.$ref.split('/').at(-1)!]! : node;
+  const nodeAt = (...path: string[]) => path.reduce((node, part) => {
+    const current = resolve(node);
+    const object = current.properties ? current : current.anyOf?.map(resolve).find((option) => option.properties);
+    return resolve(object!.properties![part]!);
+  }, schema as Node);
+  expect(nodeAt('outline', 'edge').enum).toEqual(OUTLINE_EDGES);
+  expect(nodeAt('outline', 'trim', 'preset').enum).toEqual(OUTLINE_TRIMS);
+  for (const key of ['ambient', 'illustrationMascots', 'stickerRim', 'pictures', 'bandColor', 'sceneEdges']) expect(schema.properties).not.toHaveProperty(key);
+  expect(schema.properties).toHaveProperty('artPalette');
+  expect(DESIGN_SYSTEM).toContain('USE_OTHER_WORDS means');
+  expect(DESIGN_SYSTEM).not.toContain('NAME_IN_PROMPT');
+  expect(DESIGN_SYSTEM).toContain('write clearly fewer characters than max');
+  expect(promptLine('Avatar: ')).toContain('every hue: 3:1 at avatar.lightness, 4.5:1 at avatar.lightnessSmall');
+  expect(promptLine('Banner: ')).toContain('surface OR border-strong');
+  expect(promptLine('Sounds required, ')).toContain('including hand-made ones');
+  const ranges = JSON.parse(promptLine('Recommended generated sound ranges: '));
+  expect(ranges).toEqual(SOUND_WORKING_RANGES);
+  const outlineRule = promptLine('Outline required: ');
+  const rule = /amp (\d+)–(\d+) unless edge=(\w+).*trim\.preset=(\w+) requires token2/u.exec(outlineRule);
+  expect(rule?.slice(1)).toEqual([String(OUTLINE_LIMITS.amp.min), String(OUTLINE_LIMITS.amp.max), 'straight', 'candyStripe']);
+  const badOutline = { ...BASE.outline!, edge: 'softWave', amp: Number(rule![1]) - 1,
+    trim: { ...BASE.outline!.trim!, preset: rule![4], token2: undefined } };
+  const refused = parseReply({ ...design, package: { ...design.package, outline: badOutline } });
+  expect(refused).toMatchObject({ failure: 'invalid', errors: [
+    { code: 'OUTLINE_AMPLITUDE', path: 'package.outline.amp', params: { value: badOutline.amp, min: Number(rule![1]), max: Number(rule![2]), except: 'straight' } },
+    { code: 'OUTLINE_SECOND_TOKEN', path: 'package.outline.trim.token2', params: { requiredFor: 'candyStripe' } },
+  ] });
+  expect(refused).not.toHaveProperty('previousReply.package.outline.amp');
+
+  for (const bound of ['minimum', 'maximum'] as const) {
+    const index = bound === 'minimum' ? 0 : 1;
+    const scheme = bound === 'minimum' ? 'light' : 'dark';
+    const numberAt = (...path: string[]) => nodeAt(...path)[bound]!;
+    for (const [i, edge] of OUTLINE_EDGES.entries()) for (const [j, preset] of OUTLINE_TRIMS.entries()) {
+      const base = THEME_KEYS[(i + j + index) % THEME_KEYS.length]!;
+      const example = readExample(base) ?? readExample('harbour')!;
+      const outline = {
+        radius: numberAt('outline', 'radius'), edge,
+        amp: edge === rule![3] ? numberAt('outline', 'amp') : Number(rule![index + 1]),
+        ampSmall: numberAt('outline', 'ampSmall'), border: { weight: numberAt('outline', 'border', 'weight'), token: 'border' },
+        shadow: BASE.outline!.shadow, shadowDialog: BASE.outline!.shadowDialog, trimOn: [],
+        trim: { preset, token: 'accent', ...(preset === rule![4] ? { token2: 'border-strong' } : {}),
+          weight: numberAt('outline', 'trim', 'weight'), opacity: numberAt('outline', 'trim', 'opacity'), offset: numberAt('outline', 'trim', 'offset') },
+        cornerAccent: { boxes: [], dialogs: [], side: 'left', size: numberAt('outline', 'cornerAccent', 'size'),
+          dx: numberAt('outline', 'cornerAccent', 'dx'), dy: numberAt('outline', 'cornerAccent', 'dy') },
+      };
+      const packageShape = Object.fromEntries(Object.entries(example).filter(([key]) => Object.hasOwn(schema.properties!, key)));
+      const answer = { ...design, package: { ...packageShape, name: design.package.name,
+        description: { en: 'A garden.', tr: 'Bir bahçe.' }, base, scheme, outline,
+        sounds: { wave: 'sine', scale: 'major', root: ranges.root[index], gain: ranges.gain[index], tempo: ranges.tempo[index],
+          overrides: { lessonStart: [{ freq: 440, at: 0, dur: 90, type: 'sine', gain: 0.08 }] } } } };
+      const parsed = parseReply(answer, scheme);
+      expect('failure' in parsed ? parsed.errors : [], `${base} ${scheme} ${edge} ${preset}`).toEqual([]);
+      expect(parsed).toMatchObject({ result: { pkg: { base, scheme, outline } } });
+    }
+  }
+});
+
+it('THM-10 review 7: flat and wrapped objects report missing fields and count unknown keys without echoing them', () => {
+  for (const raw of [{ UnknownWrapper: design }, { ...design.package, UnknownMarker: 'untrusted text' }]) {
+    const parsed = parseReply(raw);
+    expect(parsed).toMatchObject({ errors: expect.arrayContaining([
+      { code: 'MISSING_FIELD', path: 'package', params: { expected: 'object' } },
+      { code: 'MISSING_FIELD', path: 'adaptation', params: { expected: 'object or null' } },
+      expect.objectContaining({ code: 'UNKNOWN_FIELD', path: '', count: Object.keys(raw).length, message: expect.stringContaining('wrap or flatten') }),
+    ]) });
+    expect(JSON.stringify(parsed)).not.toMatch(/UnknownWrapper|UnknownMarker|untrusted text/u);
+  }
+  expect(parseReply({ ...design, adaptation: { en: '', tr: '' } })).toMatchObject({ errors: expect.arrayContaining([
+    { code: 'ADAPTATION_FORMAT', path: 'adaptation', params: { expected: 'object or null' } },
+  ]) });
+});
+
+it('THM-10 review 7: legacy fields and prohibited pictures cannot hide faults, and the cap covers different sections', () => {
+  const colours = { ...BASE.colors, 'text-muted': BASE.colors.surface, accent: BASE.colors.danger };
+  const legacy = { ...design, package: { ...design.package, version: 1, colors: colours,
+    mascotName: 'untrusted value', art: 'untrusted value', sets: { ...BASE.sets, mascotFrom: 'untrusted value' },
+    pictures: { 'scene.back': { from: 'deepsea' } } } };
+  expect(parseReply(legacy)).toMatchObject({ errors: expect.arrayContaining([
+    expect.objectContaining({ code: 'CONTRAST', path: 'colors.text-muted' }),
+    expect.objectContaining({ code: 'HUE', path: 'colors.accent' }),
+    { code: 'NO_PICTURES_IN_DESIGN', path: 'package.pictures' },
+  ]) });
+  expect(JSON.stringify(parseReply(legacy))).not.toMatch(/UNKNOWN_FIELD|untrusted value/u);
+  const capped = parseReply({ ...design, package: { ...design.package, colors: {}, sounds: false, typography: false, motion: false } });
+  const errors = 'failure' in capped ? capped.errors : undefined;
+  expect(errors).toHaveLength(60);
+  expect(errors).toEqual(expect.arrayContaining(['sounds', 'typography', 'motion'].map((key) =>
+    expect.objectContaining({ code: 'SCHEMA', path: 'package.' + key }))));
+  expect(errors?.at(-1)).toEqual({ code: 'MORE_FAULTS', path: '', count: Object.keys(BASE.colors).length -
+    Number(Object.hasOwn(BASE.colors, 'scene-scrim')) + 3 - 59 });
+});
+
+it.each(['outline', 'sounds.overrides', 'pictures'] as const)('THM-10 review 7: explicit design restrictions report the exact path (%s)', (key) => {
+  const packageInput = { ...design.package };
+  if (key === 'outline') delete packageInput.outline;
+  if (key === 'sounds.overrides') packageInput.sounds = { ...BASE.sounds!, overrides: {} };
+  if (key === 'pictures') packageInput.pictures = { 'scene.back': { from: 'deepsea' } };
+  expect(parseReply({ ...design, package: packageInput })).toMatchObject({ failure: 'invalid', errors: [
+    { code: key === 'pictures' ? 'NO_PICTURES_IN_DESIGN' : 'OUTLINE_AND_ORIGINAL_CUE_REQUIRED', path: 'package.' + key },
+  ] });
+});
+
+it('THM-10 review 7: unreadable forms have distinct corrections and code-only round logs; older wrappers still work', async () => {
+  await switchPictures(true);
+  await enableChat();
+  const raws = ['', 'prose only', '{"cut":', '{} {}', '[{},{}]'];
+  const codes = ['DESIGN_EMPTY', 'DESIGN_NO_OBJECT', 'DESIGN_BROKEN_JSON', 'DESIGN_SEVERAL_OBJECTS', 'DESIGN_ARRAY'];
+  for (const raw of raws) hooks.chat.mockImplementationOnce(async function* (req) {
+    req.beforeSend?.();
+    if (raw) yield { type: 'text', text: raw };
+    yield { type: 'done', stop: 'end' };
+  });
+  const valid = JSON.stringify(design);
+  for (const raw of [`[${valid}]`, valid + ' trailing text {', `~~~json\n[${valid}]\n~~~`]) {
+    expect(parseDesignReply(env.db, raw, 'light')).toHaveProperty('result');
+  }
+  for (const raw of ['{"x":1,}', '{"x":"line\nbreak"}']) {
+    expect(parseDesignReply(env.db, raw, 'light')).toMatchObject({ errors: [{ code: 'DESIGN_BROKEN_JSON' }] });
+  }
+  const { id } = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+  expect(await finishDesign(id)).toMatchObject({ state: 'failed', failure: 'invalid' });
+  for (const [i, code] of codes.slice(0, -1).entries()) {
+    expect(JSON.parse(hooks.chat.mock.calls[i + 1]![0].messages[0]!.content).correct).toEqual({
+      errors: [{ code, path: '', message: expect.stringMatching(/Return/u) }],
+    });
+  }
+  const summaries = () => logs.flatMap((line) => line.trim().split('\n').map((part) => JSON.parse(part).themeDesignFailure).filter(Boolean));
+  expect(summaries()).toEqual([{ failure: 'invalid', rounds: codes.map((code, i) => ({ round: i + 1, faults: [{ code, path: '' }] })) }]);
+  hooks.chat.mockClear();
+  hooks.chat.mockImplementation(async function* (req) {
+    req.beforeSend?.();
+    // Even a complete-looking object must not be used after a provider length stop.
+    yield { type: 'text', text: valid };
+    yield { type: 'done', stop: 'length' };
+  });
+  const truncated = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+  expect(await finishDesign(truncated.id)).toMatchObject({ state: 'failed', failure: 'tooLong' });
+  expect(hooks.chat).toHaveBeenCalledTimes(DESIGN_LIMITS.rounds);
+  expect(JSON.parse(hooks.chat.mock.calls[1]![0].messages[0]!.content).correct).toEqual({
+    errors: [{ code: 'DESIGN_BROKEN_JSON', path: '', message: expect.stringMatching(/cut off/u) }],
+  });
+  expect(summaries().at(-1)).toEqual({ failure: 'tooLong', rounds: codes.map((_, i) =>
+    ({ round: i + 1, faults: [{ code: 'DESIGN_BROKEN_JSON', path: '' }] })) });
+});
+
+it('THM-10 review 7: a roster change blocks a prepared correction and the next request has blank labels', async () => {
+  await switchPictures(true);
+  await enableChat();
+  const name = 'Vesna Kurgu';
+  const bad = { ...design, adaptation: undefined, mascot: { en: name + ' waves.', tr: name + ' el sallar.' },
+    texts: { ...TEXTS, scene: 's'.repeat(301) } };
+  const dispatched = vi.fn();
+  hooks.chat.mockImplementationOnce(modelReply(bad)).mockImplementationOnce(async function* (req) {
+    await addStudent(school.teacherA, school.c3a.id, { fullName: name });
+    req.beforeSend?.();
+    dispatched();
+    yield* [];
+  }).mockImplementation(modelReply(design));
+  const { id } = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+  expect(await finishDesign(id)).toMatchObject({ state: 'ready' });
+  expect(hooks.chat).toHaveBeenCalledTimes(3);
+  expect(dispatched).not.toHaveBeenCalled();
+  const before = JSON.parse(hooks.chat.mock.calls[1]![0].messages[0]!.content).correct;
+  expect(before.previousReply.mascot.en).toContain(name);
+  expect(before.previousReply).not.toHaveProperty('adaptation');
+  expect(before.errors).toContainEqual({ code: 'MISSING_FIELD', path: 'adaptation', params: { expected: 'object or null' } });
+  const sent = hooks.chat.mock.calls[2]![0].messages[0]!.content;
+  expect(sent).not.toContain(name);
+  expect(JSON.parse(sent).correct.previousReply.mascot).toEqual({ en: '', tr: '' });
+  expect(logs.join('')).not.toContain(name);
 });
 
 it('THM-9: the switch gates requests; own build and picture responses are allow-lists, other addresses are 404', async () => {

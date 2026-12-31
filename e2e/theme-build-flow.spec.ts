@@ -474,7 +474,8 @@ for (const locale of ['en', 'tr'] as const) {
     } },
       texts: { mascot: 'a fox in a copper scarf', scene: 'a garden with paper windmills', style: 'soft inks and clear outlines' },
       mascot: { en: 'A fox wears a copper scarf.', tr: 'Bir tilkinin bakır renkli atkısı var.' },
-      adaptation: { en: 'This is an original garden adventure.', tr: 'Bu, bahçede geçen özgün bir macera.' } };
+      adaptation: locale === 'en' ? { en: 'This is an original garden adventure.', tr: 'Bu, bahçede geçen özgün bir macera.' } : null };
+    const adaptationText = formReply.adaptation?.[locale] ?? words['themeDesign.originalIdeas'];
     maker.fake.override = (r, res) => {
       if (r.path.endsWith('/chat/completions')) {
         void gate.promise.then(() => {
@@ -553,7 +554,7 @@ for (const locale of ['en', 'tr'] as const) {
       await expect(t.getByText(words['themeDesign.working'])).toBeVisible();
       await shot(t, 'teacher-designing');
       gate.resolve();
-      await expect(t.getByText(formReply.adaptation[locale])).toBeVisible();
+      await expect(t.getByText(adaptationText)).toBeVisible();
       const designPreview = t.getByTestId('theme-design');
       await expect(designPreview.getByRole('group', { name: words['themeDesign.sampleBeforePictures'] })).toBeVisible();
       await expect(designPreview.getByText(words['themeDesign.needsPictures'].replace('{count}', '24'))).toBeVisible();
@@ -571,7 +572,7 @@ for (const locale of ['en', 'tr'] as const) {
         // Opening a new tab exercises recovery from the saved result without losing the original tab's words.
         await withoutChat.goto('/teacher/themes?design=1');
         expect(await ok(withoutChat, 'GET', '/api/teacher/theme-builds/design')).toMatchObject({ open: false, reason: 'noChat' });
-        await expect(withoutChat.getByText(formReply.adaptation[locale])).toBeVisible();
+        await expect(withoutChat.getByText(adaptationText)).toBeVisible();
         await expect(button(withoutChat, words['themeDesign.buyMascot'])).toBeEnabled();
         await shot(withoutChat, 'teacher-design-ready-without-chat');
         await ok(page, 'PUT', SETTINGS, { pictureDailyLimit: 20 });

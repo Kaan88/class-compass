@@ -42,6 +42,13 @@ export const SOUND_PARAM_LIMITS = {
   tempo: [0.5, 2] as const,
 } as const;
 
+/** Recommended starting ranges for generated cues; not the parser's limits. */
+export const SOUND_WORKING_RANGES = {
+  root: [SOUND_PARAM_LIMITS.rootHz[0], 660],
+  gain: [0.08, 0.14],
+  tempo: [0.85, SOUND_PARAM_LIMITS.tempo[1]],
+} as const;
+
 /** One-shot theme motions (THM-5). */
 export const MOTION_LIMITS = {
   minMs: 150,
