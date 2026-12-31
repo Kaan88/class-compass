@@ -578,7 +578,7 @@ function inGroup(p: B.BuildPicture, group: Extract<MakeRequest, { group: string 
     case 'counters': return p.id.startsWith('counter.');
     case 'small': return p.id === 'frame.cornerAccent' || p.id.includes('.sprites.');
     case 'illustrations': return p.id.startsWith('illustration.');
-    case 'missing': return !p.sha && (p.state === 'empty' || p.state === 'failed');
+    case 'missing': return !p.sha && p.failure !== 'uncertain' && (p.state === 'empty' || p.state === 'failed');
   }
 }
 
@@ -654,7 +654,7 @@ const themeBuildMake = handTool({
   },
 });
 
-export const BUILD_APPEARANCE = ['colors', 'typography', 'shape', 'outline', 'sounds', 'scheme'] as const;
+export const BUILD_APPEARANCE = ['colors', 'artPalette', 'typography', 'shape', 'outline', 'sounds', 'scheme'] as const;
 const ChangeRequest = z.union([
   z.strictObject({ id: buildId, texts: buildTexts.optional(), package: PackageInput.optional() })
     .refine((x) => x.texts !== undefined || x.package !== undefined, 'Supply picture descriptions or a new appearance'),
@@ -675,8 +675,9 @@ const themeBuildChange = handTool({
     const { pkg } = validateThemePackage(packageText(appearance));
     if (!pkg) throw new AppError('VALIDATION', 'The look did not pass validation. Check it with validate_theme.');
     const current = await buildEndpoint(env, B.getThemeBuild, { id });
-    const source = JSON.stringify({ ...current.package, ...Object.fromEntries(BUILD_APPEARANCE.map((key) => [key, pkg[key]])) });
-    return summarizeBuild(await buildEndpoint(env, B.updateThemeBuild, { id, texts, source }));
+    const source = { ...current.package, ...Object.fromEntries(BUILD_APPEARANCE.map((key) => [key, pkg[key]])) };
+    for (const field of BUNDLE_ONLY_FIELDS) delete source[field];
+    return summarizeBuild(await buildEndpoint(env, B.updateThemeBuild, { id, texts, source: JSON.stringify(source) }));
   },
 });
 

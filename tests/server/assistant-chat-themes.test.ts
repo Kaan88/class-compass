@@ -719,7 +719,9 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
             expect(locals.map((l) => l.value)).toEqual(['Owl Tower', 'Floating picture 1', 'No picture']);
             const appearance = { ...themeWith('unused-name'), sounds: null };
             const args = { id: buildId, package: appearance };
-            expect(changeLines(look, 'theme_build_change', args)).toContainEqual(expect.objectContaining({ key: 'themeLook', items: expect.arrayContaining(['Sounds', 'Colours']) }));
+            expect(changeLines(look, 'theme_build_change', args)).toContainEqual(expect.objectContaining({ key: 'themeLook', items: expect.arrayContaining(['Sounds', 'Colours', 'Picture palette']) }));
+            expect(changeLines(new CardLookup(env.db, { ...user, locale: 'tr' }, privacy), 'theme_build_change', args))
+              .toContainEqual(expect.objectContaining({ key: 'themeLook', items: expect.arrayContaining(['Resimlerin renk paleti']) }));
             const tool = assistantTools('admin').find((t) => t.name === 'theme_build_change')!;
             expect((await runAssistantTool({ app: env.app, ctx }, tool, args, privacy)).isError).toBe(false);
             const changed = await ok(s.admin.get(`${buildRoute}/${buildId}`));
@@ -733,15 +735,52 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
             expect(ready.missing).not.toContain(translate('en', 'themes.build.picture.ambient.sprites', { number: 1 }));
             expect(ready.missing).not.toContain(translate('en', 'themes.build.picture.ambient.sprites', { number: 2 }));
           }
+          // A failed paid retry preserves the ready mascot and the full remaining batch.
+          if (scenario === 'happy path') {
+            const first = ready;
+            failMascot = true;
+            await ok(s.admin.post(flow + '/make', make(ready, 'mascot')));
+            ready = await settled('ready');
+            failMascot = false;
+            expect(ready.image).toBe(first.image);
+            expect(ready.failures).toEqual([expect.objectContaining({ name: translate('en', 'themes.build.picture.mascot.idle'), charged: true })]);
+            expect(make(ready, 'other').pictures).toEqual(make(first, 'other').pictures);
+            expect(ready.saveWithFallback).toBeNull();
+            // Restore a clean result for the ordinary automatic-save regression below.
+            await ok(s.admin.post(flow + '/make', make(ready, 'mascot')));
+            ready = await settled('ready');
+          }
           const other = make(ready, 'other');
           if (fallback) {
             const build = `${buildRoute}/${buildId}`;
             const onBuildPage = (version: number, pictures: string[]) =>
               ok(s.admin.post(build + '/make', { version, maker: ready.maker, opId: randomUUID(), pictures }));
+            const originalReply = fake.override;
+            try {
+              fake.override = (req, res) => {
+                if (!req.path.includes('/images/')) return originalReply?.(req, res) ?? false;
+                res.writeHead(500).end('{}');
+                return true;
+              };
+              await onBuildPage(ready.version, ['pattern']);
+              ready = await settled('ready');
+            } finally {
+              fake.override = originalReply;
+            }
+            const uncertain = translate('en', 'themes.build.picture.pattern');
+            expect(ready.uncertain).toEqual([uncertain]);
+            expect(ready.otherNeeded).toBe(other.pictures.length - 1);
+            const rest = make(ready, 'other');
+            expect(rest.pictures).toEqual(other.pictures.filter((id: string) => id !== 'pattern'));
+            expect((await s.admin.post(flow + '/make', { ...rest, pictures: other.pictures })).status).toBe(409);
+            const user = env.db.select().from(users).where(eq(users.id, s.adminUser.id)).get()!;
+            const toolEnv = { app: env.app, ctx: { ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } as const } };
+            expect((await prepareThemeBuildMake(toolEnv, { id: buildId, group: 'missing' })).pictures).toEqual(rest.pictures);
+            expect((await prepareThemeBuildMake(toolEnv, { id: buildId, pictures: ['pattern'] })).pictures).toEqual(['pattern']);
             // No 'other' request in the Assistant: the admin made all these pictures on the build page.
-            await onBuildPage(ready.version, other.pictures);
+            await onBuildPage(ready.version, rest.pictures);
             const first = await settled('ready');
-            expect(first.failures).toHaveLength(2);
+            expect(first.failures).toHaveLength(3);
             expect(first.failures.every((p: any) => p.charged && !p.repeated)).toBe(true);
             await onBuildPage(first.version, ['celebration.sprites.1']);
             const again = await settled('ready');
@@ -752,8 +791,8 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
               expect.objectContaining({ name: pose, charged: true, repeated: false }),
             ]));
             expect(again.save).toBe('waiting');
-            expect(again.saveWithFallback).toEqual({ baseMascot: true, basePictures: expect.arrayContaining([small, pose]) });
-            expect(again.saveWithFallback.basePictures).toHaveLength(6);
+            expect(again.saveWithFallback).toEqual({ baseMascot: true, basePictures: expect.arrayContaining([small, pose, uncertain]) });
+            expect(again.saveWithFallback.basePictures).toHaveLength(7);
             expect((await ok(s.admin.post(flow + '/save', { version: again.version }))).saved).toBe(false);
             expect((await ok(s.admin.post(flow + '/save', { version: first.version, acceptFallback: true }))).saved).toBe(false);
             const spent = account();
@@ -775,6 +814,8 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
           }
           expect(other.pictures).toContain('counter.filled');
           expect(other.pictures).not.toContain('scene.strip');
+          const filled = ready.actions.find((a: any) => a.kind === 'other').prompts[other.pictures.indexOf('counter.filled')];
+          expect(filled).toContain('Match the empty counter');
           expect(other.pictures).toHaveLength(ready.total - (queueRefused ? 2 : 3)); // 'No picture' is not in the total
           expect((await s.admin.post(flow + '/make', { ...other, pictures: other.pictures.slice(1) })).status).toBe(409);
           const batchRequests = [other, { ...other, opId: randomUUID() }];
@@ -783,8 +824,22 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
           await ok(s.admin.post(flow + '/make', batchRequests[racing.findIndex((r) => r.status === 200)]));
           const finished = await settled('ready');
           expect(finished).toMatchObject({ save: 'ready', missing: [], failures: [], ready: finished.total - (queueRefused ? 0 : 1) });
-          expect(account() - before).toBe(other.pictures.length + (queueRefused ? 2 : 1));
-          await Promise.all([s.admin.post(flow + '/save', { version: finished.version }), s.admin.post(flow + '/save', { version: finished.version })].map((response) => ok(response)));
+          expect(account() - before).toBe(other.pictures.length + (queueRefused ? 2 : 3));
+          let saveInput = { version: finished.version, acceptFallback: false };
+          if (queueRefused) {
+            // Every own file is now ready and an earlier paid batch authorised automatic save.
+            failMascot = true;
+            await ok(s.admin.post(flow + '/make', make(finished, 'mascot')));
+            const retained = await settled('ready');
+            expect(retained).toMatchObject({ image: finished.image, ready: finished.total, save: 'waiting',
+              saveWithFallback: { basePictures: [], baseMascot: false } });
+            expect(retained.failures).toHaveLength(1);
+            expect((await ok(s.admin.post(flow + '/save', { version: retained.version }))).saved).toBe(false);
+            saveInput = { version: retained.version, acceptFallback: true };
+          }
+          const spent = account();
+          await Promise.all([ok(s.admin.post(flow + '/save', saveInput)), ok(s.admin.post(flow + '/save', saveInput))]);
+          expect(account()).toBe(spent);
           expect(await read()).toMatchObject({ save: 'saved' });
           const adminTheme = `/api/admin/themes/${key}`;
           expect((await ok(s.admin.get(adminTheme))).summary).toMatchObject({ revision: 1, status: 'draft', publishedRevision: null });

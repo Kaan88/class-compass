@@ -918,6 +918,22 @@ describe('S61 theme build server', () => {
   });
 
   it.each([
+    ['a calm river with small boats at the sides', 'small boats at the sides'],
+    ['an open meadow at the edge of a wood', 'at the edge of a wood'],
+    ['Sade bir köy meydanı, ortada küçük bir çeşme', 'ortada küçük bir çeşme'],
+    ['A woodland. Keep the sides open for acorns. Leave the middle empty.', 'open for acorns', 'Leave the middle'],
+    ['Bir orman. Ortada açık renkli bir fener. Ortayı açık ve boş bırakın.', 'açık renkli bir fener', 'Ortayı açık ve boş bırakın'],
+    ['Leave the middle empty.', 'Leave the middle empty'],
+  ])('THM-10: keeps motif words when the scene uses layout words (%s)', async (scene, preserved, ...[removed]) => {
+    const b: ThemeBuild = await ok(s.admin.post(PREFIX, { source: source(), texts: { ...TEXTS, scene } }));
+    const words = picture(b, 'counter.empty').prompt!;
+    expect(words).toContain('Motif inspiration only:');
+    expect(words).toContain(preserved);
+    expect(words).toContain('Draw no landscape, building backdrop or horizon.');
+    if (removed) expect(words).not.toContain(removed);
+  });
+
+  it.each([
     ['Old stone castle school on a hill at dusk. Keep detail at the sides and bottom. Leave the middle calm, pale and open.', 'Old stone castle school', 'Keep detail', 'Leave the middle'],
     ['Alacakaranlıkta tepede eski taş kale. Ayrıntıları kenarlara ve alta yerleştirin. Ortayı açık ve boş bırakın.', 'eski taş kale', 'Ayrıntıları kenarlara', 'Ortayı açık'],
   ])('sends only motif inspiration and centred sizing for all small cut-outs (%s)', async (scene, motif, ...layout) => {

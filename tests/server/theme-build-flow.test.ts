@@ -5,7 +5,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { themeAssets, users } from '../../src/server/db/schema.ts';
+import { themeAssets, themeBuilds, users } from '../../src/server/db/schema.ts';
 import { assistantPrivacy, assistantTools, runAssistantTool } from '../../src/server/modules/mcp/assistant.ts';
 import type { ToolEnv } from '../../src/server/modules/mcp/toolkit.ts';
 import { prepareThemeBuildMake } from '../../src/server/modules/mcp/tools.ts';
@@ -95,8 +95,37 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
   expect(new Set(resumed.pictures.map((p) => p.origin))).toEqual(new Set(['uploaded']));
   expect(resumed.pictures.find((p) => p.id === 'mascot.cheer')).toMatchObject({ reference: 'missing' });
   expect(resumed.pictures.find((p) => p.id === 'counter.filled')).toMatchObject({ reference: 'missing' });
-  const revision2 = await ok(s.admin.post(`/api/admin/theme-builds/${resumed.id}/save`));
+  const resumedPath = `/api/admin/theme-builds/${resumed.id}`;
+  const user = env.db.select().from(users).where(eq(users.id, s.adminUser.id)).get()!;
+  const ctx = { ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } as const };
+  const tool = assistantTools('admin').find((candidate) => candidate.name === 'theme_build_change')!;
+  const appearance = { ...JSON.parse(source), sounds: null };
+  delete appearance.artPalette;
+  const palette = ['#112233', '#334455', '#556677', '#778899', '#99aabb'];
+  const change = async (pkg: object) => {
+    const result = await runAssistantTool({ app: env.app, ctx }, tool, { id: resumed.id, package: pkg }, assistantPrivacy(env.db, user, 0));
+    expect(result.isError, result.content).toBe(false);
+    const updated: ThemeBuild = await ok(s.admin.get(resumedPath));
+    expect(updated.package).toMatchObject({ sounds: null, pictures: resumed.package.pictures, bandColor: resumed.package.bandColor });
+    expect(updated.pictures.map((p) => p.sha)).toEqual(resumed.pictures.map((p) => p.sha));
+    return updated;
+  };
+  expect((await change({ ...appearance, artPalette: palette })).pictures.find((p) => p.id === 'mascot.idle')?.prompt)
+    .toContain(`Palette: ${palette.join(', ')}.`);
+  const cleared = await change(appearance);
+  expect(cleared.package).not.toHaveProperty('artPalette');
+  expect(cleared.pictures.find((p) => p.id === 'mascot.idle')?.prompt).not.toContain(palette[0]);
+
+  const revision2 = await ok(s.admin.post(`${resumedPath}/save`));
   expect(revision2.theme).toMatchObject({ revision: 2, publishedRevision: 1 });
+  expect((await ok(s.admin.post('/api/admin/theme-builds/resume', { key: b.key, revision: 2 }))).olderThanDraft).toBeUndefined();
+  // Model an external save: the current draft advanced, but this build still records revision 1.
+  env.db.update(themeBuilds).set({ savedRevision: 1 }).where(eq(themeBuilds.id, resumed.id)).run();
+  const older = await ok(s.admin.post('/api/admin/theme-builds/resume', { key: b.key, revision: 2 }));
+  expect(older).toMatchObject({ id: resumed.id, savedRevision: 1, olderThanDraft: true });
+  expect((await ok(s.admin.get(resumedPath))).olderThanDraft).toBe(true);
+  expect((await s.admin.post(`${resumedPath}/save`)).status).toBe(409);
+  expect((await ok(s.admin.get('/api/admin/themes/whole-flow'))).summary.revision).toBe(2);
   expect(fake.requests.filter((r) => r.path.includes('/images/'))).toHaveLength(paid.length + 2);
 }, 120_000);
 

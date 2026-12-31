@@ -125,8 +125,12 @@ test('Assistant: one explicit Yes, refused and ready mascot, server-counted paid
       await expect(flow.getByText(lang === 'en' ? /won’t retry these pictures on its own/u : /kendiliğinden yeniden denemez/u)).toBeVisible();
       await expect(other).toHaveCount(0);
       await capture(page, flow, 'mascot-refused', lang);
-      await retry.click();
+      await retry.focus();
+      await retry.press('Enter');
+      const step = flow.getByRole('heading', { level: 3 });
+      await expect(step).toBeFocused();
       await expect(flow.getByRole('img')).toBeVisible();
+      await expect(step).toBeFocused();
       await expect(other).toBeVisible();
       await expect(other).toContainText('23');
       await capture(page, flow, 'mascot-ready', lang);

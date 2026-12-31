@@ -136,6 +136,7 @@ export const ThemeBuild = ThemeBuildSummary.extend({
   left: BuildPicturesLeft,
   /** Stands for the picture connection and model used now (opaque, not their names); null when none is ready. */
   maker: z.string().max(64).nullable().meta(pii('none')),
+  olderThanDraft: z.literal(true).optional().meta(pii('none')),
   bandColor: z.string().regex(/^#[0-9a-f]{6}$/u).nullable().meta(pii('none')),
 });
 export type ThemeBuild = z.infer<typeof ThemeBuild>;

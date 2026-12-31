@@ -191,7 +191,9 @@ export async function getThemeBuild(ctx: RequestContext, { id }: In<typeof C.get
   const build = view(ctx, load(ctx, id), true);
   const row = picturesOf(ctx.db, id).get('topBand')!;
   const band = storedPicture(ctx.config, id, row);
-  return { ...build, bandColor: band ? await bandGround(band) : null };
+  const current = currentThemeRevision(ctx.db, build.key);
+  return { ...build, ...(current !== undefined && current !== build.savedRevision ? { olderThanDraft: true as const } : {}),
+    bandColor: band ? await bandGround(band) : null };
 }
 
 /** What the Assistant's guided flow needs to know about a build's rows (these tables have one owner). */

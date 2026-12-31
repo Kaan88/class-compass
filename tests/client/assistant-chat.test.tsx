@@ -81,8 +81,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
 });
 const me = { id: 'u1', role: 'teacher', classroomMode: false, pinUnlocked: true, locale: 'en' };
 
-function wrap(node: ReactNode, locale: Locale = 'en') {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function wrap(node: ReactNode, locale: Locale = 'en', qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   qc.setQueryData(ME_KEY, me);
   return render(
     <QueryClientProvider client={qc}>
@@ -142,11 +141,12 @@ describe('S62 theme-build cards (THM-10)', () => {
     answers[`GET ${endpoint}`] = () => ({
       version: 9, maker: 'maker', left: { today: 10, month: 30, build: 4 }, mascot: 'ready', image: null,
       ready: 23, total: 25, working: 0, otherNeeded: 2, missing: ['Celebration picture 2', 'Sleepy mascot'],
+      uncertain: ['Sleepy mascot'],
       failures: [
         { name: 'Celebration picture 2', reason: 'Cut off', charged: true, repeated: true },
         { name: 'Sleepy mascot', reason: 'Not made', charged: false, repeated: false },
       ],
-      actions: saved ? [] : [{ kind: 'other', pictures: ['celebration.sprites.1', 'mascot.sleepy'], names: ['Celebration picture 2', 'Sleepy mascot'] }],
+      actions: saved ? [] : [{ kind: 'other', pictures: ['celebration.sprites.1', 'mascot.sleepy'], names: ['Celebration picture 2', 'Sleepy mascot'], prompts: ['A curled ribbon', 'Draw a drowsy owl'] }],
       save: saved ? 'saved' : 'waiting',
       saveWithFallback: saved ? null : { basePictures: ['Celebration picture 2', 'Sleepy mascot'], baseMascot: true },
       saveWarnings: saved ? ['Example ground-picture warning'] : [],
@@ -156,6 +156,9 @@ describe('S62 theme-build cards (THM-10)', () => {
     const save = await screen.findByRole('button', { name: 'Save private draft now (free)' });
     expect(screen.getByRole('button', { name: 'Make the other 2 pictures (paid)' })).toBeTruthy();
     expect(screen.getByText(/2 pictures couldn’t be made or used.*1 of these attempts counted as a paid try.*won’t retry/u)).toBeTruthy();
+    expect(screen.getByText(/may already have been charged: Sleepy mascot/u)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /check on the build page/iu }).getAttribute('href')).toBe(buildPath);
+    expect(screen.getByText(/A curled ribbon/u).closest('details')?.open).toBe(false);
     expect(screen.getByText(/same reason: Celebration picture 2/u)).toBeTruthy();
     expect(screen.getByRole('link', { name: /change extra words/u }).getAttribute('href')).toBe(buildPath);
     expect(screen.getByText(/2 places will use the base theme’s pictures: Celebration picture 2, Sleepy mascot/u)).toBeTruthy();
@@ -166,6 +169,47 @@ describe('S62 theme-build cards (THM-10)', () => {
     expect(calls.filter((c) => c.method === 'POST')).toEqual([{
       path: endpoint + '/save', method: 'POST', input: { chatId: CHAT, messageId: BOT_MSG, callId: 'start-owl', version: 9, acceptFallback: true },
     }]);
+  });
+
+  it('THM-10: watches both guided builds, including a collapsed older build until its first save', async () => {
+    const endpoint = '/api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build';
+    const msg = detail().messages[1]!;
+    const buildCall = (id: string, target: string) => ({
+      ...pendingCall, id, target, tool: 'theme_build_start', state: 'approved', failed: false,
+      themeFlow: true, themeBuildPath: '/admin/themes?build=' + id, pictureCount: 1, changes: [],
+    });
+    answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({ messages: [{
+      ...msg, calls: [buildCall('owl', 'Owl Tower'), buildCall('fox', 'Fox Garden')],
+    }] });
+    let save = 'waiting';
+    let working = 1;
+    answers[`GET ${endpoint}`] = ({ callId }: { callId: string }) => ({
+      version: 9, maker: 'maker', left: { today: 10, month: 30, build: 4 }, mascot: 'ready', image: null,
+      ready: 24, total: 25, working: callId === 'owl' ? working : 0, otherNeeded: 0, missing: [], failures: [],
+      uncertain: [], actions: callId === 'fox' ? [{
+        kind: 'other', pictures: ['pattern'], names: ['Page pattern'], prompts: ['Small leaves'],
+      }] : [], save: callId === 'owl' ? save : 'waiting', saveWithFallback: null, saveWarnings: [],
+    });
+    answers[`POST ${endpoint}/save`] = () => { save = 'saved'; return { saved: true }; };
+    const qc = new QueryClient();
+    wrap(<AssistantChatPage area="admin" search={{ chat: CHAT }} />, 'en', qc);
+    const [owl, fox] = await screen.findAllByTestId('assistant-theme-flow') as HTMLDetailsElement[];
+    expect(owl?.querySelector('summary')?.textContent).toBe('Owl Tower');
+    expect(owl?.open).toBe(false);
+    expect(fox?.open).toBe(true);
+    expect(screen.getAllByTestId('assistant-theme-build-link').map((link) => link.getAttribute('href'))).toContain('/admin/themes?build=owl');
+    await waitFor(() => expect(calls.filter((c) => c.path === endpoint).map((c) => c.input.callId)).toEqual(['owl', 'fox']));
+    working = 0;
+    save = 'ready';
+    await qc.refetchQueries({ queryKey: ['sensitive', 'assistant-theme-flow', CHAT, BOT_MSG, 'owl'] });
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST').map((c) => c.input.callId)).toEqual(['owl']));
+    expect(fox?.open).toBe(true);
+    await waitFor(() => expect(screen.getAllByTestId('assistant-theme-flow')).toHaveLength(1));
+    const paid = await within(fox!).findByRole('button', { name: /Make the other picture/u });
+    paid.focus();
+    fireEvent.click(paid);
+    expect(document.activeElement).toBe(within(fox!).getByRole('heading'));
+    expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/make'))?.input).toMatchObject({ callId: 'fox', pictures: ['pattern'] });
   });
 
   it.each([

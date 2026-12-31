@@ -464,6 +464,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
       <div><Button onPress={onBack}>{t('themes.build.back')}</Button></div>
       <h1 id="theme-build-heading" ref={heading} tabIndex={-1} className="cc-h1">{pickText(build.name, locale)}</h1>
       <p>{t('themes.build.retention')}</p>
+      {build.olderThanDraft ? <Alert kind="warning">{t('themes.build.olderThanDraft')}</Alert> : null}
       {build.package.pictures ? <p>{t('themes.build.resumed')}</p> : null}
       {reason ? <ReadinessNotice reason={reason} /> : null}
       <div className="cc-card cc-stack">

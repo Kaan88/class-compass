@@ -449,6 +449,8 @@ function ChatView({
   const [text, setText] = useState("");
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
+  const [savedFlows, setSavedFlows] = useState<ReadonlySet<string>>(() => new Set());
+  const markFlowSaved = useCallback((id: string) => setSavedFlows((saved) => saved.has(id) ? saved : new Set([...saved, id])), []);
   const abort = useRef<AbortController | null>(null);
   const liveRef = useRef<Live | null>(null);
   liveRef.current = live;
@@ -650,7 +652,8 @@ function ChatView({
       </div>
     );
   const last = detail.messages[detail.messages.length - 1];
-  const themeFlow = messages.flatMap((m) => m.calls.filter((c) => c.themeFlow).map((c) => ({ messageId: m.id, call: c }))).at(-1);
+  const themeFlows = messages.flatMap((m) => m.calls.filter((c) => c.themeFlow).map((c) => ({ messageId: m.id, call: c })));
+  const latestUnfinished = themeFlows.findLast(({ call }) => !savedFlows.has(call.id))?.call.id;
   const activity = foldActivity(messages);
   return (
     <section
@@ -683,10 +686,11 @@ function ChatView({
             steps={activity.groups.get(m.id)} chatId={chatId} streaming={m.streaming} />
         ))}
       </ol>
-      {themeFlow && !detail.chat.archived ? (
-        <ChatThemeFlow key={themeFlow.call.id} chatId={chatId} messageId={themeFlow.messageId}
-          callId={themeFlow.call.id} buildPath={themeFlow.call.themeBuildPath} />
-      ) : null}
+      {!detail.chat.archived ? themeFlows.map(({ messageId, call }, i) => (
+        <ChatThemeFlow key={call.id} chatId={chatId} messageId={messageId} callId={call.id}
+          buildPath={call.themeBuildPath} name={call.target ?? toolLabel(t, call.tool)} onSaved={markFlowSaved}
+          newest={call.id === latestUnfinished} latest={i === themeFlows.length - 1} />
+      )) : null}
       {detail.messages.length === 0 && !busy ? (
         <Suggestions onPick={setText} />
       ) : null}
@@ -1024,7 +1028,7 @@ function MessageItem({
           ) : (
             <ChangeCard call={c} />
           )}
-          {c.themeBuildPath && !c.themeFlow ? (
+          {c.themeBuildPath ? (
             <div className="cc-assistant__card">
               <a className={buttonClass("secondary", "small")} href={c.themeBuildPath} data-testid="assistant-theme-build-link">
                 {t("assistantChat.card.lookAtPictures")}

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { z } from "zod";
 import * as C from "../../../shared/contracts/assistantChat.ts";
 import { call } from "../../lib/api.ts";
@@ -10,11 +10,14 @@ import { Alert } from "../../ui/Feedback.tsx";
 
 type Flow = z.infer<typeof C.assistantThemeFlow.output>;
 
-export function ChatThemeFlow({ chatId, messageId, callId, buildPath }: {
-  chatId: string; messageId: string; callId: string; buildPath?: string;
+export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newest, latest, onSaved }: {
+  chatId: string; messageId: string; callId: string; buildPath?: string; name: string;
+  newest: boolean; latest: boolean; onSaved: (id: string) => void;
 }) {
   const { t } = useI18n();
   const input = { chatId, messageId, callId };
+  const heading = useRef<HTMLHeadingElement>(null);
+  const fallbackId = useId();
   const q = useQuery({
     queryKey: ["sensitive", "assistant-theme-flow", chatId, messageId, callId],
     queryFn: () => call(C.assistantThemeFlow, input),
@@ -27,6 +30,8 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath }: {
   const [saveBlocked, setSaveBlocked] = useState(false);
   const inFlight = useRef(false);
   const attemptedSave = useRef<number | null>(null);
+  const saved = data?.save === "saved";
+  useEffect(() => { if (saved) onSaved(callId); }, [saved, onSaved, callId]);
   const saveVersion = data?.save === "ready" ? data.version : null;
   useEffect(() => {
     if (saveVersion === null || attemptedSave.current === saveVersion) return;
@@ -41,6 +46,7 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath }: {
 
   async function make(action: Flow["actions"][number]) {
     if (!data?.maker || inFlight.current || q.isError) return;
+    heading.current?.focus();
     inFlight.current = true;
     setBusy(true);
     setError(null);
@@ -81,27 +87,36 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath }: {
   const fallback = data?.saveWithFallback;
   const step = !data || data.mascot !== "ready" && !data.image ? "stepMascot"
     : data.save !== "waiting" ? "stepSave" : "stepOther";
+  // Older completed builds already have a link on their original card. Keep any save warnings.
+  if (saved && !latest && !data.saveWarnings.length) return null;
   return (
-    <section className="cc-assistant__waiting cc-stack" data-testid="assistant-theme-flow">
-      <h3 className="cc-h3">{t(`assistantChat.flow.${step}`)}</h3>
+    <details open={newest || saved && latest} className="cc-assistant__waiting" data-testid="assistant-theme-flow">
+      <summary>{name}</summary>
+      <section className="cc-stack">
+      <h3 className="cc-h3" ref={heading} tabIndex={-1}>{t(`assistantChat.flow.${step}`)}</h3>
       {q.isError ? <Alert>{errorText(t, q.error)}</Alert> : !data ? (
         <p role="status">{t("common.loading")}</p>
       ) : (
         <>
-          <p role="status">{t(`assistantChat.flow.mascot.${data.mascot}`)}{" "}
-            {t("assistantChat.flow.progress", { ready: data.ready, total: data.total })}</p>
-          {data.image ? <img className="cc-assistant__mascot" src={data.image} alt={t("themes.build.picture.mascot.idle")} decoding="async" /> : null}
-          {!data.working && refused > 0 ? (
+          {data.save !== "saved" ? <p role="status">{t(`assistantChat.flow.mascot.${data.mascot}`)}{" "}
+            {t("assistantChat.flow.progress", { ready: data.ready, total: data.total })}</p> : null}
+          {data.save !== "saved" && data.image ? <img className="cc-assistant__mascot" src={data.image} alt={t("themes.build.picture.mascot.idle")} decoding="async" /> : null}
+          {data.save !== "saved" && !data.working && refused > 0 ? (
             <p role="status">
               {t(refused === 1 ? "assistantChat.flow.refusedOne" : "assistantChat.flow.refused", { count: refused })}{" "}
               {t(charged === 1 ? "assistantChat.flow.chargedOne" : "assistantChat.flow.charged", { count: charged })}{" "}
               {t("assistantChat.flow.noAutoRetry")}
             </p>
           ) : null}
-          {refused > 0 ? (
+          {data.save !== "saved" && refused > 0 ? (
             <ul className="cc-assistant__items">
               {data.failures.map((p) => <li key={p.name}><strong>{p.name}</strong>{p.reason ? `: ${p.reason}` : null}</li>)}
             </ul>
+          ) : null}
+          {data.save !== "saved" && data.uncertain.length > 0 ? (
+            <p>{t("assistantChat.flow.uncertain", { pictures: data.uncertain.join(", ") })}{" "}
+              {buildPath ? <a href={buildPath}>{t("assistantChat.flow.checkUncertain")}</a> : null}
+            </p>
           ) : null}
           {!data.working && data.save !== "saved" && repeated.length > 0 ? (
             <div className="cc-stack">
@@ -125,7 +140,7 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath }: {
               ) : null}
               {data.actions.some((a) => a.kind === "other") ? <p>{t("assistantChat.flow.autoSave")}</p> : null}
               {fallback ? (
-                <div id="assistant-theme-fallback">
+                <div id={fallbackId}>
                   <p>{fallback.basePictures.length ? t(fallback.basePictures.length === 1 ? "assistantChat.flow.basePicturesOne" : "assistantChat.flow.basePictures",
                     { count: fallback.basePictures.length, pictures: fallback.basePictures.join(", ") }) : t("assistantChat.flow.keepPictures")}</p>
                   {fallback.baseMascot ? <p>{t("assistantChat.flow.baseMascot")}</p> : null}
@@ -133,7 +148,7 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath }: {
               ) : null}
               <div className="cc-row">
                 {fallback ? (
-                  <Button isDisabled={busy} aria-describedby="assistant-theme-fallback" onPress={() => void saveWithFallback()}>
+                  <Button isDisabled={busy} aria-describedby={fallbackId} onPress={() => void saveWithFallback()}>
                     {t("assistantChat.flow.saveNow")}
                   </Button>
                 ) : null}
@@ -151,10 +166,12 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath }: {
                   <p>{t("assistantChat.flow.missing", { pictures: data.missing.join(", ") })}</p>
                 </details>
               ) : null}
-              {data.actions.filter((a) => a.kind === "other").map((a) => (
+              {data.actions.map((a) => (
                 <details key={a.kind}>
-                  <summary>{t("assistantChat.arg.pictures")}</summary>
-                  <ul className="cc-assistant__items">{a.names.map((name) => <li key={name}>{name}</li>)}</ul>
+                  <summary>{t("assistantChat.card.picturePrompts")} — {t(a.kind === "mascot" ? "assistantChat.flow.stepMascot" : "assistantChat.flow.stepOther")}</summary>
+                  <ul className="cc-assistant__items">{a.names.map((name, i) => (
+                    <li key={name}><strong>{name}</strong>{a.prompts[i] ? `: ${a.prompts[i]}` : null}</li>
+                  ))}</ul>
                 </details>
               ))}
             </>
@@ -166,10 +183,11 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath }: {
         {data?.save === "saved" ? (
           <a className={buttonClass("secondary")} href="/admin/themes">{t("assistantChat.flow.themes")}</a>
         ) : null}
-        {buildPath ? (
+        {buildPath && !saved ? (
           <a className={buttonClass("secondary")} href={buildPath} data-testid="assistant-theme-build-link">{t("assistantChat.card.lookAtPictures")}</a>
         ) : null}
       </div>
-    </section>
+      </section>
+    </details>
   );
 }

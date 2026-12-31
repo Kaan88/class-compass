@@ -217,10 +217,11 @@ export const assistantThemeFlow = endpoint({
     mascot: z.enum(['empty', 'working', 'ready', 'failed']), image: z.string().nullable(),
     ready: z.number().int(), total: z.number().int(), working: z.number().int(), otherNeeded: z.number().int(),
     missing: z.array(z.string()),
+    uncertain: z.array(z.string()),
     failures: z.array(z.object({ name: z.string(), reason: z.string().nullable(), charged: z.boolean(), repeated: z.boolean() })),
     saveWithFallback: z.object({ basePictures: z.array(z.string()), baseMascot: z.boolean() }).nullable(),
     saveWarnings: z.array(z.string()),
-    actions: z.array(z.object({ kind: ThemeFlowBatch, pictures: z.array(BuildPictureId), names: z.array(z.string()) })),
+    actions: z.array(z.object({ kind: ThemeFlowBatch, pictures: z.array(BuildPictureId), names: z.array(z.string()), prompts: z.array(z.string().nullable()) })),
     save: z.enum(['waiting', 'ready', 'saved', 'blocked']),
   }),
 });

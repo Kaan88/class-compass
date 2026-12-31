@@ -129,19 +129,23 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   const pending = outstandingBuildPictures(b);
   const idle = offered.find((p) => p.id === MASCOT);
   const mascot = !idle ? 'empty' : idle.state === 'queued' || idle.state === 'making' ? 'working'
-    : idle.state === 'failed' ? 'failed' : idle.sha ? 'ready' : 'empty';
+    : idle.sha ? 'ready' : idle.state === 'failed' ? 'failed' : 'empty';
   const image = idle?.sha ? `/api/admin/theme-builds/${encodeURIComponent(b.id)}/pictures/mascot.idle/${idle.sha}.webp` : null;
   const label = (id: string) => buildPictureLabel(locale, id);
   const actions: FlowView['actions'] = [];
   const left = B.picturesAvailable(b.left);
   const other = offered.filter((p) => p.id !== MASCOT && !B.DERIVED_PICTURES.includes(p.id) &&
-    !decisions.has(p.id) && (pending.includes(p) || p.state === 'failed'));
+    !decisions.has(p.id) && p.failure !== 'uncertain' && (pending.includes(p) || p.state === 'failed'));
+  const action = (kind: FlowView['actions'][number]['kind'], pictures: B.BuildPicture[]) => ({
+    kind, pictures: pictures.map((p) => p.id), names: pictures.map((p) => label(p.id)),
+    prompts: B.quoteBuildPictures(pictures).map((p) => p.prompt),
+  });
   if (!b.working && b.key === quote.key && b.maker && b.savedRevision === null) {
-    if (idle && left >= 1) actions.push({ kind: 'mascot', pictures: [MASCOT], names: [label(MASCOT)] });
+    if (idle && left >= 1) actions.push(action('mascot', [idle]));
     // The build queue orders the empty counter before the filled one and waits for the reference.
     // Don't silently truncate this count. If the allowance is short, wait or use the build page.
     if (mascot === 'ready' && other.length && left >= other.length) {
-      actions.push({ kind: 'other', pictures: other.map((p) => p.id), names: other.map((p) => label(p.id)) });
+      actions.push(action('other', other));
     }
   }
   const scene = offered.find((p) => p.id === 'scene.back');
@@ -160,8 +164,8 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
     const basePictures = offered.filter((p) => p.choice === 'base' || baseMascot && poses.includes(p)).map((p) => label(p.id));
     saveWithFallback = { basePictures, baseMascot };
   }
-  // Like the build page: a picture the person stopped is missing, not refused.
-  const failed = offered.filter((p) => p.state === 'failed' && p.failure !== 'cancelled' && !decisions.has(p.id));
+  // A stopped retry is still an outcome to explain when the earlier picture survives.
+  const failed = offered.filter((p) => p.state === 'failed' && (p.failure !== 'cancelled' || p.sha) && !decisions.has(p.id));
   const jobs = failed.length ? failedBuildJobs(ctx.db, b.id) : [];
   const failures = failed.map((p) => {
     const latest = jobs.find((job) => job.picture === p.id && job.failure === p.failure);
@@ -171,6 +175,7 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   actions.sort((a, b) => Number(a.kind === 'mascot') - Number(b.kind === 'mascot'));
   return { version: b.version, maker: b.maker, left: b.left, mascot, image, ready: b.ready, total: b.total, working: b.working, otherNeeded: other.length,
     missing: missing.map((p) => label(p.id)), failures, actions, save, saveWithFallback,
+    uncertain: failed.filter((p) => p.failure === 'uncertain').map((p) => label(p.id)),
     saveWarnings: save === 'saved' ? savedWarnings(ctx, b) : [] };
 }
 

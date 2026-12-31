@@ -104,6 +104,19 @@ const acceptMake = async () => click((await dialog()).getByRole('button', { name
 
 describe('Admin theme builds', () => {
   it.each([
+    ['en', /older than the saved draft/u, /soft watercolours with clear outlines/u, 'Drawing style'],
+    ['tr', /kayıtlı taslaktan daha eski/u, /belirgin çizgili, yumuşak sulu boya/u, 'Çizim tarzı'],
+  ] as const)('THM-10: warns before editing an older build and gives a drawing-only style example (%s)', async (locale, old, hint, style) => {
+    build = work({ olderThanDraft: true, savedRevision: 1 });
+    await detail(locale);
+    const warning = screen.getByText(old);
+    const editor = screen.getByRole('textbox', { name: style });
+    expect(warning.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(hint)).toBeTruthy();
+    expect(uses(Build.saveThemeBuild)).toHaveLength(0);
+  });
+
+  it.each([
     ['en', en, 'noConnection'], ['tr', tr, 'notReady'], ['tr', tr, 'notTested'],
   ] as const)('reports picture readiness and leaves editing open (%s, %s, %s)', async (locale, messages, reason) => {
     notReady = reason;

@@ -99,12 +99,11 @@ function slotWords(words: string, slot: PictureSlot): string {
   }).join(' ').trim();
 }
 
-// Remove obvious layout sentences, not motif descriptions. The fixed instruction also
-// covers free-form layout directions that these common English and Turkish terms miss.
-const sceneLayout = /(?:\b(?:sides?|bottom|middle|edges?|empty space|negative space)\b|(?<!\p{L})(?:kenar\p{L}*|yanlar\p{L}*|alt (?:kısım\p{L}*|taraf\p{L}*)|altta|ortada|orta\p{L}*|boş (?:alan\p{L}*|bırak\p{L}*|tut\p{L}*))(?!\p{L}))/iu;
-const layoutCue = /(?:\b(?:keep|leave|put|place|fill|detail|details|open|calm|pale|empty|space)\b|(?<!\p{L})(?:bırak\p{L}*|tut\p{L}*|yerleştir\p{L}*|ayrıntı\p{L}*|detay\p{L}*|boş\p{L}*|açık\p{L}*|sade\p{L}*|soluk\p{L}*|doldur\p{L}*)(?!\p{L}))/iu;
+// Strip only whole, generic layout instructions. Keep sentences containing actual motifs;
+// motifOnly already tells the provider how to use the setting when in doubt.
+const layoutOnly = /^(?:(?:(?:keep|leave) (?:the )?(?:middle|bottom|sides?|edges?) (?:calm|pale|open|empty|clear)(?:[, ]+(?:and )?(?:calm|pale|open|empty|clear))*|(?:keep|put|place) (?:the )?details? (?:at|along|on) (?:the )?(?:middle|bottom|sides?|edges?)(?: and (?:the )?(?:middle|bottom|sides?|edges?))?)|(?:(?:ayrıntıları|detayları) (?:kenarlara|yanlara|alta)(?: ve (?:kenarlara|yanlara|alta))? yerleştirin|(?:ortayı|kenarları) (?:açık|boş|sade|soluk)(?:[, ]+(?:ve )?(?:açık|boş|sade|soluk))* (?:bırakın|tutun)))[.!?]?$/iu;
 function motifWords(setting: string) {
-  return setting.split(/(?<=[.!?])\s+/u).filter((sentence) => !(sceneLayout.test(sentence) && layoutCue.test(sentence))).join(' ');
+  return setting.split(/(?<=[.!?])\s+/u).filter((sentence) => !layoutOnly.test(sentence.trim())).join(' ').trim() || setting;
 }
 
 /** The exact request for one picture (an id of `BUILD_PICTURES`, not a derived one). */
