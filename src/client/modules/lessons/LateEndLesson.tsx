@@ -18,7 +18,7 @@ import type { LessonSummary } from "../../../shared/contracts/lessons.ts";
 import { call } from "../../lib/api.ts";
 import { errorText } from "../../lib/errors.ts";
 import { useI18n } from "../../lib/i18n.tsx";
-import { madeOrder, needsEndReview } from "../../lib/outbox.ts";
+import { madeOrder } from "../../lib/outbox.ts";
 import { useOutboxStatus } from "../../lib/outbox-client.ts";
 import { buttonClass } from "../../ui/Button.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
@@ -26,6 +26,7 @@ import {
   draftOfEnds,
   endRefusal,
   EndLessonFlow,
+  keptEndRefusal,
   LessonSummaryView,
   type EndDraft,
   type EndRefusal,
@@ -64,7 +65,7 @@ export function LateEndLesson({
     null,
   );
   /** The save that waits in the outbox (its opId), and why it was refused when it was sent at last. */
-  const [queued, setQueued] = useState<string | null>(null);
+  const [queued, setQueued] = useState<{ opId: string; later: boolean } | null>(null);
   const [refused, setRefused] = useState<EndRefusal | null>(null);
   // Earlier saves of this lesson that were refused and are still on this device: the page opens with their
   // answers, so saving here never replaces them by an empty form (D-356). Taken until the teacher's first press.
@@ -83,9 +84,7 @@ export function LateEndLesson({
     kept.current = {
       key: ends.map((o) => o.opId).join(" "),
       draft: draftOfEnds(ends.map((o) => o.payload)),
-      refusal: failed && needsEndReview(failed) && failed.error?.reason
-        ? { reason: failed.error.reason, step: failed.error.step }
-        : null,
+      refusal: keptEndRefusal(failed),
     };
   }
   const touch = () => {
@@ -98,7 +97,7 @@ export function LateEndLesson({
   useEffect(() => {
     if (!queued) return;
     let live = true;
-    awaitCommand(queued).then(
+    awaitCommand(queued.opId).then(
       (summary) => {
         if (!live) return;
         saved.current();
@@ -107,7 +106,7 @@ export function LateEndLesson({
       },
       (err: unknown) => {
         if (!live) return;
-        setRefused(endRefusal(err));
+        setRefused({ ...endRefusal(err), later: queued.later });
         setQueued(null);
       },
     );
@@ -131,11 +130,12 @@ export function LateEndLesson({
     h.focus();
   }, [showingFlow]);
   // The duties of the day are live commands on a running lesson: not offered here (the thanks is).
-  const override = useMemo<LessonQueryData | null>(
+  const override = useMemo<(LessonQueryData & { closedReview?: true }) | null>(
     () =>
       d
         ? {
             etag: null,
+            ...(d.closedReview ? { closedReview: true as const } : {}),
             data: {
               ...d.state,
               assistant: d.state.assistant
@@ -211,7 +211,8 @@ export function LateEndLesson({
             endedAt: d.endedAt,
             until: d.fillInUntil,
             timezone: d.timezone,
-            teacherPartOnly: d.teacherPartOnly,
+            teacherPartOnly: d.teacherPartOnly || Boolean(d.closedReview),
+            closedReview: d.closedReview,
           }}
           draft={draft ?? kept.current.draft}
           onDraft={(fn) => setDraft((x) => fn(x ?? kept.current.draft))}
@@ -220,9 +221,9 @@ export function LateEndLesson({
             onSaved();
             setDone({ summary });
           }}
-          onQueued={(opId) => {
+          onQueued={(opId, later) => {
             setRefused(null);
-            setQueued(opId);
+            setQueued({ opId, later });
           }}
         />
       </LessonStateOverride.Provider>

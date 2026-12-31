@@ -122,12 +122,8 @@ export interface OutboxOptions {
   classify?: (err: unknown) => FailureKind;
   /** The signed-in account at start (usually set later with `setOwner`). */
   owner?: string | null;
-  /**
-   * True for a command that holds the whole answer for its lesson (D-356): once it is accepted or refused, a refused one of
-   * the same type, lesson and owner that was made earlier has nothing left to say and is dropped. So one refused entry
-   * per lesson stays, always the newest. Waiting commands are never dropped.
-   */
-  settles?: (op: OutboxOp) => boolean;
+  /** Whether a newer command covers every older answer (D-356), excluding steps skipped by a success receipt. */
+  settles?: (op: OutboxOp, old: OutboxOp, receipt?: CommandResult) => boolean;
   /** Serialise sending across browser tabs (Web Locks); optional. */
   lock?: <T>(fn: () => Promise<T>) => Promise<T>;
   /** Channel factory for same-origin tab receipts (tests may supply one). */
@@ -300,19 +296,20 @@ export function createOutbox(opts: OutboxOptions): Outbox {
   }
 
   /** The commands of the same type, lesson and owner. */
-  const sameLesson = (op: OutboxOp) => db.ops.filter((o) => o.type === op.type && o.lessonId === op.lessonId && o.ownerId === op.ownerId).toArray();
-  const settles = (op: OutboxOp) => Boolean(op.lessonId && opts.settles?.(op));
+  const sameLesson = (op: OutboxOp) => (o: OutboxOp) => o.type === op.type && o.lessonId === op.lessonId && o.ownerId === op.ownerId;
+  const refusedForLesson = (op: OutboxOp) => db.ops.where('state').equals('rejected').filter(sameLesson(op));
+  const settles = (op: OutboxOp, old: OutboxOp, receipt?: CommandResult) => Boolean(op.lessonId && opts.settles?.(op, old, receipt));
   const dropSeqs = (ops: OutboxOp[]) => db.ops.bulkDelete(ops.map((o) => o.seq!));
   /** The refused ones that were made before `op`. */
-  const refusedBefore = async (op: OutboxOp) => (await sameLesson(op)).filter((o) => o.state === 'rejected' && madeOrder(o) < madeOrder(op));
+  const refusedBefore = async (op: OutboxOp) => refusedForLesson(op).and((o) => madeOrder(o) < madeOrder(op)).toArray();
 
   /** Keep a refused command for the tray; of several that settle one lesson only the newest (in one step, so a reload never finds a half). */
   const refuse = (op: OutboxOp, error: OutboxError, attempts: number) =>
     db.transaction('rw', db.ops, async () => {
       await db.ops.update(op.seq!, { state: 'rejected', error, attempts });
-      if (settles(op)) await dropSeqs(await refusedBefore(op));
       if (!op.lessonId) return;
-      const newer = (await sameLesson(op)).some((o) => o.state === 'rejected' && madeOrder(o) > madeOrder(op) && settles(o));
+      await dropSeqs((await refusedBefore(op)).filter((old) => settles(op, old)));
+      const newer = await refusedForLesson(op).and((o) => madeOrder(o) > madeOrder(op) && settles(o, op)).first();
       if (newer) await db.ops.delete(op.seq!);
     });
 
@@ -362,7 +359,7 @@ export function createOutbox(opts: OutboxOptions): Outbox {
           continue;
         }
         if (r.ok) {
-          if (settles(op)) await dropSeqs(await refusedBefore(op));
+          if (op.lessonId) await dropSeqs((await refusedBefore(op)).filter((old) => settles(op, old, r)));
           await db.ops.delete(op.seq!);
           // A screen following this save may be in another tab, before its pending state is refreshed.
           notifySuccess(op, r);
@@ -480,7 +477,7 @@ export function createOutbox(opts: OutboxOptions): Outbox {
         let op = await db.ops.where('opId').equals(opId).first();
         if (!op || op.state !== 'rejected' || !mine(op)) return null;
         const asked = op;
-        const newer = op.lessonId ? (await sameLesson(op)).filter((o) => madeOrder(o) > madeOrder(asked) && settles(o)) : [];
+        const newer = op.lessonId ? await db.ops.filter(sameLesson(op)).and((o) => madeOrder(o) > madeOrder(asked) && settles(o, asked)).toArray() : [];
         // A newer save of the lesson is never overtaken by an older one: that one goes, and it settles this one.
         if (newer.length) op = newer.reduce((a, b) => (madeOrder(b) > madeOrder(a) ? b : a));
         if (op.state === 'pending') return op.opId;

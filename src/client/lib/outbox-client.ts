@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { QueryKey } from '@tanstack/react-query';
 import { submitCommands } from '../../shared/contracts/commands.ts';
 import { ApiError, call } from './api.ts';
-import { createOutbox, inBackground, type Outbox, type OutboxOp, type OutboxStatus } from './outbox.ts';
+import { createOutbox, inBackground, type Outbox, type OutboxOp, type OutboxOptions, type OutboxStatus } from './outbox.ts';
 import { queryClient } from './queryClient.ts';
 import { ME_KEY, type Me } from './session.ts';
 
@@ -16,12 +16,12 @@ let instance: Outbox | null = null;
 export interface CommandInvalidation {
   prefix: string;
   keys: (op: OutboxOp) => QueryKey[];
-  /** It holds the whole answer for its lesson: a refused one made earlier leaves "Needs attention" (`settles` in outbox.ts). */
-  settles?: (op: OutboxOp) => boolean;
+  /** Whether a newer command covers the older one (`settles` in outbox.ts). */
+  settles?: OutboxOptions['settles'];
 }
 const invalidations: CommandInvalidation[] = [];
 
-export function registerInvalidation(prefix: string, keys: (op: OutboxOp) => QueryKey[], settles?: (op: OutboxOp) => boolean) {
+export function registerInvalidation(prefix: string, keys: (op: OutboxOp) => QueryKey[], settles?: OutboxOptions['settles']) {
   invalidations.push({ prefix, keys, ...(settles ? { settles } : {}) });
 }
 
@@ -42,7 +42,7 @@ export function getOutbox(): Outbox {
         throw err;
       }
     },
-    settles: (op) => invalidations.some((i) => op.type.startsWith(i.prefix) && i.settles?.(op)),
+    settles: (op, old, receipt) => invalidations.some((i) => op.type.startsWith(i.prefix) && i.settles?.(op, old, receipt)),
     ...(locks ? { lock: <T,>(fn: () => Promise<T>) => locks.request('cc-outbox', () => fn()) as Promise<T> } : {}),
   });
   // Refetching while later commands are still queued would overwrite their optimistic changes with

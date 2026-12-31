@@ -28,6 +28,7 @@ import type { ClassPointsLessonState } from '../../../shared/contracts/classPoin
 import type { LessonGoalState } from '../../../shared/contracts/lessonGoals.ts';
 import type { SecretLessonState } from '../../../shared/contracts/secret.ts';
 import type { LessonCommands, LessonState, LessonSummary, TeacherLessonSummary } from '../../../shared/contracts/lessons.ts';
+import { SecretEndStepInput } from '../../../shared/contracts/secret.ts';
 import { LESSON_CANCEL_BLOCKS } from '../../../shared/lessonCancel.ts';
 import { autoEndAt, lastActivityOf, reminderDue } from '../../../shared/lessonLimits.ts';
 import { lessons, subjects, teachingContexts } from '../../db/schema.ts';
@@ -87,7 +88,11 @@ export function lessonFillInUntil(db: Db, l: LessonRow): number {
 export const teacherPartOpen = (l: Pick<LessonRow, 'status' | 'autoEndedAt' | 'reflectionJson'>): boolean => l.status === 'ended' && l.autoEndedAt === null && l.reflectionJson === null;
 
 /** Can End Lesson still be filled in for this lesson now? One that ended by itself and stayed so (a late End Lesson clears the mark), or one whose teacher part was left for later (D-356); never in an archived class or year (read-only). */
-export const canFillIn = (db: Db, l: LessonRow, now: number): boolean => l.status === 'ended' && (l.autoEndedAt !== null || teacherPartOpen(l)) && now < lessonFillInUntil(db, l) && isClassWritable(db, getClass(db, l.classId));
+export const canFillIn = (db: Db, l: LessonRow, now: number): boolean => (l.autoEndedAt !== null || teacherPartOpen(l)) && withinFillInWindow(db, l, now);
+
+/** The time and write boundary, also used for versioned results once the teacher part is already closed (D-230). */
+export const withinFillInWindow = (db: Db, l: LessonRow, now: number): boolean =>
+  l.status === 'ended' && now < lessonFillInUntil(db, l) && isClassWritable(db, getClass(db, l.classId));
 
 export function lessonDto(db: Db, l: LessonRow, now: number): LessonState {
   return {
@@ -762,6 +767,40 @@ function bringsTeacherPart(p: P<'lesson.end'>): boolean {
   });
 }
 
+/** Recover only versioned results. A second end never edits an already closed lesson itself (D-230, D-356). */
+function recoverClosedEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>): LessonSummary | undefined {
+  // The checks and the step use the same arrival time, even if the deadline passes during the write.
+  const arrivedAt = ctx.now();
+  const atArrival = { ...ctx, now: () => arrivedAt };
+  const results = SecretEndStepInput.safeParse(p.steps.secretStudents);
+  const outcomes = results.success ? results.data.outcomes?.filter((o) => o.expectedRevision !== undefined) : undefined;
+  if (!outcomes?.length) return undefined;
+  assertOwnsContext(ctx, l.contextId);
+  assertClassWritable(ctx.db, getClass(ctx.db, l.classId));
+  if (!withinFillInWindow(ctx.db, l, arrivedAt)) {
+    throw new AppError('CONFLICT', 'The time to fill in End Lesson for this lesson is over', { reason: 'LESSON_FILL_IN_CLOSED' });
+  }
+  if (!ctx.session || !isPinUnlocked(ctx.session, arrivedAt)) fillInLocked();
+  const key = 'secretStudents';
+  assertAnsweredStepsEnabled(disabledAnswers(ctx, l, { ...p, steps: { [key]: { outcomes } } }));
+  const step = endStepsFor(ctx.db, l.contextId, l).find((s) => s.key === key);
+  if (!step?.canApplyLate?.(atArrival, l)) {
+    throw new AppError('CONFLICT', 'An answered step is no longer available', { reason: 'END_STEP_UNAVAILABLE', step: key });
+  }
+  step.apply(atArrival, l, { outcomes });
+  const steps = allEndSteps();
+  const notApplied = Object.entries(p.steps).filter(([k, value]) => {
+    if (k === key || value == null) return false;
+    const other = steps.find((s) => s.key === k);
+    if (!other) return false;
+    const parsed = other.input.safeParse(value);
+    return !parsed.success || !other.hasAnswer || other.hasAnswer(parsed.data);
+  }).map(([k]) => k);
+  const skippedUnversionedResults = results.success && results.data.outcomes?.length !== outcomes.length;
+  if (skippedUnversionedResults) notApplied.push(key);
+  return { ...summaryOf(ctx.db, l, arrivedAt), notApplied, ...(skippedUnversionedResults ? { skippedUnversionedResults: true as const } : {}) };
+}
+
 export function endLesson(ctx: RequestContext, p: P<'lesson.end'>, meta: CommandMeta) {
   if ((meta.contextId && meta.contextId !== p.contextId) || (meta.lessonId && meta.lessonId !== p.lessonId)) wrongLesson();
   const prior = ctx.db.select().from(lessons).where(eq(lessons.id, p.lessonId)).get();
@@ -770,8 +809,12 @@ export function endLesson(ctx: RequestContext, p: P<'lesson.end'>, meta: Command
     assertOwnsContext(ctx, p.contextId);
     return lateEnd(ctx, prior, p, meta);
   }
+  if (prior?.status === 'ended' && prior.contextId === p.contextId && prior.teacherId === actorUserId(ctx.actor) && !teacherPartOpen(prior)) {
+    const recovered = recoverClosedEnd(ctx, prior, p);
+    if (recovered) return recovered;
+  }
   const { lesson } = lessonForCommand(ctx, p, meta);
-  // A second End Lesson queued offline for a lesson a teacher already ended keeps its old answer.
+  // Other commands still get the old refusal for a lesson a teacher already ended.
   if (lesson.status !== 'active') throw new AppError('CONFLICT', 'This lesson has already ended', { reason: 'LESSON_ENDED' });
   assertAnsweredStepsEnabled(disabledAnswers(ctx, lesson, p));
   // Module steps first (S7: Secret Student reveal/outcomes, assistant thanks), then the core reflection (LES-3).

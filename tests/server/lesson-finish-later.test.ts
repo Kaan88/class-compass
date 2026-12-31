@@ -278,6 +278,71 @@ describe('Secret Students with Finish later (D-356; SEC-3, SEC-5, D-064, D-230)'
     if (before) expect(await board()).toEqual(before);
   });
 
+  it.each(['phone', 'overnight'] as const)('recovers only versioned results after the phone closed the lesson (%s, R4)', async (how) => {
+    const lessonId = await start({ draw: true, goal: true });
+    const { result: reveal } = await send(s.teacherA, 'secret.reveal', ref(lessonId));
+    const selectionId = reveal.selections[0].selectionId as string;
+    const typedAt = env.clock.t;
+    const phone = new Client(env);
+    await phone.login('ayse.teacher');
+    if (how === 'overnight') {
+      env.clock.t = Date.parse('2026-11-10T05:00:00Z');
+      sweepForgottenLessons(env.deps);
+      expect(row(lessonId).auto_ended_at).not.toBeNull();
+    }
+    const phoneSteps = { reflection: { rating: 4, note: 'Phone reflection' }, lessonGoal: { outcome: 'reached' } };
+    expect(await send(phone, 'lesson.end', { ...ref(lessonId), steps: phoneSteps, ...(how === 'overnight' ? { fillIn: true } : {}) })).toMatchObject({ ok: true });
+    const closed = row(lessonId);
+    const beforeAudits = audits(lessonId);
+    const path = `/api/teacher/lessons/${lessonId}/fill-in`;
+    expect((await phone.get(path)).status).toBe(404);
+    expect((await s.teacherB.get(`${path}?reopen=true`)).status).toBe(404);
+    expect((await s.teacherB.get(`${path}/secret?reopen=true`)).status).toBe(404);
+    expect(await ok(phone.get(`${path}?reopen=true`))).toMatchObject({ closedReview: true, notAvailable: [] });
+    const reopened = await ok(phone.get(`${path}/secret?reopen=true`));
+    expect(reopened.reveal.selections.map((x: { selectionId: string; answerRevision: string | null }) => [x.selectionId, x.answerRevision])).toEqual(
+      reveal.selections.map((x: { selectionId: string }) => [x.selectionId, null]));
+    const answer = { selectionId, expectedRevision: null, outcome: 'goal_met', note: 'Display result' };
+    const otherSelection = reveal.selections[1].selectionId as string;
+    const extra = how === 'overnight' ? [{ selectionId: otherSelection, outcome: 'still_practising' }] : [];
+    const steps = { secretStudents: { outcomes: [answer, ...extra] }, reflection: { rating: 1, note: 'Display reflection' }, lessonGoal: { outcome: 'notYet' } };
+    const receipt = extra.length ? { notApplied: ['reflection', 'lessonGoal', 'secretStudents'], skippedUnversionedResults: true }
+      : { notApplied: ['reflection', 'lessonGoal'] };
+    expect((await send(s.teacherB, 'lesson.end', { ...ref(lessonId), steps })).ok).toBe(false);
+    expect(await end(lessonId, { secretStudents: { outcomes: [{ selectionId, outcome: 'goal_met' }] } })).toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
+    const board = async () => {
+      const res = await s.teacherA.get(`/api/classroom/lessons/${lessonId}/secret`);
+      expect(res.status).toBe(how === 'overnight' ? 404 : 200);
+      return res.body;
+    };
+    const before = await board();
+    await lock();
+    const opId = v7();
+    expect(await end(lessonId, steps, { opId, clientTime: typedAt })).toMatchObject({ ok: false, error: { reason: 'LESSON_FILL_IN_LOCKED' } });
+    expect((await s.teacherA.get(`${path}?reopen=true`)).status).toBe(423);
+    await unlock();
+    const next = v7();
+    expect(await end(lessonId, steps, { opId: next, clientTime: typedAt })).toMatchObject({ ok: true, result: receipt });
+    expect(await end(lessonId, steps, { opId: next, clientTime: typedAt })).toMatchObject({ ok: true, replayed: true, result: receipt });
+    expect(selections(lessonId).find((s) => s.id === selectionId)).toMatchObject({ outcome: 'goal_met', note: 'Display result' });
+    expect(selections(lessonId).find((s) => s.id === otherSelection)).toMatchObject({ outcome: null, note: null });
+    expect(await board()).toEqual(before);
+    expect(row(lessonId)).toEqual(closed);
+    expect(audits(lessonId)).toEqual(beforeAudits);
+    expect(goalOutcome(lessonId)).toBe('reached');
+    expect((await ownSummary(lessonId)).reflection).toEqual(phoneSteps.reflection);
+    expect(env.db.$client.prepare("select count(*) as n from audit_events where action = 'secret.outcome' and entity_id = ?").get(selectionId)).toEqual({ n: 1 });
+    const stale = { secretStudents: { outcomes: [{ ...answer, note: 'Changed on the other screen' }] } };
+    expect(await end(lessonId, stale)).toMatchObject({ ok: false, error: { reason: 'SECRET_ANSWER_CHANGED' } });
+    expect(selections(lessonId).find((s) => s.id === selectionId)).toMatchObject({ outcome: 'goal_met', note: 'Display result' });
+    expect(selections(lessonId).find((s) => s.id === otherSelection)).toMatchObject({ outcome: null, note: null });
+
+    env.clock.t = Date.parse('2026-11-11T07:00:00Z');
+    await s.teacherA.login('ayse.teacher');
+    expect(await end(lessonId, steps, { clientTime: typedAt })).toMatchObject({ ok: false, error: { reason: 'LESSON_FILL_IN_CLOSED' } });
+    expect(row(lessonId)).toEqual(closed);
+  });
+
   it('refuses a stale offline answer whole even though the teacher part is still waiting (BC1)', async () => {
     const lessonId = await start({ draw: true });
     const chosen = await send(s.teacherA, 'secret.reveal', ref(lessonId));

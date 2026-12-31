@@ -37,7 +37,7 @@ import { rosterWithAttendance, type AttendanceChange } from '../attendance/servi
 import type { LessonCancelRule } from '../lessons/cancelRules.ts';
 import type { LessonRow } from '../lessons/endSteps.ts';
 import { fillInLesson } from '../lessons/autoEnd.ts';
-import { assertLessonRunning, canFillIn, lessonForCommand, lessonForFillIn, updateLesson, type LessonTarget } from '../lessons/service.ts';
+import { assertLessonRunning, canFillIn, lessonForCommand, lessonForFillIn, updateLesson, withinFillInWindow, type LessonTarget } from '../lessons/service.ts';
 import { isPinUnlocked } from '../../lib/http.ts';
 import { assertModuleEnabled, isModuleEnabled, mergeModuleConfig, moduleConfig } from '../school/modules.ts';
 import { assertClassWritable, assertOwnsContext, getClass, todayFor, type ContextRow } from '../school/policy.ts';
@@ -432,7 +432,7 @@ export function redactSecretReplay(): unknown {
  * keeps the applicable steps and names the skipped answers (`lateEnd`, D-218).
  */
 export function mayFillInSecret(ctx: RequestContext, lesson: LessonRow): boolean {
-  return Boolean(ctx.session) && isPinUnlocked(ctx.session!, ctx.now()) && canFillIn(ctx.db, lesson, ctx.now());
+  return Boolean(ctx.session) && isPinUnlocked(ctx.session!, ctx.now()) && withinFillInWindow(ctx.db, lesson, ctx.now());
 }
 
 function applyOutcome(ctx: RequestContext, round: RoundRow, o: SecretStepAnswer, opId: string | null, late: boolean, bundled = false) {
@@ -541,6 +541,7 @@ export function endStep(ctx: RequestContext, lesson: LessonRow, data: z.infer<ty
 export const secretCanApplyLate = (ctx: RequestContext, lesson: LessonRow): boolean => {
   if (!mayFillInSecret(ctx, lesson)) return false;
   const round = liveRound(ctx.db, lesson.id);
+  if (!canFillIn(ctx.db, lesson, ctx.now())) return Boolean(round?.revealedAt);
   return lesson.autoEndedAt !== null || lesson.wasAutoEnded || !round || round.revealedAt !== null;
 };
 
@@ -616,11 +617,11 @@ export function lessonSecret(ctx: RequestContext, lessonId: string) {
 /**
  * The reveal of a lesson being filled in after it ended by itself (S42, D-230), for the teacher area: the
  * same answer as `lessonSecret`, but for the teacher's own lesson inside its fill-in window (not found
- * for any other, `LESSON_FILL_IN_CLOSED` past it). Before the reveal it carries counts only (`reveal`
+ * for any other unless reopened for closed-lesson recovery, `LESSON_FILL_IN_CLOSED` past it). Before the reveal it carries counts only (`reveal`
  * null): a read never reveals, the teacher's reveal is the command.
  */
-export function fillInSecret(ctx: RequestContext, lessonId: string) {
-  const { lesson } = fillInLesson(ctx, lessonId);
+export function fillInSecret(ctx: RequestContext, lessonId: string, reopen = false) {
+  const { lesson } = fillInLesson(ctx, lessonId, reopen);
   const context = assertOwnsContext(ctx, lesson.contextId);
   assertModuleEnabled(ctx.db, context.id, 'secretStudents');
   const round = liveRound(ctx.db, lesson.id);

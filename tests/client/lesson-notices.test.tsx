@@ -11,7 +11,7 @@
  * notice says until when, with Fill in End Lesson; the flow (teacher area) shows a step it cannot
  * apply as not available; after the deadline it says it is closed. Fictional data only.
  */
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -324,7 +324,16 @@ describe('the board and End Lesson keep a lesson in use alive (S37, D-218)', () 
 
   it('a late End Lesson summary names the steps it could not save', () => {
     const late = { id: 'lesson-auto', contextId: 'ctx-3a', status: 'ended', className: '3-A', subjectName: { en: 'English', tr: 'İngilizce' }, localDate: '2026-11-09', startedAt, endedAt: startedAt + 3600_000, routineName: { en: 'Default', tr: 'Varsayılan' }, stageCount: 0, stageReached: 0, attendance: null, teacherPart: 'saved', lessonGoal: null, autoEnded: false, notApplied: ['secretStudents'] } satisfies LessonSummary;
-    wrap('en', <LessonSummaryView lessonId="lesson-auto" timezone={tz} initial={late} onDone={() => {}} />);
+    const view = wrap('en', <LessonSummaryView lessonId="lesson-auto" timezone={tz} initial={late} onDone={() => {}} />);
+    const summary = screen.getByTestId('lesson-summary');
+    expect(within(summary).getByTestId('summary-partially-saved').textContent).toBe(en['summary.partiallySaved']);
+    expect(summary.innerHTML).not.toContain(en['secret.endTitle']);
+    expect(within(summary).getByRole('heading', { name: en['summary.ended'] })).toBeTruthy();
+    expect(within(summary).queryByTestId('summary-teacher-part')).toBeNull();
+    expect(screen.queryByTestId('summary-secret-not-saved')).toBeNull();
+    view.unmount();
+    queryClient.setQueryData(['sensitive', 'lessonSummary', 'lesson-auto'], { ...late, reflection: null });
+    wrap('en', <LessonSummaryView lessonId="lesson-auto" timezone={tz} initial={late} audience="teacher" onDone={() => {}} />);
     // The Secret Student results have a message of their own (the screen was locked or the time had passed, S42 second review).
     expect(screen.getByTestId('summary-secret-not-saved').textContent).toBe(en['summary.secretNotSaved']);
     expect(screen.queryByTestId('summary-not-applied')).toBeNull();

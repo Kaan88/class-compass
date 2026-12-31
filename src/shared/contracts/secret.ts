@@ -123,7 +123,7 @@ export const lessonFillInSecret = endpoint({
   method: 'GET',
   path: '/api/teacher/lessons/:lessonId/fill-in/secret',
   access: 'teacher',
-  input: z.object({ lessonId: Id }),
+  input: z.object({ lessonId: Id, reopen: z.literal('true').optional() }),
   output: z.object({ state: SecretLessonState, reveal: SecretReveal.nullable() }),
 });
 
