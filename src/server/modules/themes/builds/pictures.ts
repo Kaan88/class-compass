@@ -61,10 +61,13 @@ const directions = {
   'frame.cornerAccent': 'One simple compact scene object suitable for tucking behind a card corner. No frame and no little objects around it.',
 } satisfies Record<Exclude<PictureSlot, 'scene.strip' | 'ambient.sprites' | 'celebration.sprites'>, string>;
 
+// The saved build checks the actual accepted job, not an uploaded or older picture in the same slot.
+export const WINGED_AMBIENT_DIRECTION = 'One simple winged motif with both wings equally spread to the left and right, seen from above or straight on. Centre the body on the vertical middle line; no three-quarter view, tilted body or overlapped wings.';
+
 const spriteDirections = {
   'ambient.sprites': [
     'One simple leaf-like object from this setting, with a broad silhouette.',
-    'One simple winged motif from this setting, with an open V silhouette.',
+    WINGED_AMBIENT_DIRECTION,
     'One simple rounded floating object from this setting, with a nearly circular silhouette.',
   ],
   'celebration.sprites': [

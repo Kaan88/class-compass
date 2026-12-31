@@ -28,11 +28,17 @@ describe('what the theme purge removed', () => {
     const { properties } = JSON.parse(SCHEMA) as { properties: Record<string, { enum?: string[] }> };
     expect(properties.base!.enum).toEqual([...THEME_KEYS]);
     for (const field of ['art', 'scene', 'frame', 'mascotName', 'decoOpacity']) expect(properties, field).not.toHaveProperty(field);
-    // V2 reuses the ambient key for a behaviour preset only, not a path or inline drawing.
+    // V2 accepts bounded preset names and density only, never a path or inline drawing.
     expect(properties.ambient).toEqual({
       type: 'object',
-      properties: { behaviour: { type: 'string', enum: ['fall', 'rise', 'drift', 'twinkle'] } },
-      required: ['behaviour'],
+      properties: {
+        behaviour: { description: expect.any(String), type: 'string', enum: ['fall', 'rise', 'drift', 'twinkle'] },
+        density: { description: expect.any(String), type: 'string', enum: ['few', 'normal', 'many'] },
+        moves: {
+          description: expect.any(String), maxItems: 4, type: 'array',
+          items: { type: 'string', enum: ['automatic', 'drift', 'rise', 'fall', 'twinkle', 'flap', 'swim', 'pulse', 'sway', 'spin', 'bob'] },
+        },
+      },
       additionalProperties: false,
     });
   });

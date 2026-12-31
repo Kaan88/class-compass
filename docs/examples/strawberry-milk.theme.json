@@ -152,7 +152,7 @@
   "patternOpacity": 0.15,
   "motion": {
     "celebrate": {
-      "preset": "hop",
+      "preset": "wiggle",
       "durationMs": 900,
       "easing": "ease-out"
     },
@@ -186,6 +186,13 @@
     ]
   },
   "level": "full",
+  "ambient": {
+    "moves": [
+      "fall",
+      "bob",
+      "twinkle"
+    ]
+  },
   "outline": {
     "radius": 22,
     "edge": "scallop",

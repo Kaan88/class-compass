@@ -29,7 +29,7 @@ import type * as C from '../../../shared/contracts/themes.ts';
 import { THEME_DRAFTS_PER_SCHOOL, THEME_DRAFTS_PER_TEACHER, type CustomThemeStatus, type CustomThemeSummary, type ThemeReportDto } from '../../../shared/contracts/themes.ts';
 import { DEFAULT_THEME, isThemeKey, type ThemeKey } from '../../../shared/themes.ts';
 import { PACKAGE_LIMITS } from '../../../shared/themePackage/limits.ts';
-import type { ThemePackage } from '../../../shared/themePackage/schema.ts';
+import { StoredThemePackage, type ThemePackage } from '../../../shared/themePackage/schema.ts';
 import { validateThemeManifest, validateThemePackage } from '../../../shared/themePackage/validate.ts';
 import { tx, type Db } from '../../db/client.ts';
 import { auditEvents, classes, customThemes, superSpeakersSettings, themeRevisions, users } from '../../db/schema.ts';
@@ -42,6 +42,7 @@ import { bundlePictures } from '../../../shared/themePackage/bundle.ts';
 import { assetBytes, assetHashes, discardThemeRevision, dropThemeFiles, saveAssetRefs, themeStorageBytes, withThemeFiles } from './assets.ts';
 import type { InspectedAsset } from './bundle.ts';
 import { writeBundleZip } from './bundleZip.ts';
+import { publishedIdlePair } from './idleCelebration.ts';
 
 type In<T extends { input: z.ZodType }> = z.infer<T['input']>;
 type Row = typeof customThemes.$inferSelect;
@@ -383,7 +384,12 @@ export function publicTheme(ctx: RequestContext, input: In<typeof C.publicCustom
   const r = isThemeKey(input.key) ? undefined : ctx.db.select().from(customThemes).where(and(eq(customThemes.key, input.key), eq(customThemes.status, 'enabled'))).get();
   if (!r) throw new AppError('NOT_FOUND', 'Theme not found');
   const rev = r.publishedRevision ?? r.revision;
-  const body = withAssets(activePackage(r), ctx.db, r.key, rev);
+  const pkg = activePackage(r);
+  const parsed = StoredThemePackage.safeParse(pkg);
+  const body = {
+    ...withAssets(pkg, ctx.db, r.key, rev),
+    idleCelebrationPair: parsed.success && publishedIdlePair(ctx, r.key, rev, parsed.data.base, parsed.data.pictures),
+  };
   // Hash the whole representation, including picture hashes, not a revision counter a restore can repeat.
   const digest = hashManifest(body);
   return { etag: `"${digest}"`, body };

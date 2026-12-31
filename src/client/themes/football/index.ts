@@ -32,10 +32,10 @@ export const footballTheme: ThemeDefinition = {
   // Both goals, the trees and the bunting stay on a 16:9 screen.
   sceneEdges,
   // The butterfly, the daisy and the leaf are all carried across by the wind (the order of `ambient.sprites`).
-  ambientPaths: ['drift', 'drift', 'drift'],
+  ambientPaths: ['flap', 'bob', 'fall'],
   motion: {
     // A hop on the spot, like a goalkeeper who saved the ball.
-    celebrate: presetMotion('celebrate', { preset: 'hop', durationMs: 900, easing: 'ease-in-out' }),
+    celebrate: presetMotion('celebrate', { preset: 'dance', durationMs: 900, easing: 'ease-in-out' }),
     threshold: presetMotion('threshold', { preset: 'slideIn', durationMs: 600, easing: 'ease-out' }),
   },
   // A quick wooden marimba in a pentatonic scale, like a clapping song from the side line.

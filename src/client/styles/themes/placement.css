@@ -76,6 +76,9 @@
   flex-direction: row;
   align-items: flex-end;
 }
+.cc-celebration__group[data-side] > .cc-mascot {
+  margin-inline: var(--cc-mascot-side-room);
+}
 .cc-celebration__group[data-side] > .cc-celebration__message {
   align-self: center;
 }
@@ -83,6 +86,35 @@
   flex: none;
   max-width: none;
 }
+@keyframes cc-beat-unpaired-hop {
+  0%, 100% { transform: translateY(0); }
+  40% { transform: translateY(var(--cc-beat-hop-lift)); }
+}
+.cc-mascot--beat[data-beat-pair] {
+  position: relative;
+  overflow: clip;
+}
+.cc-mascot__beat-pose {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation-duration: var(--cc-beat-time);
+  animation-timing-function: step-end;
+  animation-iteration-count: var(--cc-beat-count);
+  animation-fill-mode: both;
+}
+.cc-mascot__beat-pose[data-pose='cheer'] { animation-name: cc-beat-ground; }
+.cc-mascot__beat-pose[data-pose='celebrate'] { animation-name: cc-beat-air; }
+@keyframes cc-beat-ground {
+  0%, 64%, 100% { visibility: visible; }
+  26% { visibility: hidden; }
+}
+@keyframes cc-beat-air {
+  0%, 64%, 100% { visibility: hidden; }
+  26% { visibility: visible; }
+}
+
 .cc-celebration__group > .cc-celebration__message {
   flex: none;
   /* The font and the longest line come from measuring (`fitPlace`, `fitMoment`). */
@@ -149,8 +181,8 @@
   to { transform: translateY(-4px); }
 }
 /* Reduced motion and a preview at rest: a still picture that is there and then gone. */
-.cc-celebration.cc-celebration--picture[data-still],
-.cc-celebration.cc-celebration--picture[data-still][data-leaving],
+.cc-celebration.cc-celebration--picture[data-mode='reduced'],
+.cc-celebration.cc-celebration--picture[data-mode='reduced'][data-leaving],
 [data-still] > .cc-celebration__sprite {
   opacity: 1;
   animation: none;
@@ -159,78 +191,109 @@
   min-height: 18rem;
 }
 
-/* ------------------------------------------------------------------ ambient sprites */
+/* ------------------------------------------------------------------ ambient sprites (D-369) */
 .cc-ambient.cc-ambient--pictures {
   overflow: hidden;
-  container-type: size;
+  clip-path: path('M 0 0');
 }
 .cc-ambient__sprite {
   position: absolute;
-  max-width: none;
-  /* Shown only while clear of every box (Ambient.tsx). */
   opacity: 0;
-  transition: opacity 600ms ease-out;
-  /* Longhands: the minifier turns a shorthand without a name into `animation: none`, and the repeat is lost. */
-  animation-duration: 80s;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
+  animation: cc-ambient-flight var(--cc-flight-time) linear var(--cc-flight-delay) both;
 }
-.cc-ambient__sprite[data-shown] {
-  opacity: 0.9;
+.cc-ambient__facing,
+.cc-ambient__art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
-.cc-ambient__sprite--drift {
-  left: 0;
-  animation-name: cc-ambient-drift;
+.cc-ambient__art {
+  object-fit: contain;
+  max-width: none;
 }
-.cc-ambient__sprite--rise,
-.cc-ambient__sprite--fall {
-  bottom: 0;
-  animation-name: cc-ambient-rise;
+.cc-ambient__facing[data-mirrored] { transform: scaleX(-1); }
+.cc-ambient__sprite[data-unsafe] { visibility: hidden; }
+.cc-ambient__sprite[data-retiring] > .cc-ambient__facing {
+  opacity: 0;
+  transition: opacity 360ms linear;
 }
-.cc-ambient__sprite--fall {
-  animation-direction: reverse;
-}
-.cc-ambient__sprite--twinkle[data-shown] {
-  animation-name: cc-ambient-twinkle;
-  animation-timing-function: ease-in-out;
-}
-@keyframes cc-ambient-twinkle {
-  0%, 100% { opacity: 0.5; }
-  50% { opacity: 0.9; }
-}
-.cc-ambient--pictures[data-running='false'] > .cc-ambient__sprite {
+.cc-ambient--pictures[data-running='false'] :is(.cc-ambient__sprite, .cc-ambient__art) {
   animation-play-state: paused;
 }
-@keyframes cc-ambient-drift {
-  0% {
-    transform: translate(-10cqw, 0) rotate(-4deg);
-  }
-  25% {
-    transform: translate(22cqw, -2.5cqh) rotate(3deg);
-  }
-  50% {
-    transform: translate(51cqw, 1.5cqh) rotate(-3deg);
-  }
-  75% {
-    transform: translate(80cqw, -2cqh) rotate(3deg);
-  }
-  100% {
-    transform: translate(110cqw, 0) rotate(-4deg);
-  }
+
+@keyframes cc-ambient-flight {
+  0% { transform: translate(var(--cc-flight-point-0)); opacity: 0; }
+  6%, 94% { opacity: 0.85; }
+  25% { transform: translate(var(--cc-flight-point-1)); }
+  50% { transform: translate(var(--cc-flight-point-2)); }
+  75% { transform: translate(var(--cc-flight-point-3)); }
+  100% { transform: translate(var(--cc-flight-point-4)); opacity: 0; }
 }
-@keyframes cc-ambient-rise {
-  0% {
-    transform: translate(0, 20cqh);
-  }
-  33% {
-    transform: translate(2.5cqw, -26cqh);
-  }
-  66% {
-    transform: translate(-2.5cqw, -73cqh);
-  }
-  100% {
-    transform: translate(0, -120cqh);
-  }
+
+/* These motions are alternative transforms of the same square, not additive. The planner reserves
+   0.82 × size on every side of its centre, including the outer corner of a spinning square. */
+.cc-ambient__sprite[data-move='spin'] .cc-ambient__art { animation: cc-ambient-spin 13s linear infinite; }
+.cc-ambient__sprite[data-move='swim'] .cc-ambient__art { animation: cc-ambient-swim 3.8s ease-in-out infinite; }
+.cc-ambient__sprite[data-move='pulse'] .cc-ambient__art { animation: cc-ambient-pulse 4.8s ease-in-out infinite; }
+.cc-ambient__sprite[data-move='sway'] .cc-ambient__art { animation: cc-ambient-sway 5.6s ease-in-out infinite; }
+.cc-ambient__sprite[data-move='fall'] .cc-ambient__art { animation: cc-ambient-sway 7s ease-in-out infinite; }
+.cc-ambient__sprite[data-move='bob'] .cc-ambient__art { animation: cc-ambient-bob 4.4s ease-in-out infinite; }
+.cc-ambient__sprite[data-move='twinkle'] .cc-ambient__art { animation: cc-ambient-twinkle 6s ease-in-out infinite; }
+@keyframes cc-ambient-spin { to { transform: rotate(1turn); } }
+@keyframes cc-ambient-swim {
+  0%, 100% { transform: skewY(-4deg) translateY(3%); }
+  50% { transform: skewY(4deg) translateY(-3%); }
+}
+@keyframes cc-ambient-pulse {
+  0%, 100% { transform: scale(0.96, 1.04); }
+  50% { transform: scale(1.05, 0.94); }
+}
+@keyframes cc-ambient-sway {
+  0%, 100% { transform: rotate(-11deg); }
+  50% { transform: rotate(11deg); }
+}
+@keyframes cc-ambient-bob {
+  0%, 100% { transform: translateY(7%); }
+  50% { transform: translateY(-7%); }
+}
+@keyframes cc-ambient-twinkle {
+  0%, 100% { opacity: 0.63; }
+  50% { opacity: 1; }
+}
+
+/* Two beats, then a glide. Both wings hinge on the centre line; lifting their tips with
+   slightly different timing keeps the beat from looking like the whole picture shrank. */
+.cc-ambient__art[data-part='left'] {
+  clip-path: inset(0 49.8% 0 0);
+  animation: cc-ambient-wing-left 5s ease-in-out var(--cc-flight-delay) infinite;
+}
+.cc-ambient__art[data-part='right'] {
+  clip-path: inset(0 0 0 49.8%);
+  animation: cc-ambient-wing-right 5s ease-in-out var(--cc-flight-delay) infinite;
+}
+@keyframes cc-ambient-wing-left {
+  0%, 15%, 30%, 100% { transform: skewY(0deg) scaleX(1); }
+  7%, 22% { transform: skewY(10deg) scaleX(0.68); }
+}
+@keyframes cc-ambient-wing-right {
+  0%, 15%, 30%, 100% { transform: skewY(0deg) scaleX(1); }
+  8%, 23% { transform: skewY(-10deg) scaleX(0.74); }
+}
+
+/* Explorer's bird has an oblique seam. Compress the wings across that seam, never along it.
+   The same pixels meet at the stationary hinge, with subpixel overlap for edge antialiasing. */
+.cc-ambient__art[data-part='body'] {
+  clip-path: polygon(0 74.4%, 100% 31.95%, 100% 100%, 0 100%);
+}
+.cc-ambient__art[data-part='wing'] {
+  clip-path: polygon(0 0, 100% 0, 100% 32.55%, 0 75%);
+  transform-origin: 50% 53.5%;
+  animation: cc-ambient-wing 5s ease-in-out var(--cc-flight-delay) infinite;
+}
+@keyframes cc-ambient-wing {
+  0%, 15%, 30%, 100% { transform: none; }
+  7.5%, 22.5% { transform: rotate(-23deg) scaleY(0.48) rotate(23deg); }
 }
 
 /* The style sheet's own guard, beside the component's: no movement, so no sprites. */
@@ -242,14 +305,22 @@
 @media (forced-colors: active) {
   .cc-top-band,
   .cc-ambient.cc-ambient--pictures,
-  .cc-celebration__sprite {
+  .cc-celebration__sprite,
+  .cc-mascot__beat-pose[data-pose='cheer'] {
     display: none;
+  }
+  .cc-celebration--picture,
+  .cc-celebration-preview--picture,
+  :is(.cc-celebration--picture, .cc-celebration-preview--picture) .cc-mascot,
+  .cc-mascot__beat-pose {
+    animation: none !important;
   }
 }
 @media print {
   .cc-top-band,
   .cc-ambient.cc-ambient--pictures,
-  .cc-celebration.cc-celebration--picture {
+  .cc-celebration.cc-celebration--picture,
+  .cc-celebration-preview.cc-celebration-preview--picture {
     display: none;
   }
 }

@@ -15,12 +15,14 @@
  * The overlay never takes clicks (pointer-events: none) and is announced once to screen readers.
  * Anything can call `celebrate()`; the layer is mounted once in the root layout.
  */
-import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { burstSpots, fitMoment, fitPlace, freeSpots, GROUP_GAP, intersects, MASCOT_ROOM, type BurstSpot, type MeasureWords, type Placement, type Rect, type Size, type WordsStyle } from '../../domain/themePlacement.ts';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { BEAT_AMPLITUDES, BEAT_ROOMS, burstSpots, fitMoment, fitPlace, freeSpots, GROUP_GAP, intersects, mascotSideMargin, MASCOT_ROOM, scaleMascotRoom, type BurstSpot, type MeasureWords, type Placement, type Rect, type Size, type WordsStyle } from '../../domain/themePlacement.ts';
+import { celebrationBeat } from '../../shared/themePackage/motion.ts';
 import { audienceNow, onAudienceChange } from '../lib/audience.ts';
 import { getDisplay, soundsAllowed, useDisplay } from '../lib/display.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { Mascot, motionMode, playThemeSound, slotPicture, ThemeScope, themeOf, useDecoLevel, useTheme, useWarmMascot, type MotionMode } from './index.tsx';
+import { BeatingMascot, celebrationPoses, useWarmCelebrationPair } from './CelebrationMascot.tsx';
 import { CelebrationQueue, MOMENT_TURNS, type Turn } from './celebrationQueue.ts';
 import { slotSprites, solidRects, watchLayout } from './placement.ts';
 import { celebrationCues } from './sequences.ts';
@@ -61,6 +63,8 @@ interface Plan extends WordsStyle {
   /** The free place, or null: the moment. */
   place: Placement | null;
   mascot: number;
+  /** The motion and its reserved room always use the same factor. */
+  amplitude?: number;
   /** When this turn ends, in ms after its start. */
   ms: number;
 }
@@ -101,11 +105,14 @@ function wordsMeter(banner: HTMLElement): { measure: MeasureWords; restore: () =
  * `gone`: it goes now; its words are away at once, only the scrim fades. `rest`: a preview that is not
  * playing (no motion, no end, no scrim).
  */
-function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = false }: { queue: CelebrationQueue; turn: Turn; gone: boolean; mode: MotionMode; rest?: boolean; preview?: boolean }) {
+function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = false, allowPair = false }: {
+  queue: CelebrationQueue; turn: Turn; gone: boolean; mode: MotionMode; rest?: boolean; preview?: boolean; allowPair?: boolean;
+}) {
   const { t } = useI18n();
   const def = useTheme();
   const level = useDecoLevel();
-  const hasMascot = slotPicture(def, 'mascot.celebrate', level) !== null;
+  const portrait = slotPicture(def, 'mascot.celebrate', level);
+  const hasMascot = portrait !== null;
   const sprites = slotSprites(def, 'celebration.sprites', level);
   const rootRef = useRef<HTMLDivElement>(null);
   const groupRef = useRef<HTMLDivElement>(null);
@@ -115,7 +122,12 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
   const [plan, setPlan] = useState<Plan | null>(null);
   const [spots, setSpots] = useState<readonly Sprite[]>([]);
   const [leaving, setLeaving] = useState(false);
-  const moving = mode === 'full' && !rest;
+  const moving = mode === 'full' && level === 'full' && !rest;
+  const requestedBeat = moving ? celebrationBeat(def.motion.celebrate.full.keyframes) : undefined;
+  const preferredRoom = requestedBeat ? BEAT_ROOMS[requestedBeat] : MASCOT_ROOM;
+  const amplitude = plan?.amplitude ?? 1;
+  const beat = requestedBeat;
+  const mascotRoom = useMemo(() => amplitude === 1 ? preferredRoom : scaleMascotRoom(preferredRoom, amplitude), [preferredRoom, amplitude]);
   const message = turn.message ?? t('celebration.wellDone');
 
   useLayoutEffect(() => {
@@ -134,14 +146,25 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
       const seen = clock.current.first === null ? 0 : performance.now() - clock.current.first;
       const meter = wordsMeter(banner);
-      const placed = dark.current ? null : fitPlace({ region, solids, font: 1.5 * rem, minFont: 1.2 * rem, lineWidths: [22 * rem, 40 * rem], measure: meter.measure, mascot: hasMascot });
+      const fit = (mascotRoom: typeof MASCOT_ROOM | ReturnType<typeof scaleMascotRoom>) => fitPlace({
+        region, solids, font: 1.5 * rem, minFont: 1.2 * rem, lineWidths: [22 * rem, 40 * rem],
+        measure: meter.measure, mascot: hasMascot, mascotRoom,
+      });
+      let factor = 1;
+      let placed = dark.current ? null : fit(preferredRoom);
+      if (!placed && !dark.current && requestedBeat && hasMascot) {
+        for (const smaller of BEAT_AMPLITUDES.slice(1)) {
+          placed = fit(scaleMascotRoom(preferredRoom, smaller));
+          if (placed) { factor = smaller; break; }
+        }
+      }
       let next: Plan;
-      if (placed) next = { ...placed, mascot: placed.place.mascot, ms: CELEBRATION_MS };
+      if (placed) next = { ...placed, mascot: placed.place.mascot, amplitude: factor, ms: CELEBRATION_MS };
       else if (now?.plan.place && !rest && seen >= MOMENT_MS) {
         // Its place is gone, and it was there as long as a moment is: it ends, the screen does not get dark for it.
         next = { ...now.plan, ms: 0 };
       } else {
-        const fit = fitMoment({ region, font: Math.min(Math.max(1.4 * rem, region.w * 0.03), 2.5 * rem), lineWidth: 40 * rem, measure: meter.measure, mascot: hasMascot });
+        const fit = fitMoment({ region, font: Math.min(Math.max(1.4 * rem, region.w * 0.03), 2.5 * rem), lineWidth: 40 * rem, measure: meter.measure, mascot: hasMascot, mascotRoom: preferredRoom });
         // A turned phone writes the same moment anew; it does not start again.
         next = { ...fit, place: null, ms: now && !now.plan.place ? now.plan.ms : (dark.current ? 0 : Math.round(seen)) + MOMENT_MS };
         if (!rest) {
@@ -155,7 +178,7 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
     };
     measure();
     return watchLayout(document.body, () => document.querySelectorAll(SOLID_SELECTOR), measure);
-  }, [gone, hasMascot, message, rest, turn.id]);
+  }, [gone, hasMascot, preferredRoom, message, requestedBeat, rest, turn.id]);
 
   // The sprites last: they keep clear of the mascot and the banner where these really are.
   const count = sprites.length;
@@ -164,11 +187,11 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
     const group = groupRef.current;
     if (!plan || !root || !group || count === 0) return setSpots([]);
     const region = { w: root.clientWidth, h: root.clientHeight };
-    const room = Math.ceil(plan.mascot * MASCOT_ROOM.top);
+    const room = Math.ceil(plan.mascot * Math.max(mascotRoom.top, mascotRoom.side));
     const own = plan.place ? [plan.place.group] : boxOf(group).map((r) => ({ x: r.x - room, y: r.y - room, w: r.w + 2 * room, h: r.h + 2 * room }));
     const found = burstSpots({ region, blocked: [...solidRects(root), ...own], count: Math.min(BURST_COUNT, Math.max(4, Math.round((region.w * region.h) / 60_000))), seed: turn.id + 1 });
     setSpots(found.map((s, n) => ({ ...s, n })));
-  }, [plan, count, turn.id]);
+  }, [plan, count, mascotRoom, turn.id]);
 
   /** Its last part has begun, with or without another turn after it. */
   const goes = useRef(false);
@@ -256,9 +279,17 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
           className="cc-celebration__group"
           data-testid="celebration-group"
           data-side={side ? '' : undefined}
-          style={{ gap: GROUP_GAP, ...(g ? { left: g.x, top: g.y, width: g.w, height: g.h, paddingBottom: side ? Math.ceil(plan!.mascot * MASCOT_ROOM.bottom) : undefined } : {}) }}
+          style={{ ['--cc-mascot-side-room' as string]: `${mascotSideMargin(plan?.mascot ?? 0, side, mascotRoom)}px`, gap: GROUP_GAP, ...(g ? { left: g.x, top: g.y, width: g.w, height: g.h, paddingBottom: side ? Math.ceil(plan!.mascot * mascotRoom.bottom) : undefined } :
+            beat && plan?.mascot ? { paddingTop: plan.mascot * mascotRoom.top, paddingBottom: plan.mascot * mascotRoom.bottom } : {}) }}
         >
-          {plan && plan.mascot > 0 ? <Mascot pose="celebrate" size={plan.mascot} motion={moving ? 'celebrate' : undefined} /> : null}
+          {plan && plan.mascot > 0 && portrait ? (
+            beat ?
+              <BeatingMascot key={`${turn.id}:${portrait}:${moment}`} def={def} src={portrait} size={plan.mascot}
+                amplitude={amplitude} hopLift={Math.min(8, mascotRoom.top * 100)}
+                poses={allowPair ? celebrationPoses(def, level) : null}
+                available={(moment ? MOMENT_MS : CELEBRATION_MS) - FADE_OUT_MS} moment={moment} /> :
+              <Mascot key={`${turn.id}:${portrait}:${moment}`} pose="celebrate" size={plan.mascot} motion={moving ? 'celebrate' : undefined} />
+          ) : null}
           <p className="cc-celebration__message" style={plan ? { fontSize: `${plan.font}px`, maxWidth: `${plan.maxWidth}px` } : undefined}>
             {message}
           </p>
@@ -269,10 +300,10 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
 }
 
 /** Draws the queue's celebration (D-326). A preview shows its still picture while nothing plays. */
-function PictureShow({ queue, mode, preview = false }: { queue: CelebrationQueue; mode: MotionMode; preview?: boolean }) {
+function PictureShow({ queue, mode, preview = false, allowPair = false }: { queue: CelebrationQueue; mode: MotionMode; preview?: boolean; allowPair?: boolean }) {
   const { turn, run, gone } = useSyncExternalStore(queue.subscribe, queue.now, queue.now);
   if (!turn && !preview) return null;
-  return <PictureCelebration key={`${run}${turn ? '' : '-rest'}`} queue={queue} turn={turn ?? REST} gone={gone} rest={!turn} preview={preview} mode={mode} />;
+  return <PictureCelebration key={`${run}${turn ? '' : '-rest'}`} queue={queue} turn={turn ?? REST} gone={gone} rest={!turn} preview={preview} mode={mode} allowPair={allowPair} />;
 }
 
 /** Plays a celebration's cues now, in the theme `themeNow` gives when each one sounds; returns their length in ms. */
@@ -324,6 +355,7 @@ function useQueue(themeNow: () => ThemeDefinition): CelebrationQueue {
  * mounted anew for another theme while the button's count is above 0).
  */
 export function CelebrationPreview({ play }: { play: number }) {
+  useWarmCelebrationPair(true);
   const theme = useTheme();
   const mode = motionMode(useDisplay());
   const themeRef = useRef(theme);
@@ -342,13 +374,16 @@ export function CelebrationPreview({ play }: { play: number }) {
     // Only a new press starts it; display or theme changes do not replay it.
   }, [play]);
   useEffect(() => () => chime.current.forEach(clearTimeout), []);
-  return <PictureShow preview queue={queue} mode={mode} />;
+  return <PictureShow preview queue={queue} mode={mode} allowPair />;
 }
 
-/** `warm`: which mascot pictures to fetch when idle (the staff app all five, the student page and board only `celebrate`). */
+/** Staff warms all poses; student and hall can warm a budgeted pair after first view. */
 export function CelebrationLayer({ warm = 'celebrate' }: { warm?: 'all' | 'celebrate' }) {
-  useWarmMascot(warm);
   const mode = motionMode(useDisplay());
+  const def = useTheme();
+  const allowPair = warm === 'all' || !def.custom || def.idleCelebrationPair === true;
+  const pairHandled = useWarmCelebrationPair(allowPair && mode === 'full');
+  useWarmMascot(warm, pairHandled);
   // The listener stays registered for the layer's whole life: re-adding it whenever the theme or display
   // changed left a gap in which a celebrate() from a component's effect in the same commit (the student
   // page's new achievements, once its language and theme arrive) was lost. It reads the display store
@@ -382,5 +417,5 @@ export function CelebrationLayer({ warm = 'celebrate' }: { warm?: 'all' | 'celeb
   useLayoutEffect(() => {
     if (mode === 'none') queue.leave();
   }, [mode, queue]);
-  return <PictureShow queue={queue} mode={mode} />;
+  return <PictureShow queue={queue} mode={mode} allowPair={allowPair} />;
 }

@@ -25,10 +25,11 @@ export const deepseaTheme: ThemeDefinition = {
   icons,
   patternOpacity: 0.28,
   // Bubbles and the jellyfish rise, the fish swims across (the order of `ambient.sprites`).
-  ambientPaths: ['rise', 'drift', 'rise'],
+  ambientPaths: ['rise', 'swim', 'pulse'],
+  ambientArt: [null, { facing: 'right' }],
   motion: {
     // A hop with a slow start and end, like a push off the sea floor.
-    celebrate: presetMotion('celebrate', { preset: 'hop', durationMs: 900, easing: 'ease-in-out' }),
+    celebrate: presetMotion('celebrate', { preset: 'wiggle', durationMs: 900, easing: 'ease-in-out' }),
     threshold: presetMotion('threshold', { preset: 'slideIn', durationMs: 600, easing: 'ease-out' }),
   },
   // Low, slow chimes in a pentatonic scale, like a buoy bell under water.

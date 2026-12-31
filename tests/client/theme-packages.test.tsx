@@ -62,6 +62,18 @@ describe('picture bundle definitions (THM-7)', () => {
 });
 
 describe('package validator', () => {
+  it.each([1, 2])('S61 imports a v%i JSON package with the full retired ambient drawing shape', (version) => {
+    const { pkg, report } = validateThemePackage(JSON.stringify({
+      ...harbour(), version, ambient: { preset: 'bubbles', density: 20, speed: 'slow', size: 'medium', color: 'accent' },
+    }));
+    expect(report.errors).toEqual([]);
+    expect(report.warnings).toContainEqual({
+      code: 'AMBIENT_DROPPED', path: 'ambient', message: 'ambient is left out: the background animation is the base theme’s.',
+    });
+    expect(pkg).toMatchObject({ version: 2 });
+    expect(pkg).not.toHaveProperty('ambient');
+  });
+
   it('the worked example "harbour" has no errors and no warnings', () => {
     const { report, pkg } = validateThemePackage(HARBOUR);
     expect(report.errors).toEqual([]);
@@ -137,6 +149,46 @@ describe('package validator', () => {
     const { report } = validateThemePackage(p);
     expect(report.ok).toBe(true);
     expect(report.warnings.map((w) => w.code)).toContain('SILENT');
+  });
+
+  it('S61 preserves legacy ambient behaviour and custom indexed overrides; uploaded art defaults to non-folding motion', () => {
+    const raw = { ...harbour(), base: 'explorer' };
+    const legacy = validateThemePackage({ ...raw, ambient: { behaviour: 'fall' } });
+    expect(legacy.report.errors).toEqual([]);
+    expect(definitionFromPackage(legacy.pkg, 'enabled')?.ambientPaths).toEqual(['fall', 'fall', 'fall']);
+    const ambient = { behaviour: 'rise', density: 'many', moves: ['automatic', 'spin'] };
+    const custom = validateThemePackage({ ...raw, ambient });
+    expect(custom.report.errors).toEqual([]);
+    expect(custom.pkg?.ambient).toEqual(ambient);
+    expect(definitionFromPackage(custom.pkg, 'enabled')).toMatchObject({
+      ambientDensity: 'many', ambientPaths: ['drift', 'spin', 'rise'],
+    });
+    const own = { ...raw, pictures: { 'ambient.sprites': [{ file: 'assets/ambient.sprites.0.webp' }, { from: 'explorer' }] } };
+    expect(definitionFromPackage({ ...own, assetHashes: { 'ambient.sprites.0': 'a'.repeat(64) } }, 'enabled'))
+      .toMatchObject({ ambientPaths: ['automatic', 'sway'], ambientArt: [null, null] });
+    expect(definitionFromPackage(own, 'enabled')?.ambientPaths).toEqual(['sway']);
+  });
+
+  it('S61 uses a saved file flap only as Automatic and keeps a named move over replacement artwork', () => {
+    const raw = harbour();
+    const assetHashes = { 'ambient.sprites.0': 'a'.repeat(64) };
+    const def = (ref: unknown, ambient?: unknown) => definitionFromPackage({
+      ...raw, assetHashes, pictures: { 'ambient.sprites': [ref] }, ambient,
+    }, 'enabled')?.ambientPaths;
+    const wing = { file: 'assets/ambient.sprites.0.webp', autoMove: 'flap' };
+    expect(def(wing)).toEqual(['flap']);
+    expect(def(wing, { moves: ['automatic'] })).toEqual(['flap']);
+    expect(def(wing, { moves: ['spin'] })).toEqual(['spin']);
+    const replacement = { from: 'deepsea' };
+    expect(def(replacement)).toEqual(['rise']);
+    expect(def(replacement, { moves: ['spin'] })).toEqual(['spin']);
+  });
+
+  it('S61 rejects unknown ambient choices and a fifth move', () => {
+    const raw = harbour();
+    for (const invalid of [{ density: 30 }, { moves: ['url(x)'] }, { moves: Array(5).fill('bob') }, { rule: 'anything' }]) {
+      expect(validateThemePackage({ ...raw, ambient: invalid }).report.errors[0]?.code).toBe('SCHEMA');
+    }
   });
 
   it('every built-in theme exported as a package validates once it has its own key, and builds back to the same theme', () => {

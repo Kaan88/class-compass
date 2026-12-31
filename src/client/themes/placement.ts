@@ -10,6 +10,7 @@ import type { ThemeDefinition } from './types.ts';
 
 /** The celebration's own banner is text too, but never in its own way. */
 const OWN = '.cc-celebration, .cc-celebration-preview';
+export const AMBIENT_SOLIDS = SOLID_SELECTOR + ', .cc-celebration__message';
 
 const visible = (el: Element) => typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true });
 
@@ -17,11 +18,11 @@ const visible = (el: Element) => typeof el.checkVisibility !== 'function' || el.
  * The border boxes of every visible solid element, relative to the top left corner of `origin`. An element
  * around `origin` (a preview in a card or a dialog) is not in its way.
  */
-export function solidRects(origin: Element): Rect[] {
+export function solidRects(origin: Element, ambient = false): Rect[] {
   const o = origin.getBoundingClientRect();
   const out: Rect[] = [];
-  for (const el of document.querySelectorAll(SOLID_SELECTOR)) {
-    if (el.closest(OWN) || el.contains(origin)) continue;
+  for (const el of document.querySelectorAll(ambient ? AMBIENT_SOLIDS : SOLID_SELECTOR)) {
+    if ((!ambient && el.closest(OWN)) || el.contains(origin)) continue;
     const r = el.getBoundingClientRect();
     // Screen-reader-only text (1 px) is not drawn.
     if (r.width > 1 && r.height > 1 && visible(el)) out.push({ x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height });

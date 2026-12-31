@@ -13,7 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAudience, useAudience } from '../../src/client/lib/audience.ts';
 import { setDisplay } from '../../src/client/lib/display.ts';
 import { sounds } from '../../src/client/themes/index.tsx';
+import * as flightPlanner from '../../src/domain/ambientFlight.ts';
 import { ThemeAmbient } from '../../src/client/themes/Ambient.tsx';
+import { watchAmbientLayout } from '../../src/client/themes/ambientLayout.ts';
 import { CELEBRATION_MS, CelebrationLayer, CelebrationPreview, celebrate, celebrationPlace, MOMENT_MS } from '../../src/client/themes/Celebration.tsx';
 import { CLEAR_MIN_MS, MAX_WAITING, MOMENT_TURNS, takeBackCelebration, WAIT_MAX_MS } from '../../src/client/themes/celebrationQueue.ts';
 import { contentElements, MEASURE_THROTTLE_MS, solidRects, watchLayout } from '../../src/client/themes/placement.ts';
@@ -557,6 +559,23 @@ describe('celebration of a picture theme (S56c, D-326; THM-8)', () => {
 
   });
 
+  it.each([
+    ['placed', LEFT_HALF, CELEBRATION_MS],
+    ['moment', FULL_BOARD, MOMENT_MS],
+  ] as const)('S61 restarts the mascot animation for the next queued %s turn (THM-5)', (layout, solid, duration) => {
+    pictureTheme('full');
+    const view = start(<Box at={solid} />, 'Ada');
+    const layer = view.getByTestId('celebration');
+    const first = layer.querySelector<HTMLElement>('.cc-mascot')!;
+    expect(first.style.animation).not.toBe('');
+    act(() => celebrate('Can'));
+    act(() => void vi.advanceTimersByTime(duration + 10));
+    expect(layer.dataset.layout).toBe(layout);
+    expect(layer.textContent).toBe('Can');
+    expect(layer.querySelector('.cc-mascot')).not.toBe(first);
+    expect(layer.querySelector<HTMLElement>('.cc-mascot')?.style.animation).toBe(first.style.animation);
+  });
+
   it('reduced motion: a still picture without any animation', () => {
     reducedMotion(true);
     pictureTheme('full');
@@ -566,6 +585,14 @@ describe('celebration of a picture theme (S56c, D-326; THM-8)', () => {
     expect(layer.hasAttribute('data-still')).toBe(true);
     expect(layer.querySelector<HTMLElement>('.cc-mascot')!.dataset.animate).toBe('false');
     for (const s of layer.querySelectorAll<HTMLElement>('.cc-celebration__sprite')) expect(s.style.animationDelay).toBe('');
+  });
+
+  it('S61 Balanced keeps a single still mascot even when class animations are enabled (THM-5)', () => {
+    pictureTheme('balanced');
+    const layer = start(<Box at={LEFT_HALF} />).getByTestId('celebration');
+    expect(layer.hasAttribute('data-still')).toBe(true);
+    expect(layer.querySelector<HTMLElement>('.cc-mascot')?.dataset.animate).toBe('false');
+    expect(layer.querySelector('[data-beat-pair]')).toBeNull();
   });
 
   it('Calm and Simple look: the banner alone, no mascot, no sprites (THM-7)', () => {
@@ -675,8 +702,10 @@ describe('picture ambient (S56c, D-327; THM-5, THM-8)', () => {
     expect(layer.dataset.mode).toBe('full');
     expect(layer.dataset.running).toBe('true');
     expect(layer.getAttribute('aria-hidden')).toBe('true');
-    expect([...layer.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual([P('fish'), P('bubble'), P('fish'), P('bubble')]);
-    expect(layer.getAttribute('style')).toContain('M 936 0 h 600 v 703 h -600');
+    expect(new Set([...layer.querySelectorAll('img')].map((i) => i.getAttribute('src')))).toEqual(new Set([P('fish'), P('bubble')]));
+    expect(layer.children.length).toBeGreaterThan(1);
+    expect(layer.children.length).toBeLessThanOrEqual(3);
+    expect(layer.getAttribute('style')).toContain('M 944 0 h 592 v 703 h -592');
   });
 
   it('nothing at Balanced, under Simple look, with animations off or with reduced motion', () => {
@@ -700,23 +729,86 @@ describe('picture ambient (S56c, D-327; THM-5, THM-8)', () => {
     expect(drawn()).toBe(false);
   });
 
-  it('shows a sprite only while it is clear of every box', () => {
+  it('retires flights covered by a new box before a fade could cross it, then plans fresh ones', async () => {
     pictureTheme('full');
-    const layer = render(
-      <>
-        <Box at={LEFT_HALF} />
-        <ThemeAmbient />
-      </>,
-    ).getByTestId('theme-ambient');
-    const sprites = [...layer.children];
-    const shown = () => sprites.map((el) => el.hasAttribute('data-shown'));
-    // Clear of the box; beside it; half under it; clear again.
-    ['1200 100 60 60', '940 100 60 60', '900 100 60 60', '1000 400 42 42'].forEach((at, i) => sprites[i]!.setAttribute('data-rect', at));
-    act(() => void vi.advanceTimersByTime(300));
-    expect(shown()).toEqual([true, false, false, true]);
-    sprites[1]!.setAttribute('data-rect', '1100 100 60 60');
-    act(() => void vi.advanceTimersByTime(300));
-    expect(shown()).toEqual([true, true, false, true]);
+    const view = render(<><ThemeAmbient /><Box at="0 0 1 1" /></>);
+    const layer = view.getByTestId('theme-ambient');
+    const before = [...layer.children];
+    expect(before.length).toBeGreaterThan(0);
+    const box = view.container.querySelector('[data-rect]')!;
+    await act(async () => { box.setAttribute('data-rect', '0 0 1536 703'); });
+    expect(layer.children).toHaveLength(0);
+    expect(before.every((el) => el.hasAttribute('data-unsafe'))).toBe(true);
+    await act(async () => { box.setAttribute('data-rect', '0 0 1 1'); });
+    act(() => void vi.advanceTimersByTime(151));
+    expect(layer.children.length).toBeGreaterThan(0);
+    expect([...layer.children].every((el) => !before.includes(el))).toBe(true);
+  });
+
+  it('S61 fades a route blocked ahead only while the whole fade is clear (THM-5, THM-8)', async () => {
+    pictureTheme('full');
+    vi.spyOn(flightPlanner, 'fillFlights').mockReturnValueOnce([{
+      id: 0, picture: 0, move: 'swim', mirror: false, size: 40, delay: 0, start: 0, duration: 25_000,
+      bounds: { x: 67, y: 317, w: 1066, h: 66 },
+      points: [100, 350, 600, 850, 1100].map((x) => ({ x, y: 350 })),
+    }]);
+    const view = render(<><ThemeAmbient /><Box at="0 0 1 1" /></>);
+    const layer = view.getByTestId('theme-ambient');
+    const sprite = layer.querySelector('[data-flight="0"]')!;
+    Object.defineProperty(sprite, 'getAnimations', { value: () => [{ animationName: 'cc-ambient-flight', currentTime: 5000 }] });
+    const solid = view.container.querySelector('[data-rect]')!;
+    await act(async () => { solid.setAttribute('data-rect', '1040 300 90 100'); });
+    expect(sprite.hasAttribute('data-retiring')).toBe(true);
+    expect(sprite.hasAttribute('data-unsafe')).toBe(false);
+    act(() => void vi.advanceTimersByTime(359));
+    expect(sprite.isConnected).toBe(true);
+    act(() => void vi.advanceTimersByTime(1));
+    expect(sprite.isConnected).toBe(false);
+  });
+
+  it('S61 retries an empty plan on a timer without a geometry event (THM-1)', () => {
+    pictureTheme('full');
+    const fill = vi.spyOn(flightPlanner, 'fillFlights').mockReturnValueOnce([]);
+    const layer = render(<ThemeAmbient />).getByTestId('theme-ambient');
+    expect(layer.children).toHaveLength(0);
+    act(() => void vi.advanceTimersByTime(flightPlanner.FLIGHT_RETRY_MS - 1));
+    expect(fill).toHaveBeenCalledTimes(1);
+    expect(layer.children).toHaveLength(0);
+    act(() => void vi.advanceTimersByTime(1));
+    expect(fill).toHaveBeenCalledTimes(2);
+    expect(layer.children.length).toBeGreaterThan(0);
+  });
+
+  it('recovers when the page was hidden while an empty-plan retry was due (THM-1)', () => {
+    pictureTheme('full');
+    const fill = vi.spyOn(flightPlanner, 'fillFlights').mockReturnValueOnce([]);
+    const layer = render(<ThemeAmbient />).getByTestId('theme-ambient');
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    act(() => void vi.advanceTimersByTime(flightPlanner.FLIGHT_RETRY_MS * 3));
+    expect(fill).toHaveBeenCalledTimes(1);
+    expect(layer.children).toHaveLength(0);
+    state.mockReturnValue('visible');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(fill).toHaveBeenCalledTimes(2);
+    expect(layer.children.length).toBeGreaterThan(0);
+  });
+
+  it('clears pending work and detaches geometry sources on unmount (THM-8)', () => {
+    pictureTheme('full');
+    const fill = vi.spyOn(flightPlanner, 'fillFlights').mockReturnValueOnce([]);
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+    const view = render(<ThemeAmbient />);
+    expect(fill).toHaveBeenCalledTimes(1);
+    view.unmount();
+    expect(disconnect).toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.advanceTimersByTime(flightPlanner.FLIGHT_RETRY_MS * 3);
+    });
+    expect(fill).toHaveBeenCalledTimes(1);
   });
 
   it('pauses while the page is hidden', () => {
@@ -732,6 +824,55 @@ describe('picture ambient (S56c, D-327; THM-5, THM-8)', () => {
 });
 
 describe('watching the page (S56c, D-326)', () => {
+  it('S61 a contained preview keeps its own solid and ignores a wide, scrolling page control (THM-8)', () => {
+    const view = render(<>
+      <Box at="0 0 1536 703" />
+      <section><div className="cc-ambient--contained" data-testid="preview-layer" /><Box at="50 100 40 40" /></section>
+    </>);
+    const update = vi.fn();
+    const stop = watchAmbientLayout(view.getByTestId('preview-layer'), update);
+    try {
+      expect(update).toHaveBeenLastCalledWith({ solids: [{ x: 50, y: 100, w: 40, h: 40 }], guards: [] });
+    } finally { stop(); }
+  });
+
+  it('S61 reserves all of a slightly overflowing board’s scroll travel, without losing the whole board (THM-8)', () => {
+    const view = render(<><div data-testid="probe-layer" />
+      <div data-testid="port" style={{ overflowY: 'auto' }}><Box at="50 100 40 40" /></div></>);
+    const port = view.getByTestId('port');
+    Object.defineProperty(port, 'scrollHeight', { value: REGION.h + 4 });
+    port.scrollTop = 1;
+    const update = vi.fn();
+    const stop = watchAmbientLayout(view.getByTestId('probe-layer'), update);
+    try {
+      expect(update).toHaveBeenLastCalledWith({
+        solids: [{ x: 50, y: 100, w: 40, h: 40 }],
+        guards: [{ x: 50, y: 97, w: 40, h: 44 }],
+      });
+    } finally { stop(); }
+  });
+
+  it('S61 ignores bounded interaction changes but measures an unbounded move immediately (THM-8)', async () => {
+    const view = render(<><div data-testid="probe-layer" /><Box at="50 100 40 40" /></>);
+    const layer = view.getByTestId('probe-layer');
+    const solid = view.container.querySelector('[data-rect]')!;
+    const update = vi.fn();
+    const stop = watchAmbientLayout(layer, update);
+    try {
+      expect(update).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 5; i++) {
+        await act(async () => { solid.toggleAttribute('data-pressed'); solid.toggleAttribute('data-focus-visible'); });
+        vi.advanceTimersByTime(20);
+      }
+      expect(update).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(MEASURE_THROTTLE_MS);
+      expect(update).toHaveBeenCalledTimes(1);
+      await act(async () => { solid.setAttribute('data-rect', '500 100 40 40'); });
+      expect(update).toHaveBeenCalledTimes(2);
+      expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ solids: [{ x: 500, y: 100, w: 40, h: 40 }] }));
+    } finally { stop(); }
+  });
+
   it('measures at once after a quiet time, then at most once per throttle, once more at the end, never after the stop', () => {
     const times: number[] = [];
     const root = document.createElement('div');

@@ -78,12 +78,19 @@ const OLD_FIELDS: ReadonlyArray<{ field: string; code: ThemeIssueCode; message: 
   { field: 'decoOpacity', code: 'DECO_DROPPED', message: 'decoOpacity is left out: themes have no corner drawing any more.' },
 ];
 
+const legacyAmbient = (ambient: unknown) => isRecord(ambient) && Object.hasOwn(ambient, 'preset');
+
 /** The package without the old fields, and one warning for each kind that was there. */
 export function normaliseLegacyRecolour(pkg: Record<string, unknown>): { value: Record<string, unknown>; warnings: ThemeIssue[] } {
   const value = { ...pkg };
   const warnings: ThemeIssue[] = [];
   for (const { field, code, message } of OLD_FIELDS) {
     if (!Object.hasOwn(value, field)) continue;
+    // Before v2, ambient contained drawing presets. New ambient settings are bounded data, not art.
+    if (field === 'ambient' && !legacyAmbient(value.ambient)) {
+      if (isRecord(value.ambient) && ['moves', 'density', 'behaviour'].some((k) => Object.hasOwn(value.ambient as object, k))) continue;
+      if (value.version !== 1) continue;
+    }
     delete value[field];
     warnings.push({ code, path: field, message });
   }
@@ -150,8 +157,15 @@ export function validateThemeManifest(input: unknown, legacyRecolour = false, na
   let knownBase = true;
   if (isRecord(value)) {
     const old = legacyRecolour ? normaliseLegacyRecolour(value) : { value: { ...value }, warnings: [] };
+    // Bundles retain their strict manifest rules except for the known obsolete drawing block.
+    if (!legacyRecolour && legacyAmbient(old.value.ambient)) {
+      delete old.value.ambient;
+      if (old.value.version === 1) old.value.version = 2;
+      const issue = OLD_FIELDS.find(({ field }) => field === 'ambient')!;
+      old.warnings.push({ code: issue.code, path: issue.field, message: issue.message });
+    }
     // A native v2 look edit can carry ambient settings but still cannot supply bundle assets.
-    const keepAmbient = legacyRecolour && nativeLook && value.version === 2 && Object.hasOwn(value, 'ambient');
+    const keepAmbient = legacyRecolour && nativeLook && value.version === 2 && Object.hasOwn(value, 'ambient') && !legacyAmbient(value.ambient);
     if (keepAmbient) old.value.ambient = value.ambient;
     warnings.push(...old.warnings.filter(({ code }) => !keepAmbient || code !== 'AMBIENT_DROPPED'));
     const { base } = old.value;

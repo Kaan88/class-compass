@@ -33,8 +33,8 @@ export const acceptance: ThemeAcceptance = {
   icons: { strokeWidth: 2.4, linecap: 'round', linejoin: 'round' },
   sets: { achievementFrame: 'shield', avatarFamiliesFirst: ['animals', 'robots'] },
   celebrationColors: ['accent', 'deco-1', 'deco-2', 'deco-3'],
-  motion: { celebrate: { durationMs: 900, easing: 'ease-in-out' }, threshold: { durationMs: 600, easing: 'ease-out' } },
+  motion: { celebrate: { preset: 'dance', durationMs: 900, easing: 'ease-in-out' }, threshold: { durationMs: 600, easing: 'ease-out' } },
   patternOpacity: 0.28,
-  ambientPaths: ['drift', 'drift', 'drift'],
+  ambientPaths: ['flap', 'bob', 'fall'],
   strip: { position: 40 },
 };

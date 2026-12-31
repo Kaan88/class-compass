@@ -201,7 +201,12 @@ describe('the built-in keys and the AI tools (S58a, D-337)', () => {
     const r = await teacher.call('theme_schema', {});
     expect(r.data.builtInThemes).toEqual([...THEME_KEYS]);
     expect(r.data.schema.properties.base.enum).toEqual([...THEME_KEYS]);
-    for (const field of ['art', 'scene', 'frame', 'ambient', 'mascotName', 'decoOpacity']) expect(r.data.schema.properties, field).not.toHaveProperty(field);
+    for (const field of ['art', 'scene', 'frame', 'mascotName', 'decoOpacity']) expect(r.data.schema.properties, field).not.toHaveProperty(field);
+    const ambient = r.data.schema.properties.ambient;
+    expect(ambient.additionalProperties).toBe(false);
+    expect(ambient.properties.density.enum).toEqual(['few', 'normal', 'many']);
+    expect(ambient.properties.moves.maxItems).toBe(4);
+    expect(ambient.properties.moves.items.enum).toContain('automatic');
     expect(r.data.schema.properties.sets.properties).not.toHaveProperty('mascotFrom');
     const chat = [...assistantTools('teacher'), ...assistantTools('admin')].map((t) => [t.name, t.description, z.toJSONSchema(t.input, { io: 'input', unrepresentable: 'any' })]);
     const themeTools = (list: Array<{ name: string }>) => JSON.stringify(list.filter((t) => /theme|theming/u.test(t.name)));

@@ -17,6 +17,7 @@ import { outlineProblems, type OutlineDialogSize, type OutlineEdge, type Outline
 import { contrastFailures, hueFailures } from '../../shared/themePackage/contrast.ts';
 import { FONT_PRESETS, SHADOW_PRESETS, type FontPreset, type ShadowPreset } from '../../shared/themePackage/presets.ts';
 import { PICTURE_SLOTS, SPRITE_SLOTS, type DecoLevel, type PictureSlot } from '../../shared/themePackage/slots.ts';
+import { presetOf, type MotionPreset } from '../../shared/themePackage/motion.ts';
 import type { AchievementFrame } from '../../shared/themePackage/engine.ts';
 import type { ColorToken } from '../../shared/themePackage/tokens.ts';
 import type { CreatureFamily } from '../../shared/avatars.ts';
@@ -62,10 +63,11 @@ export interface ThemeAcceptance {
   icons: { strokeWidth: number; linecap: 'round' | 'square' | 'butt'; linejoin: 'round' | 'miter' | 'bevel' };
   sets: { achievementFrame: AchievementFrame; avatarFamiliesFirst: readonly CreatureFamily[] };
   celebrationColors: readonly ColorToken[];
-  motion: { celebrate: { durationMs: number; easing: string }; threshold: { durationMs: number; easing: string } };
+  motion: { celebrate: { preset?: MotionPreset<'celebrate'>; durationMs: number; easing: string }; threshold: { durationMs: number; easing: string } };
   patternOpacity: number;
-  /** How each ambient picture moves, by its index (D-327); left out: the theme sets nothing (all across). */
-  ambientPaths?: readonly ('drift' | 'rise')[];
+  /** Exact art-specific moves (and optional art traits) by index, D-369. */
+  ambientPaths?: ThemeDefinition['ambientPaths'];
+  ambientArt?: ThemeDefinition['ambientArt'];
   /** What the theme sets for its student strip (D-328); a value left out: the theme leaves it to `STRIP_DEFAULTS`. */
   strip?: { strength?: number; position?: number };
 }
@@ -146,9 +148,12 @@ export function acceptanceProblems(def: ThemeDefinition, acc: ThemeAcceptance, c
     const f = def.motion[m].full;
     if (f.durationMs !== acc.motion[m].durationMs || f.easing !== acc.motion[m].easing) say(`motion ${m}`, { durationMs: f.durationMs, easing: f.easing }, acc.motion[m]);
   }
+  if (acc.motion.celebrate.preset && presetOf('celebrate', def.motion.celebrate.full.keyframes) !== acc.motion.celebrate.preset)
+    say('celebration preset', presetOf('celebrate', def.motion.celebrate.full.keyframes), acc.motion.celebrate.preset);
   if (def.patternOpacity !== acc.patternOpacity) say('patternOpacity', def.patternOpacity, acc.patternOpacity);
   // By index, so the order counts (S57f): a heart that rises must not become a daisy that rises.
   if (JSON.stringify(def.ambientPaths) !== JSON.stringify(acc.ambientPaths)) say('ambient paths', def.ambientPaths, acc.ambientPaths);
+  if (JSON.stringify(def.ambientArt) !== JSON.stringify(acc.ambientArt)) say('ambient art', def.ambientArt, acc.ambientArt);
   if (def.stripStrength !== acc.strip?.strength) say('strip strength', def.stripStrength, acc.strip?.strength);
   if (def.stripPosition !== acc.strip?.position) say('strip position', def.stripPosition, acc.strip?.position);
   if (ctx) {

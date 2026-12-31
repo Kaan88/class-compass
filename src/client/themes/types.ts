@@ -10,7 +10,7 @@ import type { MessageKey } from '../../shared/i18n/index.ts';
 import type { BuiltinThemeKey, ThemeKey } from '../../shared/themes.ts';
 import type { ThemeSetsSpec } from '../../shared/themePackage/engine.ts';
 import type { Animation } from '../../shared/themePackage/motion.ts';
-import type { ThemePackage, ThemePackageSounds } from '../../shared/themePackage/schema.ts';
+import type { AmbientDensity, AmbientMove, ThemePackage, ThemePackageSounds } from '../../shared/themePackage/schema.ts';
 import type { ThemeOutline } from '../../shared/themePackage/frame.ts';
 import type { DecoLevel, ThemePictures } from '../../shared/themePackage/slots.ts';
 import type { DerivedOnlyColors } from '../../shared/themePackage/tokens.ts';
@@ -44,6 +44,13 @@ export type { ThemeOutline } from '../../shared/themePackage/frame.ts';
 /** @deprecated name kept for older call sites: a sound is named by its event. */
 export type SoundName = SoundEvent;
 export const SOUNDS = SOUND_EVENTS;
+
+export interface AmbientArt {
+  facing?: 'left' | 'right';
+  hinge?: 'bird';
+  /** Prefer a clearer authored cutout when choosing an unused picture. */
+  priority?: number;
+}
 
 export interface ThemeTypography {
   /** Font stack for body text (system fonts only: nothing is downloaded, CSP font-src 'self'). */
@@ -170,8 +177,15 @@ export interface ThemeDefinition {
    * picture's own ratio, where covering it would cut them off. Left out: one picture, as before.
    */
   sceneEdges?: SceneEdges;
-  /** How each `ambient.sprites` picture moves, by its index (S56c, D-327): across the screen, or slowly up. Left out: across. */
-  ambientPaths?: readonly ('drift' | 'rise' | 'fall' | 'twinkle')[];
+  /** Per-picture motion and trusted art traits, indexed with ambient.sprites (D-369). */
+  ambientPaths?: readonly AmbientMove[];
+  ambientArt?: readonly (AmbientArt | null)[];
+  ambientDensity?: AmbientDensity;
+  ambientPackage?: ThemePackage['ambient'];
+  /** A custom theme's two celebration pose slots are known to come from the same art source. */
+  mascotPair?: boolean;
+  /** Server-verified idle picture budget for the published revision (small entries only). */
+  idleCelebrationPair?: boolean;
   scheme?: 'light' | 'dark';
   borrowedRim?: boolean;
   illustrationMascots?: ThemePackage['illustrationMascots'];

@@ -66,6 +66,8 @@ export const BuildPicture = z.object({
   /** The current own picture (`themeBuildPicture`), or null. */
   sha: z.string().nullable().meta(pii('none')),
   origin: z.enum(['generated', 'uploaded', 'derived']).nullable(),
+  /** Inferred from the currently selected file, not a move set by the teacher. */
+  autoFlap: z.literal(true).optional(),
   failure: z.enum(BUILD_FAILURES).nullable(),
   /** Build page only: opaque id of the last refused source thumbnail. */
   refusedFile: z.uuid().optional().meta(pii('none')),

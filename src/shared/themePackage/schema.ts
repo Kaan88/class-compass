@@ -19,7 +19,7 @@ import { ThemeOutlineSchema } from './frame.ts';
 import { MOTION_LIMITS, PACKAGE_LIMITS, PATTERN_LIMITS, SETS_LIMITS, SOUND_LIMITS, SOUND_PARAM_LIMITS, STYLE_LIMITS } from './limits.ts';
 import { EASINGS, MOTION_PRESETS } from './motion.ts';
 import { FONT_PRESETS, SHADOW_PRESETS } from './presets.ts';
-import { DECO_LEVELS } from './slots.ts';
+import { DECO_LEVELS, SLOTS } from './slots.ts';
 import { PictureManifest } from './bundle.ts';
 import { SOUND_SCALES, SOUND_WAVES } from './sound.ts';
 import { COLOR_TOKENS, ILLUSTRATIONS, MASCOT_POSES, isDerivedPackageToken, isTranslucentToken, PACKAGE_COLOR_TOKENS, SOUND_EVENTS, SOUND_STYLES, type PackageColorToken } from './tokens.ts';
@@ -146,6 +146,11 @@ const sceneStops = z.array(z.tuple([range(0, 960), sceneX])).min(2).max(32)
 const sceneEdge = z.array(z.tuple([z.union([sceneX, sceneStops]), range(0, 879)])).min(2).max(128)
   .refine((edge) => edge[0]?.[1] === 0 && edge.at(-1)?.[1] === 879, 'Scene edges run from top to bottom');
 
+const AmbientMove = z.enum(['automatic', 'drift', 'rise', 'fall', 'twinkle', 'flap', 'swim', 'pulse', 'sway', 'spin', 'bob']);
+const AmbientDensity = z.enum(['few', 'normal', 'many']);
+export type AmbientMove = z.infer<typeof AmbientMove>;
+export type AmbientDensity = z.infer<typeof AmbientDensity>;
+
 export const ThemePackage = z.strictObject({
   format: z.literal(THEME_PACKAGE_FORMAT),
   version: z.literal(THEME_PACKAGE_VERSION),
@@ -159,7 +164,12 @@ export const ThemePackage = z.strictObject({
   scheme: z.enum(['light', 'dark']).optional(),
   stickerRim: z.enum(['auto', 'none']).optional(),
   artPalette: z.array(OpaqueHexColor).min(5).max(7).optional(),
-  ambient: z.strictObject({ behaviour: z.enum(['fall', 'rise', 'drift', 'twinkle']) }).optional(),
+  ambient: z.strictObject({
+    behaviour: z.enum(['fall', 'rise', 'drift', 'twinkle']).optional().describe('Legacy default move for sprites without an indexed override.'),
+    density: AmbientDensity.optional().describe('Maximum presence in free space: few, normal (default), or many.'),
+    moves: z.array(AmbientMove).max(SLOTS['ambient.sprites'].count).optional()
+      .describe('Moves by ambient.sprites index; automatic uses the known built-in motion or a gentle, non-folding move for other art.'),
+  }).optional(),
   illustrationMascots: z.partialRecord(z.enum(ILLUSTRATIONS), z.strictObject({
     placement: z.enum(['none', 'left', 'right', 'centre']),
     pose: z.enum(MASCOT_POSES),
@@ -194,7 +204,7 @@ const bundleOnly = { pictures: true, bandColor: true, sceneEdges: true } as cons
 export const BUNDLE_ONLY_FIELDS = keysOf(bundleOnly);
 
 /** Standalone JSON workflows stay picture-free until the tools also support bundles (S62). */
-export const RecolourThemePackage = ThemePackage.omit({ ...bundleOnly, ambient: true, illustrationMascots: true, artPalette: true, stickerRim: true });
+export const RecolourThemePackage = ThemePackage.omit({ ...bundleOnly, illustrationMascots: true, artPalette: true, stickerRim: true });
 
 /**
  * A package as stored (it passed `ThemePackage` when imported). Read leniently on the client: colour

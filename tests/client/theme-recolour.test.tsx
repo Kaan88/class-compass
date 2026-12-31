@@ -311,7 +311,7 @@ describe('the validator', () => {
 
   it('the fields that stay: a package keeps every one exactly as written; only sets, level and outline may be left out (S58a, D-338)', () => {
     const FIELDS = ['format', 'version', 'key', 'name', 'description', 'base', 'colors', 'typography', 'shape', 'avatar', 'icons', 'patternOpacity', 'motion', 'sounds', 'celebration', 'sets', 'level', 'outline'];
-    expect(Object.keys(RecolourThemePackage.shape).toSorted()).toEqual([...FIELDS, 'scheme'].toSorted());
+    expect(Object.keys(RecolourThemePackage.shape).toSorted()).toEqual([...FIELDS, 'scheme', 'ambient'].toSorted());
     expect(Object.keys(ThemePackage.shape).toSorted()).toEqual([...FIELDS, 'scheme', 'pictures', 'bandColor', 'sceneEdges', 'stickerRim', 'artPalette', 'ambient', 'illustrationMascots'].toSorted());
     const full = example('harbour') as Record<string, unknown>;
     expect(Object.keys(full).toSorted()).toEqual(FIELDS.toSorted());

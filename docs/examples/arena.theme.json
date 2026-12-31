@@ -152,7 +152,7 @@
   "patternOpacity": 0.15,
   "motion": {
     "celebrate": {
-      "preset": "hop",
+      "preset": "doubleJump",
       "durationMs": 900,
       "easing": "ease-in-out"
     },
@@ -185,6 +185,13 @@
     ]
   },
   "level": "full",
+  "ambient": {
+    "moves": [
+      "flap",
+      "spin",
+      "drift"
+    ]
+  },
   "outline": {
     "radius": 16,
     "edge": "straight",

@@ -169,6 +169,33 @@ function assertNameRefusal(result: { status: number; body: unknown }, marker: st
 }
 
 describe('S61 theme build server', () => {
+  it('saves accepted generated wings as flap on their file, not as an override for its slot', async () => {
+    const id = 'ambient.sprites.1';
+    let build = await create();
+    await ok(make(build, [id]));
+    build = await complete(build.id);
+    expect(picture(build, id)).toMatchObject({ origin: 'generated', autoFlap: true });
+    await ok(s.admin.post(`${route(build.id)}/save`));
+    const saved = await ok(s.admin.get(`/api/admin/themes/${build.key}?revision=1`));
+    expect(saved.package.pictures['ambient.sprites'][1]).toEqual({ file: 'assets/ambient.sprites.1.webp', autoMove: 'flap' });
+    expect(saved.package.ambient?.moves?.[1]).toBeUndefined();
+    await ok(s.admin.del(route(build.id)));
+    build = await ok(s.admin.post(`${PREFIX}/resume`, { key: build.key, revision: 1 }));
+    expect(picture(build, id).autoFlap).toBe(true);
+
+    build = await upload(build, id);
+    expect(picture(build, id).autoFlap).toBeUndefined();
+    await ok(s.admin.post(`${route(build.id)}/save`));
+    const replaced = await ok(s.admin.get(`/api/admin/themes/${build.key}?revision=2`));
+    expect(replaced.package.pictures['ambient.sprites'][1]).toEqual({ file: 'assets/ambient.sprites.1.webp' });
+
+    await ok(s.admin.patch(pic(build.id, id), { choice: 'base' }));
+    await ok(s.admin.post(`${route(build.id)}/save`));
+    const borrowed = await ok(s.admin.get(`/api/admin/themes/${build.key}?revision=3`));
+    expect(borrowed.package.pictures['ambient.sprites'][1]).toEqual({ from: BASE.base });
+    expect(borrowed.package.ambient?.moves?.[1]).toBeUndefined();
+  });
+
   it('creates, makes, saves and publishes; stores origins and compacts sprites, with an all-base fallback for a partial mascot', async () => {
     let b = await create();
     expect(picture(b, 'scene.back')).toMatchObject({ state: 'empty', choice: 'base' });

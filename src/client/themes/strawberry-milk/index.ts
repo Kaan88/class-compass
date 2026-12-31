@@ -34,10 +34,11 @@ export const strawberryMilkTheme: ThemeDefinition = {
   // The rainbow, the sun and the berry plants stay on a 16:9 screen.
   sceneEdges,
   // The daisy and the sparkle are carried across; the heart floats up (the order of `ambient.sprites`).
-  ambientPaths: ['drift', 'rise', 'drift'],
+  ambientPaths: ['fall', 'bob', 'twinkle'],
+  ambientArt: [null, { priority: 1 }, { priority: 2 }],
   // Motion, sounds, celebration colours and sets of the teacher's own package.
   motion: {
-    celebrate: presetMotion('celebrate', { preset: 'hop', durationMs: 900, easing: 'ease-out' }),
+    celebrate: presetMotion('celebrate', { preset: 'wiggle', durationMs: 900, easing: 'ease-out' }),
     threshold: presetMotion('threshold', { preset: 'rise', durationMs: 600, easing: 'ease-out' }),
   },
   ...themeSounds({ root: 523, wave: 'sine', style: 'musicBox', scale: 'pentatonic', gain: 0.09, tempo: 0.9 }),
