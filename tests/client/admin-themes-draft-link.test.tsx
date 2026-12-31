@@ -47,6 +47,10 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => {
   const api = await importOriginal<typeof import('../../src/client/lib/api.ts')>();
   return {
     ...api,
+    upload: vi.fn(async (ep: { path: string; method: string }, input: Record<string, unknown>) => {
+      calls.push({ path: ep.path, method: ep.method, input });
+      throw new api.ApiError(409, 'CONFLICT', 'Theme revision changed');
+    }),
     call: vi.fn(async (ep: { path: string; method: string }, input: Record<string, unknown>) => {
       calls.push({ path: ep.path, method: ep.method, input });
       if (ep.path === '/api/admin/themes' && ep.method === 'GET') return { themes, limit: 10 };
@@ -142,6 +146,28 @@ it('D1/E1 keeps the stored approval preview when a JSON import with the same key
   expect((within(stored).getByRole('checkbox', { name: theming['themes.bundle.review'] }) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(within(stored).getByRole('button', { name: /Publish/u }));
   expect(calls).toContainEqual({ method: 'POST', path: '/api/admin/themes/:key/publish', input: { key: KEY, revision: 2, reviewed: true, reviewDigest: 'a'.repeat(64) } });
+});
+
+it('imports a bundle against the revision selected before the list refresh (THM-2)', async () => {
+  const first = summary({ bundle: true, revision: 2 });
+  themes = [first];
+  const client = cachedClient(themes);
+  const { container } = render(wrap('en', client));
+  fireEvent.change(container.querySelector<HTMLInputElement>('#theme-import-file')!, {
+    target: { files: [new File(['test bundle'], 'test.cctheme')] },
+  });
+  const selector = await screen.findByRole('combobox', { name: theming['themes.bundle.replace'] });
+  fireEvent.change(selector, { target: { value: KEY } });
+
+  const updated = { ...first, revision: 3 };
+  await act(async () => {
+    client.setQueryData([...ADMIN, 'themes'], { themes: [updated, summary({ key: 'newly-listed' })], limit: 10 });
+  });
+  await screen.findByRole('option', { name: 'newly-listed' });
+  fireEvent.click(screen.getByRole('button', { name: theming['themes.bundle.import'] }));
+  await waitFor(() => expect(calls).toContainEqual({
+    method: 'POST', path: '/api/admin/themes/bundle', input: { replaceKey: KEY, replaceRevision: 2 },
+  }));
 });
 
 describe('Admin → Themes from a theme approval link (S56h, D-351)', () => {

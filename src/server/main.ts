@@ -14,6 +14,7 @@ import { runNotificationTick, TICK_MS as NOTIFICATION_TICK_MS } from './modules/
 import { purgeThemeBuilds } from './modules/themes/builds/service.ts';
 import { setThemeEmailReporter } from './modules/notifications/themeEmails.ts';
 import { flushSignInEvents, SIGN_IN_FLUSH_MS } from './modules/auth/signInAlerts.ts';
+import { pruneLoginAttempts } from './modules/auth/service.ts';
 import { migrateWithSnapshot, writeServerLock } from './ops/backup.ts';
 
 const config = loadConfig();
@@ -51,7 +52,20 @@ const notificationTick = () => {
 const notificationTimer = setInterval(notificationTick, NOTIFICATION_TICK_MS);
 notificationTimer.unref();
 // Refused sign-in requests are added up in memory and written once a minute (S43, D-231, second review).
-const signInFlushTimer = setInterval(() => flushSignInEvents(db), SIGN_IN_FLUSH_MS);
+let nextLoginPrune = -Infinity;
+const maintainSignIn = () => {
+  flushSignInEvents(db);
+  const at = now();
+  if (at < nextLoginPrune) return;
+  try {
+    pruneLoginAttempts(db, at);
+    nextLoginPrune = at + 60 * 60_000;
+  } catch {
+    app.log.warn('sign-in attempt clean-up failed');
+  }
+};
+maintainSignIn();
+const signInFlushTimer = setInterval(maintainSignIn, SIGN_IN_FLUSH_MS);
 signInFlushTimer.unref();
 // Assistant chats (S19b, D-180): deleted a school year (the administrator's setting) after their last message.
 const chatRetention = () => void purgeOldChats({ db, now }).catch((err: unknown) => app.log.warn({ err }, 'assistant chat retention failed'));

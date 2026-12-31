@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { Me } from '../../../shared/contracts/auth.ts';
 import type { Proof } from '../../../shared/contracts/ownAccount.ts';
 import { foldForSearch } from '../../../shared/text/turkish.ts';
@@ -21,6 +21,10 @@ import { passwordBlocked } from './signInPolicy.ts';
 
 export const SESSION_ABSOLUTE_MS = 365 * 24 * 60 * 60 * 1000;
 const LOGIN_FREE_FAILURES = 5;
+const IP_FREE_FAILURES = 30;
+const LOGIN_ATTEMPT_AGE_MS = 48 * 60 * 60_000;
+const LOGIN_ATTEMPT_ROWS = 10_000;
+const LOGIN_PRUNE_EVERY = 256;
 /**
  * Wrong current passwords at the re-authentication step (S40, D-228), counted per account across every
  * address and session, besides the route limit (per address): free failures, then the same escalating
@@ -37,6 +41,7 @@ const PIN_REVOKE_FAILURES = 10;
 const PIN_LOCKOUT_MS = 5 * 60 * 1000;
 
 export const normaliseLogin = (login: string) => foldForSearch(login.trim());
+export const loginNameHash = (pepper: string, login: string) => tokenHash(pepper, `login:name:${normaliseLogin(login)}`);
 
 /** How long a session made by an email link, code or invite counts as re-authentication (S13b, D-108). */
 export const FRESH_SIGN_IN_MS = 15 * 60 * 1000;
@@ -82,12 +87,15 @@ function attemptState(db: Db, key: string) {
   return db.select().from(authAttempts).where(eq(authAttempts.key, key)).get();
 }
 
-function recordFailure(db: Db, key: string, now: number, freeFailures: number) {
-  const cur = attemptState(db, key);
-  const failures = (cur?.failures ?? 0) + 1;
-  // Escalating lockout after the free failures: 1, 2, 4 … 30 minutes.
+// Escalating lockout after the free failures: 1, 2, 4 … 30 minutes.
+function lockUntil(failures: number, freeFailures: number, now: number) {
   const over = failures - freeFailures;
-  const lockedUntil = over > 0 ? now + Math.min(30, 2 ** (over - 1)) * 60_000 : null;
+  return over > 0 ? now + Math.min(30, 2 ** (over - 1)) * 60_000 : null;
+}
+
+function recordFailure(db: Db, key: string, now: number, freeFailures: number, cur: ReturnType<typeof attemptState> | null = attemptState(db, key)) {
+  const failures = (cur?.failures ?? 0) + 1;
+  const lockedUntil = lockUntil(failures, freeFailures, now);
   db.insert(authAttempts)
     .values({ key, failures, lockedUntil, updatedAt: now })
     .onConflictDoUpdate({ target: authAttempts.key, set: { failures, lockedUntil, updatedAt: now } })
@@ -109,6 +117,64 @@ function assertNotLocked(db: Db, key: string, now: number) {
 /** The account's own sign-in lock (wrong passwords), for a sign-in that asks for no password but respects it (D-357). */
 export const assertLoginNotLocked = (db: Db, userId: string, now: number) => assertNotLocked(db, `login:user:${userId}`, now);
 
+// Expire sign-in rows and cap unknown names separately so they cannot evict an account or
+// address lock. Batch the size check so a wrong password does not need a table scan.
+const loginRows = and(gte(authAttempts.key, 'login:'), lt(authAttempts.key, 'login;'));
+const unknownLoginRows = and(gte(authAttempts.key, 'login:name:'), lt(authAttempts.key, 'login:name;'));
+export function pruneLoginAttempts(db: Db, now: number) {
+  db.delete(authAttempts).where(and(loginRows, lt(authAttempts.updatedAt, now - LOGIN_ATTEMPT_AGE_MS))).run();
+  const excess = db.select({ key: authAttempts.key }).from(authAttempts).where(unknownLoginRows)
+    .orderBy(desc(authAttempts.updatedAt), asc(authAttempts.key)).limit(2_147_483_647).offset(LOGIN_ATTEMPT_ROWS);
+  db.delete(authAttempts).where(inArray(authAttempts.key, excess)).run();
+}
+const loginWrites = new WeakMap<Db, number>();
+function recentLoginAttempt(db: Db, key: string, now: number) {
+  const state = attemptState(db, key);
+  return state && state.updatedAt >= now - LOGIN_ATTEMPT_AGE_MS ? state : undefined;
+}
+
+// Reserve space synchronously, but commit only proven failures. A correct password at the
+// threshold must never be recorded as a lockout, even if other checks finish ahead of it.
+const pendingLogins = new WeakMap<Db, Map<string, number>>();
+function reserveLogin(db: Db, nameKey: string, ipKey: string, now: number) {
+  let pending = pendingLogins.get(db);
+  if (!pending) pendingLogins.set(db, pending = new Map());
+  const name = recentLoginAttempt(db, nameKey, now);
+  const ip = recentLoginAttempt(db, ipKey, now);
+  const pendingName = pending.get(nameKey) ?? 0;
+  const pendingIp = pending.get(ipKey) ?? 0;
+  const nameFailures = (name?.failures ?? 0) + pendingName;
+  const nameLock = name?.lockedUntil && name.lockedUntil > now ? name.lockedUntil
+    : pendingName ? lockUntil(nameFailures, LOGIN_FREE_FAILURES, now) : null;
+  const ipLock = ip?.lockedUntil && ip.lockedUntil > now ? ip.lockedUntil
+    : pendingIp ? lockUntil((ip?.failures ?? 0) + pendingIp, IP_FREE_FAILURES, now) : null;
+  const retryAt = nameLock || (nameFailures ? ipLock : null);
+  if (retryAt) throw new AppError('RATE_LIMITED', 'Too many attempts. Try again later.', { retryAt });
+  // A fresh name may still try during an address lock. Its first mistake counts against
+  // the name, but doesn't extend the existing address lock.
+  const keys = ipLock ? [nameKey] : [nameKey, ipKey];
+  for (const key of keys) pending.set(key, (pending.get(key) ?? 0) + 1);
+  return {
+    release() {
+      for (const key of keys) {
+        const count = pending.get(key)!;
+        if (count === 1) pending.delete(key);
+        else pending.set(key, count - 1);
+      }
+    },
+    fail(at: number) {
+      for (const key of keys) {
+        if (recordFailure(db, key, at, key === nameKey ? LOGIN_FREE_FAILURES : IP_FREE_FAILURES, recentLoginAttempt(db, key, at) ?? null)) {
+          recordSignInEvent(db, 'passwordLockout', at);
+        }
+      }
+      const writes = (loginWrites.get(db) ?? 0) + keys.length;
+      if (writes >= LOGIN_PRUNE_EVERY) pruneLoginAttempts(db, at);
+      loginWrites.set(db, writes % LOGIN_PRUNE_EVERY);
+    },
+  };
+}
+
 const DUMMY_HASH = await hashPassword('dummy-password-for-timing');
 
 export interface LoginResult {
@@ -117,22 +183,30 @@ export interface LoginResult {
   token: string;
 }
 
-export async function login(deps: AppDeps, loginName: string, password: string): Promise<LoginResult> {
-  const { db } = deps;
+export async function login(deps: AppDeps & { ip: string }, loginName: string, password: string): Promise<LoginResult> {
+  const { db, config, ip } = deps;
   const user = db.select().from(users).where(eq(users.login, normaliseLogin(loginName))).get();
-  const userKey = user ? `login:user:${user.id}` : null;
-  if (userKey) assertNotLocked(db, userKey, deps.now());
-  // Accounts without a password (pending invite, email-link sign-in: '') never match; the dummy hash keeps the timing the same.
-  const hasPassword = Boolean(user?.passwordHash);
-  const ok = (await verifyPassword(hasPassword ? user!.passwordHash : DUMMY_HASH, password)) && hasPassword;
-  const now = deps.now();
-  // While the school has switched passwords off (D-207) no password is accepted, with the same answer
-  // and timing as a wrong one.
-  if (!user || !ok || user.disabledAt || passwordBlocked(db)) {
-    // Sign-in locks only (D-231), not the re-authentication reservation before checking a password.
-    if (userKey && recordFailure(db, userKey, now, LOGIN_FREE_FAILURES)) recordSignInEvent(db, 'passwordLockout', now);
-    throw new AppError('UNAUTHENTICATED', 'Incorrect sign-in details');
+  const nameHash = loginNameHash(config.SECRET_PEPPER, loginName);
+  // For known names keep the existing account key (including reset and phone sign-in); a
+  // typed name may be a misplaced password, so unknown names are keyed only by HMAC.
+  const nameKey = user ? `login:user:${user.id}` : `login:name:${nameHash}`;
+  const ipKey = `login:ip:${tokenHash(config.SECRET_PEPPER, `login:ip:${ip}`)}`;
+  const reservation = reserveLogin(db, nameKey, ipKey, deps.now());
+  // Accounts without a password and unknown names spend the same work on an Argon2 check.
+  const hash = user?.passwordHash || null;
+  let ok: boolean;
+  try {
+    ok = await verifyPassword(hash ?? DUMMY_HASH, password);
+  } finally {
+    reservation.release();
   }
+  const now = deps.now();
+  const wrong = () => {
+    reservation.fail(now);
+    return new AppError('UNAUTHENTICATED', 'Incorrect sign-in details');
+  };
+  // While the school has switched passwords off (D-207) no password is accepted.
+  if (!user || !hash || !ok || user.disabledAt || passwordBlocked(db)) throw wrong();
   // The hash took time to check. An administrator's reset (or a deactivation, or switching passwords off)
   // may have landed meanwhile: the write re-reads the account and needs the very hash that was verified
   // to still be the current one, so a password that no longer works cannot open a session after the
@@ -140,14 +214,15 @@ export async function login(deps: AppDeps, loginName: string, password: string):
   const result = tx(db, () => {
     const fresh = db.select().from(users).where(eq(users.id, user.id)).get();
     if (!fresh || fresh.disabledAt || fresh.passwordHash !== user.passwordHash || passwordBlocked(db)) return null;
-    if (userKey) clearFailures(db, userKey);
+    clearFailures(db, nameKey);
+    clearFailures(db, ipKey);
     // A password that works at sign-in also ends a lock on re-authentication (the same person, proven).
     clearReauthFailures(db, fresh.id);
     const { session, token } = createSession(deps, { kind: 'user', userId: fresh.id }, now, SESSION_ABSOLUTE_MS, 'password');
     audit(db, { type: 'user', id: fresh.id, role: fresh.role }, { action: 'auth.login', entity: 'user', entityId: fresh.id, after: { method: 'password' } }, now);
     return { user: fresh, session, token };
   });
-  if (!result) throw new AppError('UNAUTHENTICATED', 'Incorrect sign-in details');
+  if (!result) throw wrong();
   return result;
 }
 

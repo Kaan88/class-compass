@@ -74,7 +74,7 @@ describe('a password check that outlives an administrator reset (ACC-2)', () => 
   it('a sign-in that verified the old password does not open a session after the reset', async () => {
     const s = await boot();
     const before = env.db.select().from(sessions).where(eq(sessions.userId, s.ayse.id)).all().length;
-    const attempt = login(env.deps, 'ayse.teacher', PASSWORD); // verifying the old hash ...
+    const attempt = login({ ...env.deps, ip: '192.0.2.1' }, 'ayse.teacher', PASSWORD); // verifying the old hash ...
     resetNow(s.ayse.id); // ... while the administrator resets the account
     await expect(attempt).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
     expect(env.db.select().from(sessions).where(eq(sessions.userId, s.ayse.id)).all()).toHaveLength(before);

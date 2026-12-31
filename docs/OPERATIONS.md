@@ -423,6 +423,8 @@ page fail to load. While still on the new build, export the affected packages if
 Take a backup, stop the app and the backup jobs, and run the following on the stopped database **before**
 starting the old tag. Check the data mount in your Compose file. This removes incompatible imported
 themes and resets their class and hall-board choices to Classroom (the old version’s default); other themes and classroom data stay.
+It also removes the unsupported theme-decision category from saved notification settings so the old
+version can keep reading the other choices instead of reverting to its defaults.
 
 ```sql
 PRAGMA foreign_keys = ON;
@@ -438,6 +440,8 @@ UPDATE classes SET theme = 'classroom'
 UPDATE super_speakers_settings SET theme = 'classroom'
   WHERE theme IN (SELECT key FROM cc_rollback_theme_keys) AND theme NOT IN ('explorer', 'animals', 'classroom');
 DELETE FROM custom_themes WHERE key IN (SELECT key FROM cc_rollback_theme_keys);
+UPDATE user_settings SET value_json = json_remove(value_json, '$.categories.themeDecided')
+  WHERE key = 'notifications.settings' AND json_type(value_json, '$.categories.themeDecided') IS NOT NULL;
 DROP TABLE cc_rollback_theme_keys;
 COMMIT;
 PRAGMA foreign_key_check;

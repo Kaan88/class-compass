@@ -71,6 +71,7 @@ export const COMMON_WORD_NAMES: ReadonlySet<string> = new Set(['can', 'will', 'm
  * "Elifte"), already folded (ı→i, ü→u): genitive, accusative, dative, locative, ablative, instrumental.
  */
 export const SUFFIX = '(?:n?[iu]n|y?[iu]|y?[ea]|[dt][ea]n?|y?l[ea])';
+const ERASURE_SUFFIX = `(?:l[ea]r${SUFFIX}?|${SUFFIX})`;
 /** A student number in text: four or more digits on its own, or any length next to "no", "nr", "#", "numara", "number". */
 const NUMBER_WORD_BEFORE = /(?:(?<![\p{L}\p{N}])(?:no|nr)\.?|(?<![\p{L}\p{N}])numara(?:s[iı])?|(?<![\p{L}\p{N}])number|#)\s*:?\s*$/iu;
 const NUMBER_WORD_AFTER = /^\s*(?:numaral[iı]|numara|nolu|no(?![\p{L}\p{N}]))/iu;
@@ -111,7 +112,10 @@ export class NameScrubber {
   private re: RegExp | null;
   private entries = new Map<string, NameEntry>();
   private numbers = new Set<string>();
-  constructor(rows: ReadonlyArray<StudentNameParts & { id: string }>) {
+  private adjacentNumber: { before: RegExp; after: RegExp } | undefined;
+  private erasure: boolean;
+  constructor(rows: ReadonlyArray<StudentNameParts & { id: string }>, mode: 'privacy' | 'erasure' = 'privacy') {
+    this.erasure = mode === 'erasure';
     const add = (key: string, id: string, full: boolean) => {
       const e = this.entries.get(key) ?? { ids: new Set<string>(), full };
       e.ids.add(id);
@@ -125,7 +129,15 @@ export class NameScrubber {
       if (number) this.numbers.add(number);
     }
     const keys = [...this.entries.keys()].sort((a, b) => b.length - a.length).map((k) => escapeRe(k).replace(/ /gu, '\\s+'));
-    this.re = keys.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${keys.join('|')})(${SUFFIX})?(?![\\p{L}\\p{N}])`, 'gu') : null;
+    const suffix = this.erasure ? `['’]?${ERASURE_SUFFIX}` : SUFFIX;
+    this.re = keys.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${keys.join('|')})(${suffix})?(?![\\p{L}\\p{N}])`, 'gu') : null;
+    if (this.erasure && this.numbers.size) {
+      const numbers = [...this.numbers].filter((n) => /^\p{N}+$/u.test(n)).map(escapeRe).join('|');
+      if (numbers) this.adjacentNumber = {
+        before: new RegExp(`(?<![\\p{L}\\p{N}]|\\p{N}[-./:,])(?:${numbers})(\\s+)$`, 'u'),
+        after: new RegExp(`^(\\s+)(?:${numbers})(?![\\p{L}\\p{N}]|[-./:,]\\p{N})`, 'u'),
+      };
+    }
   }
 
   /** `text` with every student name (and student number) replaced; see the class comment. */
@@ -142,11 +154,17 @@ export class NameScrubber {
       const first = src[m.index]!;
       const lower = first === first.toLocaleLowerCase('tr-TR') && first !== first.toLocaleUpperCase('tr-TR');
       const suffix = m[2] ? src.slice(m.index + m[1]!.length, m.index + m[0].length) : '';
-      if (!e.full && lower && (suffix || COMMON_WORD_NAMES.has(m[1]!))) continue;
+      if (!this.erasure && !e.full && lower && (suffix || COMMON_WORD_NAMES.has(m[1]!))) continue;
       const one = e.ids.size === 1 ? [...e.ids][0]! : null;
       const replacement = (e.full && one ? label(one) : null) ?? NAME_WITHHELD;
-      out += src.slice(last, m.index) + replacement + (suffix ? `'${suffix}` : '');
-      last = m.index + m[0].length;
+      const prefix = src.slice(last, m.index);
+      const end = m.index + m[0].length;
+      const after = this.adjacentNumber?.after.exec(src.slice(end));
+      const ending = this.erasure ? suffix.replace(/^['’]/u, '') : suffix;
+      out += (this.adjacentNumber ? prefix.replace(this.adjacentNumber.before, (_, space: string) => NUMBER_WITHHELD + space) : prefix)
+        + replacement + (ending ? `'${ending}` : '')
+        + (after ? after[1]! + NUMBER_WITHHELD : '');
+      last = end + (after?.[0].length ?? 0);
     }
     return last === 0 ? src : out + src.slice(last);
   }

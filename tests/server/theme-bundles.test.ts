@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/server/app.ts';
 import { loadConfig } from '../../src/server/config.ts';
 import { openDatabase } from '../../src/server/db/client.ts';
-import { auditEvents, customThemes, files, pendingFileRemovals, themeAssets, themeRevisions } from '../../src/server/db/schema.ts';
+import { auditEvents, customThemes, files, pendingFileRemovals, themeAssets, themeRevisions, userSettings } from '../../src/server/db/schema.ts';
 import { eq } from 'drizzle-orm';
 import { createBackup, restoreBackup, uploadKeys } from '../../src/server/ops/backup.ts';
 import { readBundleZip, writeBundleZip } from '../../src/server/modules/themes/bundleZip.ts';
@@ -138,10 +138,25 @@ describe('S59 theme bundles', () => {
     const retainedAsset = hashes().find((a) => a.themeKey === keepKey)!;
     await ok(publish(1));
     await ok(school.admin.patch(`/api/admin/classes/${school.c3a.id}`, { theme: key }));
+    const retainedSettings = {
+      categories: { lessonAutoEnded: false }, lessonAutoEndedEmail: false,
+      digest: { enabled: false, hour: 16, includeNames: false },
+    };
+    const setting = { userId: school.ayse.id, key: 'notifications.settings', updatedAt: env.clock.now() };
+    env.db.insert(userSettings).values([
+      { ...setting, valueJson: { ...retainedSettings, categories: { ...retainedSettings.categories, themeDecided: false } } },
+      { ...setting, userId: school.mehmet.id, valueJson: retainedSettings },
+      { ...setting, key: 'different.settings', valueJson: { categories: { themeDecided: false } } },
+    ]).run();
     const ops = fs.readFileSync(new URL('../../docs/OPERATIONS.md', import.meta.url), 'utf8');
     const sql = /CREATE TEMP TABLE cc_rollback_theme_keys[\s\S]*?COMMIT;/u.exec(ops)![0];
     env.db.$client.exec(`PRAGMA foreign_keys = ON; BEGIN IMMEDIATE; ${sql}`);
     expect(env.db.$client.pragma('foreign_key_check')).toEqual([]);
+    expect(env.db.select().from(userSettings).all()).toEqual(expect.arrayContaining([
+      { ...setting, valueJson: retainedSettings },
+      { ...setting, userId: school.mehmet.id, valueJson: retainedSettings },
+      { ...setting, key: 'different.settings', valueJson: { categories: { themeDecided: false } } },
+    ]));
     expect(env.db.select().from(customThemes).all().map((t) => t.key)).toEqual([keepKey]);
     expect(hashes().map((a) => a.themeKey)).toEqual([keepKey]);
     expect(env.db.$client.prepare('select theme from classes where id = ?').get(school.c3a.id)).toEqual({ theme: 'classroom' });

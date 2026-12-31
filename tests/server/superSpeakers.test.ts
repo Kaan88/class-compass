@@ -346,7 +346,10 @@ describe('board events (SSE, D-134)', () => {
     await award(phone, isik.id);
     expect(await until(() => versions().length === 2)).toBe(true);
     expect(versions()[1]).toBe((await ok(screen.get('/api/board'))).version);
-    expect(await until(() => text.includes(': hb'))).toBe(true);
+    expect(await until(() => text.includes(': hb') && text.includes(`event: heartbeat\ndata: ${versions()[1]}`))).toBe(true);
+    await ok(s.admin.put('/api/admin/module-policies/superSpeakers', { availability: 'disabled' }));
+    const off = (await ok(screen.get('/api/board'))).version;
+    expect(await until(() => text.includes(`event: board-off\ndata: ${off}\n\nevent: version\ndata: ${off}`))).toBe(true);
     ctl.abort();
     // An unauthenticated stream is refused before it opens.
     expect((await fetch(`http://127.0.0.1:${port}/api/board/events`)).status).toBe(401);

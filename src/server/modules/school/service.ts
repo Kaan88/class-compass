@@ -34,6 +34,7 @@ import { closureOutsideRange } from './closures.ts';
 import { contextModuleStates, getAvailability, mediaRecord, validateModuleConfig, type ContextModuleState } from './modules.ts';
 import { DEFAULT_THEME } from '../../../shared/themes.ts';
 import { startLayoutForGrade } from '../../../shared/studentPage.ts';
+import { notifyBoardChange } from '../superSpeakers/events.ts';
 import { assertThemeUsable, effectiveTheme, isThemeUsable } from '../themes/service.ts';
 import {
   assertClassWritable,
@@ -525,6 +526,7 @@ export function setModulePolicy(ctx: RequestContext, module: ModuleKey, availabi
       .onConflictDoUpdate({ target: modulePolicies.module, set: { availability, updatedAt: now, updatedBy: requireUser(ctx).id } })
       .run();
     audit(ctx.db, ctx.actor, { action: 'module_policy.set', entity: 'module_policy', entityId: module, before: { availability: before }, after: { availability } }, now);
+    if (module === 'superSpeakers' && before !== availability) notifyBoardChange();
     return { module, availability, adminOnly: isMedia(module) };
   });
 }

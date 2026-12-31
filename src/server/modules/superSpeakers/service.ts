@@ -546,8 +546,6 @@ export function buildBoard(db: Db, now: number): Board {
 // The theme package's revision is part of the version: a replaced package reaches an open board (D-158).
 const versionOf = (b: Omit<Board, 'version'>, db: Db) => sha256(JSON.stringify({ ...b, themeRev: themeRevision(db, b.theme) })).slice(0, 20);
 
-export const boardVersion = (db: Db, now: number) => buildBoard(db, now).version;
-
 // ---------------------------------------------------------------- admin (SSP-4, SSP-10)
 /** Scorer and board links (and their QR codes) point at the Super Speakers origin: SPEAKERS_ORIGIN when set, else PUBLIC_ORIGIN (D-157). */
 function linkUrl(deps: Deps, purpose: string, id: string, cipher: string | null, make: (origin: string, token: string) => string): string | null {

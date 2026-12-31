@@ -258,6 +258,11 @@ describe('the pictures of the theme in use stay available offline (S56e, D-329)'
     expect(at('full')).toEqual([P('ok')]);
   });
 
+  it('refreshes published manifests for offline restart while a custom theme is in use (UX-11)', () => {
+    const classroom = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'client', 'routes', 'Classroom.tsx'), 'utf8');
+    expect(classroom).toContain('useThemeManifestList(Boolean(active && !isThemeKey(active.theme)), true)');
+  });
+
   it('the staff app’s root uses it', () => {
     expect(readFileSync(join(import.meta.dirname, '..', '..', 'src', 'client', 'routes', 'Root.tsx'), 'utf8')).toContain('useKeepPictures();');
   });

@@ -79,7 +79,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AppDeps) {
     deps,
     C.login,
     counted('password', async (ctx, input, { req, reply }) => {
-      await loginByName(req, JSON.stringify([ctx.ip, svc.normaliseLogin(input.login)]));
+      await loginByName(req, JSON.stringify([ctx.ip, svc.loginNameHash(ctx.config.SECRET_PEPPER, input.login)]));
       const { user, session, token } = await svc.login(ctx, input.login, input.password);
       setSessionCookie(deps, reply, token, svc.SESSION_ABSOLUTE_MS);
       return svc.toMe(ctx.db, user, session, ctx.now());

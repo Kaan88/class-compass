@@ -571,17 +571,16 @@ function ImportPanel({ onSaved, themes }: { onSaved: (key: string) => void; them
   const [source, setSource] = useState('');
   const [bundle, setBundle] = useState<File | null>(null);
   const [bundleFailure, setBundleFailure] = useState<Report | null>(null);
-  const [replaceKey, setReplaceKey] = useState('');
+  const [replacement, setReplacement] = useState<{ key: string; revision: number } | null>(null);
   const qc = useQueryClient();
   const importBundle = async () => {
     if (!bundle) return;
-    const existing = themes.find((theme) => theme.key === replaceKey);
     setBusy(true);
     setBundleFailure(null);
     const saved = await run(async () => {
       try {
         return await upload(Th.importThemeBundle, {
-          ...(existing?.revision ? { replaceKey: existing.key, replaceRevision: existing.revision } : {}),
+          ...(replacement ? { replaceKey: replacement.key, replaceRevision: replacement.revision } : {}),
         }, bundle);
       } catch (error) {
         if (error instanceof ApiError) {
@@ -599,7 +598,7 @@ function ImportPanel({ onSaved, themes }: { onSaved: (key: string) => void; them
       showToast({ message: t('themes.toast.saved'), kind: 'success' });
       setBundle(null);
       setFileName(null);
-      setReplaceKey('');
+      setReplacement(null);
       void qc.invalidateQueries({ queryKey: THEMES_KEY });
       onSaved(saved.key);
     }
@@ -673,7 +672,10 @@ function ImportPanel({ onSaved, themes }: { onSaved: (key: string) => void; them
       {fileError ? <Alert kind="danger">{fileError}</Alert> : null}
       {bundle ? (
         <div className="cc-row">
-          <Select label={t('themes.bundle.replace')} value={replaceKey} onChange={setReplaceKey}
+          <Select label={t('themes.bundle.replace')} value={replacement?.key ?? ''} onChange={(key) => {
+            const theme = themes.find((candidate) => candidate.key === key);
+            setReplacement(theme?.revision ? { key, revision: theme.revision } : null);
+          }}
             items={[{ id: '', label: t('themes.bundle.new') }, ...themes.filter((theme) => !isThemeKey(theme.key)).map((theme) => ({ id: theme.key, label: theme.key }))]} />
           <Button variant="primary" isDisabled={busy} onPress={() => void importBundle()}>{t('themes.bundle.import')}</Button>
         </div>

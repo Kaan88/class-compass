@@ -85,8 +85,8 @@ export function registerSpeakersRoutes(app: FastifyInstance, deps: AppDeps) {
   });
   /**
    * Server-Sent Events (SSP-8, D-134): `event: version` with the board version at once and on every
-   * change; a comment line every heartbeat (default 25 s, under Cloudflare's ~100 s idle timeout), which
-   * also re-checks the board link (a revoked link closes the stream) and the week (rollover). No
+   * change. A heartbeat (default 25 s, under Cloudflare's ~100 s idle timeout) re-checks the board
+   * link (a revoked link closes the stream) and the week (rollover), then confirms the current version. No
    * buffering or transformation by proxies: `Cache-Control: no-store, no-transform`, `X-Accel-Buffering: no`.
    */
   rawRoute(app, deps, C.boardEvents, (ctx, _i, { req, reply }) => {
@@ -106,19 +106,21 @@ export function registerSpeakersRoutes(app: FastifyInstance, deps: AppDeps) {
     const send = (chunk: string) => {
       if (!closed) res.write(chunk);
     };
-    const push = () => {
+    const push = (heartbeat = false) => {
       if (closed) return;
       // Revocation is immediate: the board link is checked again before anything is sent.
       if (!loadDisplaySession(deps, req).display) return close();
-      const v = svc.boardVersion(ctx.db, ctx.now());
-      if (v !== last) {
-        last = v;
-        send(`event: version\ndata: ${v}\n\n`);
+      const { version, enabled } = svc.buildBoard(ctx.db, ctx.now());
+      if (version !== last) {
+        if (!enabled) send(`event: board-off\ndata: ${version}\n\n`);
+        last = version;
+        send(`event: version\ndata: ${version}\n\n`);
       }
+      if (heartbeat) send(`event: heartbeat\ndata: ${version}\n\n`);
     };
     const heartbeat = setInterval(() => {
       send(': hb\n\n');
-      push();
+      push(true);
     }, deps.config.SPEAKERS_HEARTBEAT_MS);
     const unsubscribe = onBoardChange(push);
     function close() {

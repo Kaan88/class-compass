@@ -705,7 +705,7 @@ export function exportChats(ctx: RequestContext, p: AssistantPrivacy) {
  * inside the erasure transaction, before the student row and their pseudonyms are deleted.
  */
 export function scrubStudentFromChats(db: Db, student: { id: string; fullName: string; givenNames: string | null; familyName: string | null; studentNumber: string | null }): number {
-  const scrubber = new NameScrubber([student]);
+  const scrubber = new NameScrubber([student], 'erasure');
   const pseudonyms = assistantPseudonymsOf(db, student.id);
   const byUser = new Map<string, RegExp>();
   for (const ps of pseudonyms) byUser.set(ps.userId, new RegExp(`\\b(?:Student ${ps.number}|student-${ps.number})\\b`, 'gu'));
@@ -714,10 +714,21 @@ export function scrubStudentFromChats(db: Db, student: { id: string; fullName: s
     const t = scrubber.scrub(s, () => null).replaceAll(student.id, '[name]');
     return re ? t.replace(re, '[name]') : t;
   };
-  const deep = (f: (s: string) => string, v: unknown): unknown => {
+  const deep = (f: (s: string) => string, v: unknown, scrubKeys = false): unknown => {
     if (typeof v === 'string') return f(v);
-    if (Array.isArray(v)) return v.map((x) => deep(f, x));
-    if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(f, x)]));
+    if (Array.isArray(v)) return v.map((x) => deep(f, x, scrubKeys));
+    if (isRecord(v)) {
+      if (!scrubKeys) return Object.fromEntries(Object.entries(v).map(([key, value]) => [key, deep(f, value)]));
+      const used = new Set(Object.keys(v).filter((key) => f(key) === key));
+      return Object.fromEntries(Object.entries(v).map(([key, value]) => {
+        const clean = f(key);
+        let output = clean;
+        // Two names (or a pre-existing placeholder) can share a redaction. Keep both values.
+        if (clean !== key) for (let n = 2; used.has(output); n++) output = `${clean} (${n})`;
+        used.add(output);
+        return [output, deep(f, value, true)];
+      }));
+    }
     return v;
   };
   // Only chats that could mention the student: names, number, id or a pseudonym.
@@ -734,7 +745,7 @@ export function scrubStudentFromChats(db: Db, student: { id: string; fullName: s
     };
     const mightDeep = (value: unknown): boolean => typeof value === 'string'
       ? might(value)
-      : Array.isArray(value) ? value.some(mightDeep) : isRecord(value) && Object.values(value).some(mightDeep);
+      : Array.isArray(value) ? value.some(mightDeep) : isRecord(value) && Object.entries(value).some(([key, item]) => might(key) || mightDeep(item));
     if (might(chat.title) || might(chat.summary)) {
       db.update(assistantChats)
         .set({ title: f(chat.title), summary: chat.summary === null ? null : f(chat.summary) })
@@ -747,7 +758,10 @@ export function scrubStudentFromChats(db: Db, student: { id: string; fullName: s
       db.update(assistantMessages)
         .set({
           content: f(m.content),
-          toolCallsJson: m.toolCallsJson ? (deep(f, m.toolCallsJson) as AssistantToolCallJson[]) : null,
+          toolCallsJson: m.toolCallsJson?.map(({ arguments: args, ...call }) => ({
+            ...deep(f, call) as Omit<AssistantToolCallJson, 'arguments'>,
+            arguments: deep(f, args, true) as typeof args,
+          })) ?? null,
           attachmentJson: m.attachmentJson ? { ...m.attachmentJson, text: f(m.attachmentJson.text) } : null,
         })
         .where(eq(assistantMessages.id, m.id))

@@ -603,6 +603,32 @@ describe('long chats, retention, export, erasure and the list', () => {
     expect(JSON.stringify((await s.teacherA.get(`${API}/export`)).body)).not.toMatch(/84921|Minel|Öykü/u);
   });
 
+  it('erases adjacent short numbers, Turkish endings and tool argument keys only on erasure (D-109)', async () => {
+    const child = await addStudent(s.teacherA, s.c3a.id, { fullName: 'Elif Yılmaz', studentNumber: '123' });
+    env.db.update(students).set({ givenNames: 'Elif Can' }).where(eq(students.id, child.id)).run();
+    let chatId = '';
+    await withAssistant(async () => { chatId = (await newChat()).id; });
+    const title = '123 Elif Yılmaz, ELİF YILMAZ 123; 123 ayrı.';
+    env.db.update(assistantChats).set({ title }).where(eq(assistantChats.id, chatId)).run();
+    env.db.insert(assistantMessages).values([
+      { id: 'r5-text', chatId, seq: 1, role: 'user', privacy: 'named',
+        content: 'elifin ödevi, yılmaza sor, Eliflerin grubu; can canlara canlı Elifçe Yılmazlık.', createdAt: 1 },
+      { id: 'r5-keys', chatId, seq: 2, role: 'assistant', privacy: 'named', content: '', createdAt: 2,
+        toolCallsJson: [{ id: 'call', name: 'class_roster', state: 'auto',
+          arguments: { nested: [{ 'Elif Yılmaz': 1, 'ELİF': 2, '[name]': 3, untouched: 4 }] } }] },
+    ]).run();
+
+    await ok(s.admin.post(`/api/admin/students/${child.id}/deactivate`));
+    await ok(s.admin.post(`/api/admin/students/${child.id}/erase`, { confirm: 'Elif Yılmaz' }));
+    expect(env.db.select().from(assistantChats).where(eq(assistantChats.id, chatId)).get()?.title)
+      .toBe('[student no.] [name], [name] [student no.]; 123 ayrı.');
+    const rows = env.db.select().from(assistantMessages).where(eq(assistantMessages.chatId, chatId)).all();
+    expect(rows.find((row) => row.id === 'r5-text')?.content)
+      .toBe("[name]'in ödevi, [name]'a sor, [name]'lerin grubu; [name] [name]'lara canlı Elifçe Yılmazlık.");
+    expect(rows.find((row) => row.id === 'r5-keys')?.toolCallsJson?.[0]?.arguments)
+      .toEqual({ nested: [{ '[name] (2)': 1, '[name] (3)': 2, '[name]': 3, untouched: 4 }] });
+  });
+
   it('search (with names), rename, archive and delete', async () => {
     await withAssistant(async () => {
       script(fake, [() => ({ text: 'Sure.' })]);
