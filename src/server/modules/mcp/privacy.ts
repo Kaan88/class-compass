@@ -161,8 +161,9 @@ export class NameScrubber {
       if (!e.full && lower) {
         const common = COMMON_WORD_NAMES.has(m[1]!);
         if (!this.erasure && (suffix || common)) continue;
-        if (this.erasure && !suffix && common) {
-          const word = src.slice(m.index, m.index + m[1]!.length);
+        // Erasure cannot be undone: "can", "ayda" and "suya" stay ordinary words unless an apostrophe marks a name.
+        if (this.erasure && common && !/^['’]/u.test(suffix)) {
+          const word = src.slice(m.index, m.index + m[0].length);
           if (word === word.toLocaleLowerCase('tr-TR')) continue;
         }
       }

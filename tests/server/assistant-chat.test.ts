@@ -624,7 +624,7 @@ describe('long chats, retention, export, erasure and the list', () => {
       .toBe('[student no.] [name], [name] [student no.]; 123 ayrı.');
     const rows = env.db.select().from(assistantMessages).where(eq(assistantMessages.chatId, chatId)).all();
     expect(rows.find((row) => row.id === 'r5-text')?.content)
-      .toBe("[name]'in ödevi, [name]'a sor, [name]'lerin grubu; can [name]'lara canlı Elifçe Yılmazlık.");
+      .toBe("[name]'in ödevi, [name]'a sor, [name]'lerin grubu; can canlara canlı Elifçe Yılmazlık.");
     expect(rows.find((row) => row.id === 'r5-keys')?.toolCallsJson?.[0]?.arguments)
       .toEqual({ nested: [{ '[name] (2)': 1, '[name] (3)': 2, '[name]': 3, untouched: 4 }] });
   });

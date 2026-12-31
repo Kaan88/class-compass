@@ -248,7 +248,12 @@ describe('classification (D-161)', () => {
     expect(scrub('How can I group 3-A? You can use pairs. We will try in May; they may too. su içtik, bir ay geçti.'))
       .toBe('How can I group 3-A? You can use pairs. We will try in [name]; they may too. su içtik, bir ay geçti.');
     expect(scrub('Can, Will, May, Su, Ay, cAn; can kaya; elif; canlara'))
-      .toBe("[name], [name], [name], [name], [name], [name]; [name]; [name]; [name]'lara");
+      .toBe("[name], [name], [name], [name], [name], [name]; [name]; [name]; canlara");
+    // Turkish endings make ordinary words too; an apostrophe marks a name.
+    expect(scrub('ayda iki kez, ayın sonunda, aylar sonra; suya at, suyu iç, sudan çıkar; canla başla'))
+      .toBe('ayda iki kez, ayın sonunda, aylar sonra; suya at, suyu iç, sudan çıkar; canla başla');
+    expect(scrub("can'a sor, ay’ın ödevi, elifin ödevi, Canın ödevi"))
+      .toBe("[name]'a sor, [name]'ın ödevi, [name]'in ödevi, [name]'ın ödevi");
   });
 
   it('DAT-4: erasure removes adjacent numbers on the same line across light punctuation', () => {
