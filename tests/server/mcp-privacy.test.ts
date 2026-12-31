@@ -316,7 +316,13 @@ describe('pseudonymous mode (D-161)', () => {
     const leaks: string[] = [];
     for (const [where, text] of [...a.texts, ...b.texts]) {
       const l = lower(text);
-      for (const m of [...NAME_MARKERS, ...STUDENT_TEXT_MARKERS, ...NEVER_MARKERS]) if (l.includes(m)) leaks.push(`${where}: ${m}`);
+      // A random record id can spell the digits of the student number by chance; students' own ids are checked below.
+      const withoutIds = l.replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gu, '<id>');
+      for (const m of [...NAME_MARKERS, ...STUDENT_TEXT_MARKERS, ...NEVER_MARKERS]) {
+        const found = /^\d+$/u.test(m) ? withoutIds : l;
+        const i = found.indexOf(m);
+        if (i >= 0) leaks.push(`${where}: ${m} in "${found.slice(Math.max(0, i - 40), i + m.length + 40)}"`);
+      }
       if (text.includes(mavi.id) || text.includes(ilkay.id)) leaks.push(`${where}: a student id`);
       if (text.includes(linkToken)) leaks.push(`${where}: a link token`);
       if (/photoUrl|\/api\/files\//u.test(text)) leaks.push(`${where}: a photo or file`);
