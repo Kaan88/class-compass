@@ -54,7 +54,7 @@ import type { AiFailure } from '../../../shared/aiConnections.ts';
 import type { AssistantNote } from '../../../shared/assistantChat.ts';
 import { THEME_KEYS } from '../../../shared/themes.ts';
 import { otherCauseOf } from '../aiConnections/adapters/repair.ts';
-import { DEFAULT_MAX_TOKENS, effortOf, sendsReasoningBack, streamChat, type ConnectionRow } from '../aiConnections/provider.ts';
+import { DEFAULT_MAX_TOKENS, effortOf, sendsReasoningBack, smallerChatOutputLimit, streamChat, type ConnectionRow } from '../aiConnections/provider.ts';
 import { connectionForUse, recordEffortRefused, recordTokens } from '../aiConnections/service.ts';
 import type { AppDeps, RequestContext, UserRow } from '../../lib/context.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -614,7 +614,7 @@ export async function runAgent(a: AgentEnv, s: RunInput): Promise<void> {
         // (the refused request counts only the provider's own usage, if it sent any).
         if (halve) {
           if (seenUsage) recordTokens(ctx, connection.id, user.id, seenUsage);
-          maxTokens = Math.max(DEFAULT_MAX_TOKENS, Math.floor(maxTokens / 2));
+          maxTokens = smallerChatOutputLimit(maxTokens);
           // From here a success may be the smaller limit's doing: the level is not blamed.
           refusedLevel = undefined;
           round -= 1;

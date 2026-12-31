@@ -194,6 +194,7 @@ export async function targetOf(deps: AppDeps, row: ConnectionRow): Promise<Provi
  * 4096 because some older models refuse a larger cap.
  */
 export const DEFAULT_MAX_TOKENS = 4096;
+export const smallerChatOutputLimit = (limit: number) => Math.max(DEFAULT_MAX_TOKENS, Math.floor(limit / 2));
 
 export interface ChatRequest {
   connection: ConnectionRow;

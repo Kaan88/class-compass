@@ -36,7 +36,7 @@ import { auditEvents, classes, customThemes, superSpeakersSettings, themeRevisio
 import { audit } from '../../lib/audit.ts';
 import { actorUserId, requireUser, type RequestContext } from '../../lib/context.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../../lib/errors.ts';
-import { notifyThemeApproval, notifyThemeDecision, resolveThemeApproval } from '../notifications/themeEmails.ts';
+import { notifyThemeApproval, notifyThemeDecision, readThemeProposal, resolveThemeApproval } from '../notifications/themeEmails.ts';
 import { notifyBoardChange } from '../superSpeakers/events.ts';
 import { bundlePictures } from '../../../shared/themePackage/bundle.ts';
 import { assetBytes, assetHashes, discardThemeRevision, dropThemeFiles, saveAssetRefs, themeStorageBytes, withThemeFiles } from './assets.ts';
@@ -103,11 +103,16 @@ function usage(db: Db, key: string) {
   return { classCount: n, board };
 }
 
-/** The teacher who proposed a draft (S27d, D-196): the creator when that account is a teacher's. */
+/** The proposer of this candidate, not the original creator of a theme that is already live. */
 function proposerOf(db: Db, r: Row): CustomThemeSummary['proposedBy'] {
-  if (!r.createdBy || (r.status !== 'draft' && pendingRevision(db, r) === null)) return null;
-  const u = db.select({ id: users.id, name: users.displayName, role: users.role }).from(users).where(eq(users.id, r.createdBy)).get();
-  return u && u.role === 'teacher' ? { id: u.id, name: u.name } : null;
+  if (r.formatVersion === 1 ? r.status !== 'draft' : pendingRevision(db, r) === null) return null;
+  const event = db.select({ id: auditEvents.id }).from(auditEvents).where(and(
+    eq(auditEvents.entity, 'custom_theme'), eq(auditEvents.entityId, r.key),
+    inArray(auditEvents.action, ['theme.propose', 'theme.bundleDraft']),
+    sql`json_extract(${auditEvents.afterJson}, '$.revision') = ${r.revision}`,
+  )).orderBy(sql`rowid desc`).get();
+  const teacher = event && readThemeProposal(db, `${r.key}:${event.id}`)?.teacher;
+  return teacher ? { id: teacher.id, name: teacher.displayName } : null;
 }
 
 function revisionRow(db: Db, key: string, revision: number) {
@@ -116,7 +121,7 @@ function revisionRow(db: Db, key: string, revision: number) {
 
 function pendingRevision(db: Db, r: Row): number | null {
   const stored = revisionRow(db, r.key, r.revision);
-  if (r.formatVersion !== 2 || r.revision === r.publishedRevision || stored?.retiredAt != null || stored?.returnedNote != null) return null;
+  if (r.formatVersion !== 2 || r.revision === r.publishedRevision || !stored || stored.retiredAt != null || stored.returnedNote != null) return null;
   return r.revision;
 }
 
@@ -169,7 +174,7 @@ export function listThemes(ctx: RequestContext) {
 
 function packageAt(db: Db, row: Row, revision: number): ThemePackage {
   const saved = revisionRow(db, row.key, revision);
-  if (!saved && revision === row.revision) return pkgOf(row);
+  if (!saved && row.formatVersion === 1 && revision === row.revision) return pkgOf(row);
   if (!saved) throw notFound('Theme revision');
   return saved.manifestJson as ThemePackage;
 }
@@ -451,6 +456,26 @@ export function saveBundleDraft(ctx: RequestContext, pkg: ThemePackage, report: 
   });
 }
 
+/** Called within the build deletion transaction. Never roll back the revision counter. */
+export function discardReturnedProposal(ctx: RequestContext, key: string, revision: number, owner: string) {
+  const db = ctx.db;
+  const row = rowOf(db, key);
+  if (row.revision !== revision || row.createdBy !== owner || !revisionRow(db, key, revision)?.returnedNote) return;
+  const before = auditOf(row, pkgOf(row));
+  if (row.publishedRevision === null) {
+    dropThemeFiles(db, key, ctx.now());
+    db.delete(customThemes).where(eq(customThemes.key, key)).run();
+  } else {
+    const live = packageAt(db, row, row.publishedRevision);
+    const { report } = validateThemeManifest(live);
+    discardThemeRevision(db, key, revision, ctx.now());
+    db.update(customThemes).set({ manifestJson: asJson(live), reportJson: report as unknown as Record<string, unknown>, updatedAt: ctx.now() })
+      .where(eq(customThemes.key, key)).run();
+  }
+  audit(db, ctx.actor, { action: row.publishedRevision === null ? 'theme.delete' : 'theme.withdraw',
+    entity: 'custom_theme', entityId: key, before }, ctx.now());
+}
+
 /** Send the exact waiting revision of a teacher build back without touching the public pointer. */
 export function sendBackThemeRevision(ctx: RequestContext, { key, revision, note }: In<typeof C.sendBackThemeRevision>,
   returnBuild: (ctx: RequestContext, key: string, revision: number) => { id: string; owner: string } | null) {
@@ -464,7 +489,7 @@ export function sendBackThemeRevision(ctx: RequestContext, { key, revision, note
       throw conflict('This revision is no longer waiting for review', { reason: 'THEME_REVIEW_CHANGED' });
     }
     const build = returnBuild(ctx, key, revision);
-    if (!build || before.createdBy !== build.owner) throw notFound('Teacher theme');
+    if (!build || proposerOf(db, before)?.id !== build.owner) throw notFound('Teacher theme');
     const pkg = packageAt(db, before, revision);
     db.update(themeRevisions).set({ returnedNote: note }).where(and(eq(themeRevisions.themeKey, key), eq(themeRevisions.revision, revision))).run();
     const decisionId = audit(db, ctx.actor, { action: 'theme.return', entity: 'custom_theme', entityId: key,
@@ -482,6 +507,7 @@ export function publishRevision(ctx: RequestContext, key: string, revision: numb
     const rollback = 'rollback' in review;
     if (!rollback && revision !== before.revision) throw conflict('This revision has changed', { reason: 'THEME_REVISION_CHANGED' });
     const stored = revisionRow(db, key, revision);
+    const proposer = rollback ? null : proposerOf(db, before);
     if (stored?.returnedNote) throw conflict('This revision was sent back', { reason: 'THEME_REVIEW_CHANGED' });
     if (rollback && (!stored || stored.retiredAt === null || before.publishedRevision === null)) throw notFound('Theme revision');
     const pkgToPublish = packageAt(db, before, revision);
@@ -501,7 +527,7 @@ export function publishRevision(ctx: RequestContext, key: string, revision: numb
       before: { status: before.status, revision: before.publishedRevision },
       after: { status: 'enabled', name: pkg.name, revision, reviewed: true, hashes: assetHashes(db, key, revision) },
     }, now);
-    if (before.status === 'draft' || (!rollback && proposerOf(db, before))) notifyThemeDecision(ctx, { themeKey: key, proposerId: before.createdBy, actorUserId: user.id, decisionId });
+    if (proposer) notifyThemeDecision(ctx, { themeKey: key, proposerId: proposer.id, actorUserId: user.id, decisionId });
     else resolveThemeApproval(ctx, key);
     return summary(db, rowOf(db, key));
   });

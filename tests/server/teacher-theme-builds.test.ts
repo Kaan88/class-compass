@@ -12,6 +12,9 @@ import { AiCallError } from '../../src/server/modules/aiConnections/http.ts';
 import { usageOf } from '../../src/server/modules/aiConnections/service.ts';
 import type { ChatRequest, PictureRequest } from '../../src/server/modules/aiConnections/provider.ts';
 import { themeEmailsIdle } from '../../src/server/modules/notifications/themeEmails.ts';
+import { DESIGN_LIMITS } from '../../src/server/modules/themes/builds/design.ts';
+import { saveBundleDraft } from '../../src/server/modules/themes/service.ts';
+import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 import { purgeThemeBuilds } from '../../src/server/modules/themes/builds/service.ts';
 import { THEME_DRAFTS_PER_TEACHER } from '../../src/shared/contracts/themes.ts';
 import type { ThemePackage } from '../../src/shared/themePackage/schema.ts';
@@ -248,7 +251,7 @@ it('THM-10: a design returns immediately, uses one job and bounded corrections, 
   expect(ready.preview).not.toHaveProperty('package');
   expect(hooks.chat).toHaveBeenCalledTimes(2);
   expect(hooks.chat.mock.calls[1]?.[0].messages[0]?.content).toContain('correct');
-  expect(usageOf(env.deps, connection, school.ayse.id).todayMessages).toBe(2);
+  expect(usageOf(env.deps, connection, school.ayse.id).todayMessages).toBe(1);
   expect(hooks.picture).not.toHaveBeenCalled();
   const confirm = { count: 1, maker: ready.maker, opId: randomUUID() };
   const b = await ok(school.teacherA.post(`${TEACHER}/design/${ready.id}/start`, confirm));
@@ -269,24 +272,93 @@ it.each([
     async function* (req) {
       req.beforeSend?.();
       if (kind === 'provider') throw new AiCallError('BAD_RESPONSE');
-      yield { type: 'text', text: 'x'.repeat(25_000) };
+      yield { type: 'text', text: 'x'.repeat(DESIGN_LIMITS.answerBytes + 1) };
     });
   const start = await ok(school.teacherA.post(`${TEACHER}/design`, WORDS));
   expect(await finishDesign(start.id)).toMatchObject({ state: 'failed', failure });
-  expect(hooks.chat).toHaveBeenCalledTimes(kind === 'invalid' ? 2 : 1);
+  expect(hooks.chat).toHaveBeenCalledTimes(kind === 'invalid' ? DESIGN_LIMITS.rounds : 1);
   expect(hooks.picture).not.toHaveBeenCalled();
   expect(env.db.select().from(themeBuilds).all()).toEqual([]);
 });
 
-it('THM-10: a second correction cannot pass the existing daily model-message budget', async () => {
+it('THM-10: a full fenced package, large thinking usage and third-round contrast repair count as one design', async () => {
   await enableChat();
   await switchPictures(true);
   env.db.update(aiConnections).set({ dailyMessageLimit: 1 }).where(eq(aiConnections.id, connection)).run();
-  hooks.chat.mockImplementation(modelReply({ invalid: true }));
-  const start = await ok(school.teacherA.post(`${TEACHER}/design`, WORDS));
+  const bad = { ...design, package: { ...design.package, colors: { ...BASE.colors, text: BASE.colors.surface } } };
+  const full = { ...design, texts: { mascot: 'A ' + 'little '.repeat(32) + 'robot', scene: 'A ' + 'quiet '.repeat(40) + 'room', style: 'Soft ' + 'curved '.repeat(62) + 'edges' } };
+  hooks.chat.mockImplementationOnce(modelReply(bad)).mockImplementationOnce(modelReply(bad)).mockImplementationOnce(async function* (req) {
+    req.beforeSend?.();
+    expect(req.maxTokens).toBeGreaterThanOrEqual(32_768);
+    expect(req.timeoutMs).toBe(DESIGN_LIMITS.callMs);
+    yield { type: 'reasoning', text: 'x'.repeat(DESIGN_LIMITS.answerBytes + 1) };
+    yield { type: 'text', text: 'Here is the package:\n' + '~~~json\n' + JSON.stringify(full, null, 2) + '\n~~~' };
+    yield { type: 'usage', inputTokens: 8_500, outputTokens: 30_000 };
+    yield { type: 'done', stop: 'end' };
+  });
+  const start = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+  expect(await finishDesign(start.id)).toMatchObject({ state: 'ready' });
+  const payload = JSON.parse(hooks.chat.mock.calls[2]![0].messages[0]!.content).correct;
+  expect(payload.previousReply).toEqual(bad);
+  expect(payload.errors).toContainEqual(expect.objectContaining({ code: 'CONTRAST', path: 'colors.text',
+    params: expect.objectContaining({ fg: 'text', bg: 'surface', ratio: 1, min: expect.any(Number) }) }));
+  expect(usageOf(env.deps, connection, school.ayse.id)).toMatchObject({ todayMessages: 1, monthOutputTokens: 30_600 });
+  expect(env.db.select().from(themeDesigns).where(eq(themeDesigns.id, start.id)).get()?.resultJson?.texts.mascot).toBe(full.texts.mascot.toLowerCase());
+  const another = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+  expect(await finishDesign(another.id)).toMatchObject({ state: 'failed', failure: 'budget' });
+  expect(hooks.chat).toHaveBeenCalledTimes(3);
+  expect(hooks.picture).not.toHaveBeenCalled();
+});
+
+it('THM-10: a refused token quota is halved without another daily message', async () => {
+  await enableChat();
+  await switchPictures(true);
+  hooks.chat.mockImplementationOnce(async function* (req) {
+    req.beforeSend?.();
+    yield* [];
+    throw new AiCallError('BAD_RESPONSE', 400);
+  }).mockImplementationOnce(modelReply(design));
+  const start = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+  expect(await finishDesign(start.id)).toMatchObject({ state: 'ready' });
+  expect(hooks.chat.mock.calls.map(([req]) => req.maxTokens)).toEqual([DESIGN_LIMITS.outputTokens, DESIGN_LIMITS.outputTokens / 2]);
+  expect(usageOf(env.deps, connection, school.ayse.id).todayMessages).toBe(1);
+});
+
+it('THM-10: reported total token limit is enforced, even on a small valid reply', async () => {
+  await enableChat();
+  await switchPictures(true);
+  hooks.chat.mockImplementation(async function* (req) {
+    req.beforeSend?.();
+    yield { type: 'text', text: JSON.stringify(design) };
+    yield { type: 'usage', inputTokens: 10_000, outputTokens: DESIGN_LIMITS.totalTokens };
+    yield { type: 'done', stop: 'end' };
+  });
+  const start = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
   expect(await finishDesign(start.id)).toMatchObject({ state: 'failed', failure: 'budget' });
   expect(hooks.chat).toHaveBeenCalledTimes(1);
   expect(hooks.picture).not.toHaveBeenCalled();
+});
+
+it('THM-10: the whole-design deadline aborts an outstanding provider call', async () => {
+  await enableChat();
+  await switchPictures(true);
+  const abort = new AbortController();
+  const original = AbortSignal.timeout.bind(AbortSignal);
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => ms === DESIGN_LIMITS.designMs ? abort.signal : original(ms));
+  const entered = Promise.withResolvers<void>();
+  hooks.chat.mockImplementation(async function* (req) {
+    req.beforeSend?.();
+    entered.resolve();
+    await new Promise<void>((resolve) => req.signal?.addEventListener('abort', () => resolve(), { once: true }));
+    throw new AiCallError('TIMEOUT');
+  });
+  try {
+    const start = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+    await entered.promise;
+    abort.abort();
+    expect(await finishDesign(start.id)).toMatchObject({ state: 'failed', failure: 'tooLong' });
+    expect(timeout).toHaveBeenCalledWith(600_000);
+  } finally { abort.abort(); timeout.mockRestore(); }
 });
 
 it('THM-10: a restart ends a durable pending design instead of resending it', async () => {
@@ -335,6 +407,50 @@ it('THM-10: a returned teacher draft can be revised; publish and send back canno
   await ok(sendBack(review3, 'Keep the live version for now.'));
   expect(env.db.select().from(customThemes).where(eq(customThemes.key, key)).get()?.publishedRevision).toBe(review2.selectedRevision);
   expect(env.db.select().from(auditEvents).where(eq(auditEvents.action, 'theme.return')).all()).toHaveLength(2);
+});
+
+it.each([false, true])('THM-10: deleting a returned build removes only its candidate (live: %s)', async (live) => {
+  const b = await seedBuild();
+  const url = '/api/admin/themes/teacher-work';
+  const file = TEACHER + '/' + b.id;
+  const save = async () => ok(school.teacherA.post(file + '/save', { version: (await get(b.id)).version }));
+  let published;
+  if (live) {
+    await save();
+    const review = await ok(school.admin.get(url));
+    published = review.selectedRevision;
+    await ok(school.admin.post(url + '/publish', { revision: published, reviewDigest: review.reviewDigest, reviewed: true }));
+  }
+  await save();
+  const candidate = (await ok(school.admin.get(url))).selectedRevision;
+  const quoted = await ok(school.admin.get(url));
+  await ok(school.admin.post(url + '/send-back', { revision: candidate, note: 'Please remove the pattern.' }));
+  expect((await school.teacherB.del(file)).status).toBe(404);
+  await ok(school.teacherA.del(file));
+  expect((await school.teacherA.get(file)).status).toBe(404);
+  if (live) {
+    expect(await ok(school.admin.get(url))).toMatchObject({ selectedRevision: published, summary: { pendingRevision: null, publishedRevision: published } });
+    expect((await school.admin.post(url + '/publish', { revision: candidate, reviewDigest: quoted.reviewDigest, reviewed: true })).status).toBe(404);
+  } else expect((await school.admin.get(url)).status).toBe(404);
+});
+
+it('THM-10: an administrator’s replacement of a published teacher theme has no teacher proposer or decision notice', async () => {
+  const b = await seedBuild();
+  const url = '/api/admin/themes/teacher-work';
+  await ok(school.teacherA.post(TEACHER + '/' + b.id + '/save', { version: (await get(b.id)).version }));
+  const publish = (review: any) => ok(school.admin.post(url + '/publish', { revision: review.selectedRevision, reviewDigest: review.reviewDigest, reviewed: true }));
+  const first = await ok(school.admin.get(url));
+  await publish(first);
+  const decisions = () => env.db.select().from(notifications).where(eq(notifications.userId, school.ayse.id)).all().filter((n) => n.category === 'themeDecided');
+  expect(decisions()).toHaveLength(1);
+  const user = env.db.select().from(users).where(eq(users.id, school.adminUser.id)).get()!;
+  const { pkg, report } = validateThemePackage({ ...BASE, key: 'teacher-work' });
+  saveBundleDraft({ ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } },
+    pkg!, report, [], first.selectedRevision);
+  const second = await ok(school.admin.get(url));
+  expect(second.summary.proposedBy).toBeNull();
+  await publish(second);
+  expect(decisions()).toHaveLength(1);
 });
 
 it('THM-10: an old submitted build can still be returned, freeing one place in the existing waiting limit', async () => {

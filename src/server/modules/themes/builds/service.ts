@@ -23,7 +23,7 @@ import { assertMayGenerate, connectionSettings, mayHaveCharged, pictureAllowance
 import { hashThemeAsset } from '../../files/themePicture.ts';
 import { assetBytes, assetHashes, hasStoredThemePicture } from '../assets.ts';
 import { validateThemeBundle } from '../bundle.ts';
-import { currentThemeRevision, getTheme, isStored, proposalReview, saveBundleDraft, validOrThrow } from '../service.ts';
+import { currentThemeRevision, discardReturnedProposal, getTheme, isStored, proposalReview, saveBundleDraft, validOrThrow } from '../service.ts';
 import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, PictureInputFault, refusedThumbnail, UnusablePicture } from './pictures.ts';
 import { promptGuard } from './privacy.ts';
 import { pictureExists, readWorkPicture, removeBuildDir, removeOrphanPictures, removePicture, storedPicture, workDirs, writePicture } from './storage.ts';
@@ -644,10 +644,14 @@ export function markTeacherBuildReturned(ctx: RequestContext, key: string, revis
 
 export function deleteThemeBuild(ctx: RequestContext, input: In<typeof C.deleteThemeBuild>) {
   const build = accessBuild(ctx, input.id);
-  if (build.ownerUserId && proposalReview(ctx.db, build.key, build.savedRevision).state !== 'making') {
+  const review = proposalReview(ctx.db, build.key, build.savedRevision);
+  if (build.ownerUserId && (review.state === 'waiting' || review.state === 'published')) {
     throw conflict('A submitted theme still uses this build', { reason: 'THEME_BUILD_SUBMITTED' });
   }
   tx(ctx.db, () => {
+    if (review.state === 'returned' && build.savedRevision !== null && build.ownerUserId) {
+      discardReturnedProposal(ctx, build.key, build.savedRevision, build.ownerUserId);
+    }
     ctx.db.delete(themeBuilds).where(eq(themeBuilds.id, input.id)).run();
     logChange(ctx, input.id, 'delete');
   });
