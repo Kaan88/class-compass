@@ -15,8 +15,9 @@ import { THEME_LIST, THEMES } from '../../src/client/themes/registry.ts';
 import { themeTokens } from '../../src/client/themes/css.ts';
 import { packageColors } from '../../src/shared/themePackage/art.ts';
 import { ACCENT_HUE_MIN, contrastFailures, derivedContrastFailures, hueDistance, hueFailures, oklchToHex, pairContrast, toOklch } from '../../src/shared/themePackage/contrast.ts';
+import { deriveThemePalette } from '../../src/shared/themePackage/customPalette.ts';
 import { derivedOnlyColors } from '../../src/shared/themePackage/oklch.ts';
-import { CELEBRATION_SCRIM, COLOR_TOKENS, DERIVED_ONLY_TOKENS, PACKAGE_COLOR_TOKENS } from '../../src/shared/themePackage/tokens.ts';
+import { CELEBRATION_SCRIM, COLOR_TOKENS, COUNTER_FILLS, DERIVED_ONLY_TOKENS, PACKAGE_COLOR_TOKENS } from '../../src/shared/themePackage/tokens.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const EXAMPLES = join(ROOT, 'docs', 'examples');
@@ -80,7 +81,7 @@ describe('accent hue rule (S56a, D-322)', () => {
   });
 });
 
-const inkPair = { 'accent-text': '#ffffff', 'accent-strong': '#123d78' };
+const inkPair = { ...THEMES.explorer.colors, 'accent-text': '#ffffff', 'accent-strong': '#123d78' };
 
 describe('derived-only tokens (S56a, D-322; S61, D-368)', () => {
   it('are not package tokens: no package or example becomes invalid', () => {
@@ -103,7 +104,7 @@ describe('derived-only tokens (S56a, D-322; S61, D-368)', () => {
   });
 
   it('uses readable pressed ink without changing the ordinary button ink', () => {
-    const colors = { bg: '#fff4dc', surface: '#fffdf8', 'accent-text': '#3a3a3a', 'accent-strong': '#73410b' };
+    const colors = { ...inkPair, bg: '#fff4dc', surface: '#fffdf8', 'accent-text': '#3a3a3a', 'accent-strong': '#73410b' };
     const pressed = derivedOnlyColors(colors)['accent-strong-text'];
     expect(pairContrast(colors['accent-text'], colors['accent-strong'])).toBeLessThan(4.5);
     expect(pressed).toBe('#ffffff');
@@ -123,6 +124,7 @@ describe('derived-only tokens (S56a, D-322; S61, D-368)', () => {
       const tokens = new Map(themeTokens(def));
       expect(tokens.get('--cc-accent-strong-text'), def.key).toBe(def.colors['accent-text']);
       expect(def.colors['on-strong'], def.key).toBe(def.colors['accent-text']);
+      expect(tokens.get('--cc-counter-icon-ink'), def.key).toBe(def.colors['on-strong']);
       expect(tokens.get('--cc-band'), def.key).toMatch(/^#[0-9a-f]{6}$/u);
       expect(tokens.get('--cc-celebration-scrim'), def.key).toMatch(/^#[0-9a-f]{8}$/u);
       expect(derivedContrastFailures(def.colors, derivedOnlyColors(def.colors, def.derivedTokens)), def.key).toEqual([]);
@@ -141,6 +143,24 @@ describe('derived-only tokens (S56a, D-322; S61, D-368)', () => {
       expect(derivedContrastFailures(colors, derived), f).toEqual([]);
     }
   });
+});
+
+it('THM-15: all five student counter fills have readable icon ink with navy cards in a light theme', () => {
+  const pkg = JSON.parse(readFileSync(join(EXAMPLES, 'harbour.theme.json'), 'utf8'));
+  const output = deriveThemePalette(pkg, { surface: '#22314f' }, {}, 'light');
+  expect(output.adjustments).toEqual([]);
+  expect(output.issues).toEqual([]);
+  expect(output.colors.surface).toBe('#22314f');
+  const colors = packageColors(output);
+  expect(Math.min(...COUNTER_FILLS.map((fill) => pairContrast(colors['on-strong'], colors[fill])))).toBeLessThan(3);
+  const css = new Map(themeTokens({ ...THEMES.explorer, colors }));
+  const ink = css.get('--cc-counter-icon-ink')!;
+  expect(ink).toBe(colors.surface);
+  for (const fill of COUNTER_FILLS) expect(pairContrast(ink, colors[fill]), fill).toBeGreaterThanOrEqual(3);
+  const home = readFileSync(join(ROOT, 'src/client/styles/app.css'), 'utf8');
+  for (const fill of COUNTER_FILLS) expect(home).toContain(`background: var(--cc-${fill});\n  color: var(--cc-counter-icon-ink);`);
+  const simple = readFileSync(join(ROOT, 'src/client/student/simple/simple.css'), 'utf8');
+  expect(simple).toMatch(/\.cc-simple-way \.cc-student-tile__icon:is\([^)]*\) svg \{\s+color: var\(--cc-counter-icon-ink\)/u);
 });
 
 it('THM-15: pressed labels and student accent icons use the ink checked for their fill', () => {

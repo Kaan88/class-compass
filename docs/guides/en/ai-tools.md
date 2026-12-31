@@ -49,7 +49,12 @@ click on **Admin → Themes**.
 When you ask how theme pictures look, the in-app Assistant can send built-in and generated theme
 pictures to the **chat provider**, if that model passed the picture test. Teachers can ask about their
 own builds only. You do not need the build ID: to find a theme by name, the chat provider can receive a short list of recent builds you can open, with their names, IDs and whether they have pictures the Assistant can inspect. Uploaded, refused and restored pictures never go to the chat provider; external AI apps
-get only status and review links. Looking does not make, save or publish pictures. Normal chat usage applies.
+get only picture status and review links, not the pictures themselves. Looking does not make, save or publish pictures. Normal chat usage applies.
+
+When AI tools are on, an external AI app with an administrator’s **Save theme drafts** permission can
+read and change the look of a theme build, for example its colours, fonts or sounds. This look response
+has no theme name, description, picture prompts, files or people’s details. The app must read the look
+again if someone changes it before the app saves its edits.
 
 Only the school's tested picture connection receives the picture descriptions, colours and any references
 made in the same build. It does not receive the theme key, name or description, uploads or school data. Keep names of children, staff,

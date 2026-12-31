@@ -24,6 +24,8 @@ export type LookHistory = {
   dirty?: boolean;
 };
 export const LOOK_FIELDS = Object.keys(LookSettings.shape) as (keyof LookSettings)[];
+export const OPTIONAL_LOOK_FIELDS = ['scheme', 'stickerRim', 'artPalette', 'ambient', 'illustrationMascots', 'sets', 'level', 'outline'] as const satisfies readonly (keyof LookSettings)[];
+export const OptionalLookField = z.enum(OPTIONAL_LOOK_FIELDS);
 export const lookSettings = (pkg: Package): LookSettings =>
   LookSettings.parse(Object.fromEntries(LOOK_FIELDS.map((key) => [key, pkg[key]]).filter(([, value]) => value !== undefined)));
 

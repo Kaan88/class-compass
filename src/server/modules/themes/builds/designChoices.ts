@@ -84,24 +84,24 @@ export function applyDesignChoices(raw: Record<string, unknown>, choices: Design
   const { colors: _colors, ...exact } = choices.exact ?? {};
   const input: Record<string, unknown> = { ...raw, scheme, ...exact };
   // Let structural feedback handle a malformed open group rather than swallowing its bad values.
-  const outline = ThemePackage.shape.outline.safeParse(input.outline).data ?? template.outline;
+  const outline = input.outline === undefined ? template.outline : ThemePackage.shape.outline.safeParse(input.outline).data;
   if (choices.edge && !exact.outline && outline) input.outline = { ...outline, edge: choices.edge,
     amp: choices.edge === 'straight' ? 0 : outline.amp || 4 };
-  if (choices.letters && !exact.typography) input.typography = {
-    ...(ThemePackage.shape.typography.safeParse(raw.typography).data ?? template.typography),
-    body: choices.letters, display: choices.letters,
+  const typography = ThemePackage.shape.typography.safeParse(input.typography).data;
+  if (choices.letters && !exact.typography && typography) input.typography = {
+    ...typography, body: choices.letters, display: choices.letters,
   };
   if (choices.corners && !exact.shape) {
-    const shape = ThemePackage.shape.shape.safeParse(input.shape).data ?? template.shape;
+    const shape = ThemePackage.shape.shape.safeParse(input.shape).data;
     const radius = { square: 0, soft: 0.65, round: 1.5 }[choices.corners];
-    input.shape = { ...shape, radiusRem: radius, radiusSmRem: radius };
+    if (shape) input.shape = { ...shape, radiusRem: radius, radiusSmRem: radius };
     if (!exact.outline) {
       const frame = ThemePackage.shape.outline.safeParse(input.outline).data ?? outline;
       if (frame) input.outline = { ...frame, radius: { square: 0, soft: 12, round: 24 }[choices.corners] };
     }
   }
-  if (choices.liveliness && !exact.motion) {
-    const motion = ThemePackage.shape.motion.safeParse(input.motion).data ?? template.motion;
+  const motion = ThemePackage.shape.motion.safeParse(input.motion).data;
+  if (choices.liveliness && !exact.motion && motion) {
     const durationMs = { calm: 1000, balanced: 650, lively: 400 }[choices.liveliness];
     const preferred = celebrateChoices(choices.liveliness);
     const preset = preferred.includes(motion.celebrate.preset) ? motion.celebrate.preset :
@@ -110,10 +110,12 @@ export function applyDesignChoices(raw: Record<string, unknown>, choices: Design
   }
   if (choices.liveliness && !exact.ambient) {
     const ambient = ambientFor(choices.liveliness);
-    if (ambient) input.ambient = { ...ambientSchema.safeParse(raw.ambient).data, ...ambient };
+    const before = ThemePackage.shape.ambient.safeParse(raw.ambient);
+    if (ambient && before.success) input.ambient = { ...before.data, ...ambient };
   }
   if (choices.instrument && exact.sounds === undefined) {
-    const base = ThemePackage.shape.sounds.safeParse(input.sounds).data ?? template.sounds;
+    const before = ThemePackage.shape.sounds.safeParse(input.sounds);
+    const base = before.success ? before.data ?? template.sounds : undefined;
     if (base) {
       const sounds = { ...base, style: choices.instrument };
       const fits = (gain: number) => {
@@ -130,13 +132,18 @@ export function applyDesignChoices(raw: Record<string, unknown>, choices: Design
   }
   const pins = colorPins(choices);
   if (Object.keys(pins).length || exact.avatar) {
-    const fallback = witness ?? initialPalette(choices, scheme)?.witness;
-    const merged = { ...(typeof raw.colors === 'object' && raw.colors ? raw.colors : {}), ...pins };
-    const colors = ThemePackage.shape.colors.safeParse(raw.colors).data ?? ThemePackage.shape.colors.safeParse(merged).data;
-    const avatar = ThemePackage.shape.avatar.safeParse(input.avatar).data;
-    const fitted = colors && avatar ? fitPalettePins({ colors, avatar, scheme }, pins, fallback) : fallback;
-    input.colors = fitted?.colors ?? merged;
-    if (fitted) input.avatar = fitted.avatar;
+    const colors = ThemePackage.shape.colors.safeParse(raw.colors);
+    const replyAvatar = ThemePackage.shape.avatar.safeParse(raw.avatar);
+    // Let the correction round see malformed groups, even if a pin would mask the error.
+    if (!replyAvatar.success) input.avatar = raw.avatar;
+    if (colors.success) {
+      input.colors = { ...colors.data, ...pins };
+      if (replyAvatar.success) {
+        const fallback = witness ?? initialPalette(choices, scheme)?.witness;
+        const fitted = fitPalettePins({ colors: colors.data, avatar: exact.avatar ?? replyAvatar.data, scheme }, pins, fallback);
+        if (fitted) { input.colors = fitted.colors; input.avatar = fitted.avatar; }
+      }
+    }
   }
   return input;
 }

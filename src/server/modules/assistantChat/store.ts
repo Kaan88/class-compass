@@ -217,7 +217,7 @@ function themePackageLines(look: CardLookup, v: unknown, writtenAt: number | und
 }
 
 /** Arguments a card never shows (retry keys). */
-const SKIP_KEYS = new Set(['opId', 'batchId']);
+const SKIP_KEYS = new Set(['opId', 'batchId', 'lookVersion']);
 /** Ids the card shows as its "about" line; one that is not the teacher's own becomes a `missing` line. */
 const TARGET_KEYS = ['contextId', 'classId', 'lessonId', 'assignmentId', 'studentId', 'goalId'] as const;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -276,6 +276,10 @@ export function changeLines(look: CardLookup, tool: string, args: Record<string,
         out.push(line(key, 'name', translate(look.locale, `themes.build.choice.${v}`)));
         continue;
       }
+    }
+    if (key === 'remove' && tool === 'theme_build_change' && Array.isArray(v)) {
+      out.push(line(key, 'list', '', v.map((part: string) => translate(look.locale, `assistantChat.look.${part}`))));
+      continue;
     }
     if (key === 'package' && tool === 'theme_build_change') {
       out.push(line('themeLook', 'list', '', BUILD_APPEARANCE.map((part) => translate(look.locale, `assistantChat.look.${part}`))));

@@ -1,4 +1,4 @@
-import { AA, AA_LARGE, CONTRAST_PAIRS, HUE_PAIRS, hslToRgb, contrastFailures, derivedContrastFailures, hueFailures, luminance, pairContrast, parseHex } from './contrast.ts';
+import { AA, AA_LARGE, CONTRAST_PAIRS, HUE_PAIRS, avatarFeatureFailures, hslToRgb, contrastFailures, derivedContrastFailures, hueFailures, luminance, pairContrast, parseHex } from './contrast.ts';
 import { blendHex, colorDistance, derivedOnlyColors, oklchToHex, toOklch } from './oklch.ts';
 import type { ThemePackage } from './schema.ts';
 import { packageColors } from './art.ts';
@@ -34,7 +34,7 @@ function issues(colors: Colors, avatar: Avatar, token?: PackageColorToken, full:
 }
 /** Approximate nearest in OKLab: search the requested hue first, then the sRGB alternatives.
  * Never offer an untested colour. Preserve alpha for editable translucent layers. */
-function closest(value: string, works: (value: string) => boolean, rotate = false): string | null {
+function closest(value: string, works: (value: string) => boolean, rotate = false, more: () => boolean = () => true): string | null {
   if (works(value)) return value;
   const { l, c, h } = toOklch(value);
   const alpha = value.slice(7);
@@ -42,7 +42,7 @@ function closest(value: string, works: (value: string) => boolean, rotate = fals
   const seen = new Set<string>();
   const tryColor = (hex: string) => {
     const candidate = hex + alpha;
-    if (seen.has(candidate)) return;
+    if (seen.has(candidate) || !more()) return;
     seen.add(candidate);
     const sample = toOklch(candidate);
     const tint2 = c ** 2 + sample.c ** 2 - 2 * c * sample.c * Math.cos((h - sample.h) * Math.PI / 180);
@@ -50,20 +50,21 @@ function closest(value: string, works: (value: string) => boolean, rotate = fals
     if (d < distance && works(candidate)) { distance = d; best = candidate; }
   };
   for (const hex of [black, white]) tryColor(hex);
-  for (let i = 0; i <= 100; i++) {
+  for (let i = 0; i <= 100 && more(); i++) {
     const lightness = i / 100;
     if (Math.abs(lightness - l) <= distance + 0.005) tryColor(oklchToHex({ l: lightness, c, h }));
   }
-  if (rotate) {
+  if (rotate && more()) {
     // A bounded coarse search, then refine around the best candidate. Confirm the rounded sRGB value, never the estimate.
     const lightnesses = [l, ...Array.from({ length: 13 }, (_, i) => i / 12)].sort((a, b) => Math.abs(a - l) - Math.abs(b - l));
     for (const lightness of lightnesses) {
       if (Math.abs(lightness - l) > distance + 0.005) continue;
-      for (let shift = 0; shift < 360; shift += 20) {
+      for (let shift = 0; shift < 360 && more(); shift += 20) {
         for (const chroma of [Math.max(c, 0.08), 0.16, 0.26]) tryColor(oklchToHex({ l: lightness, c: chroma, h: h + shift }));
       }
+      if (!more()) break;
     }
-    if (best) {
+    if (best && more()) {
       const sample = toOklch(best);
       for (const dl of [-0.04, -0.02, 0, 0.02, 0.04]) {
         for (const dh of [-10, -5, 0, 5, 10]) tryColor(oklchToHex({ ...sample, l: sample.l + dl, h: sample.h + dh }));
@@ -298,8 +299,12 @@ export function paletteWitness(input: Input, pins: ColorOverrides, fixedAvatar =
   const [dim, bright] = STYLE_LIMITS.avatarLightness;
   const profiles = fixedAvatar ? [avatar] : [avatar, ...[dim, bright].map((lightness) =>
     ({ saturation: 0, lightness, lightnessSmall: lightness }))];
-  const profile = profiles.map((avatar) => ({ avatar, ink: initialsInk(input.colors, avatar, pins['avatar-text']) })).find(({ ink }) => ink !== undefined);
-  if (!profile?.ink) return null;
+  let profile: { avatar: Avatar; ink: string } | undefined;
+  for (const avatar of profiles) {
+    const ink = initialsInk(input.colors, avatar, pins['avatar-text']);
+    if (ink !== undefined) { profile = { avatar, ink }; break; }
+  }
+  if (!profile) return null;
   const initial = { ...input.colors, ...pins, 'avatar-text': profile.ink };
   // Let an unconstrained avatar rim/ink go all the way to either extreme when necessary.
   for (const token of ['avatar-ink', 'avatar-white'] as const) {
@@ -314,6 +319,8 @@ export function paletteWitness(input: Input, pins: ColorOverrides, fixedAvatar =
       if (found) initial[token] = found;
     }
   }
+  // These colours are not assigned by the contrast graph. Trying graph layouts cannot fix them.
+  if (avatarFeatureFailures(packageColors({ colors: initial })).length) return null;
   const accept = (colors: Colors) => {
     if (pins['border-strong'] === undefined && issues(colors, profile.avatar, 'border-strong').length) {
       const candidate = [black, white].find((value) => !issues({ ...colors, 'border-strong': value }, profile.avatar, 'border-strong').length);
@@ -336,7 +343,7 @@ type PaletteAlternative = {
 
 /** Search outwards, then narrow the first checked interval down to the rounded sRGB boundary.
  * Sampling in both directions matters: contrast can have a dark and a light solution. */
-function alongLightness(requested: string, end: number, chroma: number, fit: (value: string) => PaletteWitness | null) {
+function alongLightness(requested: string, end: number, chroma: number, fit: (value: string) => PaletteWitness | null, more: () => boolean) {
   const { l, h } = toOklch(requested);
   const seen = new Map<string, PaletteWitness | null>();
   const probe = (part: number) => {
@@ -345,12 +352,12 @@ function alongLightness(requested: string, end: number, chroma: number, fit: (va
     return seen.get(value);
   };
   const steps = Math.max(1, Math.ceil(Math.abs(end - l) / 0.025));
-  for (let i = 0; i <= steps; i++) {
+  for (let i = 0; i <= steps && more(); i++) {
     let hi = i / steps;
     let found = probe(hi);
     if (!found) continue;
     let lo = Math.max(0, (i - 1) / steps);
-    for (let j = 0; j < 6; j++) {
+    for (let j = 0; j < 6 && more(); j++) {
       const mid = (lo + hi) / 2;
       const next = probe(mid);
       if (next) { hi = mid; found = next; }
@@ -369,16 +376,26 @@ export function checkPalettePins(input: Input, pins: ColorOverrides, fixedAvatar
     (alternate ? paletteWitness({ ...input, colors: alternate }, trial, fixed, true) : null) ??
     (coherentOnly ? null : paletteWitness(input, trial, fixed) ??
       (alternate ? paletteWitness({ ...input, colors: alternate }, trial, fixed) : null));
-  const witness = fit(pins, fixedAvatar);
+  const conflicts = pinConflicts(input, pins, fixedAvatar);
+  const witness = conflicts.length ? null : fit(pins, fixedAvatar);
   if (witness) return { witness, adjustments: [], issues: [], replacement: null, avatarAdjustment: null, alternatives: [] };
   const pinned = PACKAGE_COLOR_TOKENS.filter((token) => pins[token] !== undefined);
-  const conflicts = pinConflicts(input, pins, fixedAvatar);
   const avatarImpossible = fixedAvatar && !initialsInk(input.colors, input.avatar);
   const reasons: PaletteIssue[] = conflicts.length ? conflicts : avatarImpossible ? [{
     kind: 'contrast', tokens: ['avatar-text', 'avatar'], minimum: AA,
   }] : [{ kind: 'contrast', tokens: pinned, minimum: AA }];
   const fixed = fixedAvatar && !avatarImpossible;
   const ranked = new Map<string, { alternative: PaletteAlternative; distance: number }>();
+  // Preserve the exact-fit search above. Bound only the optional optimization of replacement sets.
+  // A whole-palette fit costs more than one local RGB/contrast probe, so count them separately.
+  const simple = pinned.every((token) => (MAIN_COLORS as readonly string[]).includes(token));
+  let samples = simple ? 900 : 220;
+  let searches = simple ? 38 : 12;
+  const trialFit = (trial: ColorOverrides, seed?: PaletteWitness) => {
+    if (searches <= 0 || pinConflicts(input, trial, fixed).length) return null;
+    searches--;
+    return fit(trial, fixed, seed, true);
+  };
   const consider = (candidate: PaletteWitness) => {
     const replacement = Object.fromEntries(pinned.map((token) => [token, candidate.colors[token]]));
     const adjustments = pinned.filter((token) => pins[token] !== candidate.colors[token]).map((token) =>
@@ -393,25 +410,32 @@ export function checkPalettePins(input: Input, pins: ColorOverrides, fixedAvatar
     const requested = pins[token]!;
     const { c } = toOklch(requested);
     const found: PaletteWitness[] = [];
+    const more = () => samples > 0 && (localOnly || searches > 0);
     const fits = (value: string) => {
+      if (!more()) return null;
+      samples -= token.startsWith('avatar-') ? 4 : 1;
       const trial = { ...kept, [token]: value };
       if (localOnly) {
         const colors = { ...seed.colors, [token]: value };
         return issues(colors, seed.avatar, token).length ? null : { ...seed, colors };
       }
-      if (pinConflicts(input, trial, fixed).length) return null;
-      return fit(trial, fixed, seed, true);
+      return trialFit(trial, seed);
     };
     for (const strength of [1, 0.75, 0.5, 0.25, 0]) {
       for (const end of [0, 1]) {
-        const candidate = alongLightness(requested, end, c * strength, fits);
+        const candidate = alongLightness(requested, end, c * strength, fits, more);
         if (candidate) found.push(candidate);
       }
       if (found.length || c < 0.001) break;
     }
-    if (!found.length && conflicts.some(({ kind, tokens }) => kind === 'hue' && tokens.includes(token))) {
-      const value = closest(requested, (sample) => fits(sample) !== null, true);
-      const candidate = value && fits(value);
+    if (more() && !found.length && conflicts.some(({ kind, tokens }) => kind === 'hue' && tokens.includes(token))) {
+      const checked = new Map<string, PaletteWitness>();
+      const value = closest(requested, (sample) => {
+        const candidate = fits(sample);
+        if (candidate) checked.set(sample, candidate);
+        return candidate !== null;
+      }, true, more);
+      const candidate = value && checked.get(value);
       if (candidate) found.push(candidate);
     }
     return found;
@@ -422,7 +446,7 @@ export function checkPalettePins(input: Input, pins: ColorOverrides, fixedAvatar
     if (conflicts.some(({ tokens }) => !tokens.includes(token))) continue;
     const kept = { ...pins };
     delete kept[token];
-    const seed = fit(kept, fixed);
+    const seed = trialFit(kept);
     if (seed) repair(kept, token, seed).forEach(consider);
   }
   const nearestRepair = (kept: ColorOverrides, token: PackageColorToken, seed: PaletteWitness) => {
@@ -434,19 +458,20 @@ export function checkPalettePins(input: Input, pins: ColorOverrides, fixedAvatar
   if (!ranked.size) {
     // Multiple incompatible pins: accumulate a checked set. Repair each rejected pin against the
     // whole set so even the fallback cannot quietly replace a chosen hue with a template colour.
+    const initial = fit({}, fixed);
     for (const order of [pinned, [...pinned].reverse()]) {
+      if (!initial) break;
       const kept: ColorOverrides = {};
-      const initial = fit(kept, fixed);
-      if (!initial) continue;
       let candidate: PaletteWitness = initial;
       for (const token of order) {
-        const next = fit({ ...kept, [token]: pins[token]! }, fixed, candidate) ??
-          nearestRepair(kept, token, candidate);
-        if (!next) break;
-        kept[token] = next.colors[token];
-        candidate = next;
+        const exact = { ...candidate.colors, [token]: pins[token]! };
+        const next = !issues(exact, candidate.avatar, token).length ? { ...candidate, colors: exact } :
+          trialFit({ ...kept, [token]: pins[token]! }, candidate) ?? nearestRepair(kept, token, candidate);
+        if (next) candidate = next;
+        // Once considered, constrain this token in subsequent searches even if we hit the budget.
+        kept[token] = candidate.colors[token];
       }
-      if (Object.keys(kept).length === pinned.length) consider(candidate);
+      if (!issues(candidate.colors, candidate.avatar).length) consider(candidate);
     }
   }
   const alternatives = [...ranked.values()].sort((a, b) => a.distance - b.distance).slice(0, 3).map(({ alternative }) => alternative);
@@ -489,10 +514,18 @@ export function fitPalettePins(input: Input, pins: ColorOverrides, fallback?: Pa
   // A coupled change can have no path through individually valid steps. Try a complete witness then
   // restore model values wherever they fit, keeping the person's pins in both candidates.
   const fallbackInk = fallback && initialsInk(fallback.colors, input.avatar, pins['avatar-text']);
-  const best = fallback && fallbackInk ? { colors: { ...fallback.colors, 'avatar-text': fallbackInk }, avatar: input.avatar } :
-    fallback ?? paletteWitness({ ...input, colors: preferred }, pins);
+  const model = { ...input, colors: preferred };
+  const modelFit = paletteWitness(model, pins) ??
+    (fallback ? paletteWitness({ ...model, avatar: fallback.avatar }, pins) : null);
+  const best = modelFit ?? (fallback && fallbackInk ?
+    { colors: { ...fallback.colors, 'avatar-text': fallbackInk }, avatar: input.avatar } : fallback);
   if (!best) return null;
-  const witness = { ...best.colors };
+  let witness = { ...best.colors };
+  // Some of the model's original colours (e.g. both grounds and ink) must move together.
+  const modelGround = { ...witness, ...Object.fromEntries(
+    (['bg', 'surface', 'scene-scrim', 'surface-2', 'text', 'text-muted'] as const)
+      .filter((token) => preferred[token] !== undefined).map((token) => [token, preferred[token]])) };
+  if (!issues(modelGround, best.avatar).length) witness = modelGround;
   for (const token of [...ordered].reverse()) {
     const value = witness[token];
     if (Object.hasOwn(preferred, token)) witness[token] = preferred[token];

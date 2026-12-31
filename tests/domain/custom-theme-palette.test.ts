@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { checkPalettePins, deriveThemePalette, inspectPalette, type MainColors } from '../../src/shared/themePackage/customPalette.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { checkPalettePins, deriveThemePalette, fitPalettePins, inspectPalette, type MainColors } from '../../src/shared/themePackage/customPalette.ts';
 import { colorDistance, oklchToHex } from '../../src/shared/themePackage/oklch.ts';
 import { luminance, pairContrast, parseHex } from '../../src/shared/themePackage/contrast.ts';
 import { LookSettings, lookChanges, lookSettings, scopedLook } from '../../src/shared/themePackage/customLook.ts';
 import { PACKAGE_COLOR_TOKENS } from '../../src/shared/themePackage/tokens.ts';
+import * as paletteSearch from '../../src/shared/themePackage/paletteWitness.ts';
 import { validateThemeManifest } from '../../src/shared/themePackage/validate.ts';
 import type { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 
@@ -73,6 +74,45 @@ describe('THM-15 custom theme palette', () => {
       }
     });
   }
+
+  it('valid fallback avatar settings do not replace the model’s coupled grounds and ink', () => {
+    const model = deriveThemePalette(pkg, { surface: '#22314f', bg: '#181225', 'deco-1': '#c02570' }, {}, 'dark');
+    const pins = { 'deco-2': '#dc791f' };
+    const fallback = checkPalettePins(pkg, pins, false, darkColors).witness;
+    const unusableAvatar = { saturation: 80, lightness: 50, lightnessSmall: 50 };
+    const fitted = fitPalettePins({ ...pkg, colors: model.colors, avatar: unusableAvatar }, pins, fallback);
+    expect(fitted?.avatar).not.toEqual(unusableAvatar);
+    const { bg, surface, text, 'deco-1': firstDecoration } = model.colors;
+    expect(fitted?.colors).toMatchObject({ bg, surface, text, 'deco-1': firstDecoration, ...pins });
+    expect(validateThemeManifest({ ...pkg, ...fitted }).report.errors).toEqual([]);
+  });
+
+  it.each([
+    {
+      pins: { 'deco-1': '#2900ef', border: '#fc8991', warning: '#ab9beb',
+        'avatar-ink': '#896ae0', 'avatar-green': '#c7b939', 'avatar-skin-3': '#518db2' },
+      unchanged: { 'deco-1': '#2900ef', border: '#fc8991' },
+    },
+    {
+      pins: { 'counter-teal': '#9a3524', 'counter-teal-edge': '#16d3ec', 'deco-2': '#b3343b',
+        'deco-3': '#2a1a28', 'mascot-body': '#1b470d', 'counter-plum': '#d5c2be' },
+      unchanged: { 'counter-teal': '#9a3524', 'counter-teal-edge': '#16d3ec', 'deco-2': '#b3343b',
+        'deco-3': '#2a1a28', 'mascot-body': '#1b470d' },
+    },
+  ])('bounds replacement search for contradictory exact colours and still returns a checked set ($pins)', ({ pins, unchanged }) => {
+    const graph = vi.spyOn(paletteSearch, 'contrastWitness');
+    try {
+      const result = checkPalettePins(pkg, pins, false, darkColors);
+      expect(result.witness).toBeNull();
+      expect(graph.mock.calls.length).toBeGreaterThan(0);
+      expect(graph.mock.calls.length).toBeLessThanOrEqual(36);
+      expect(result.replacement).not.toBeNull();
+      expect(result.replacement).toMatchObject(unchanged);
+      const witness = checkPalettePins(pkg, result.replacement!, false, darkColors).witness;
+      expect(witness).not.toBeNull();
+      expect(validateThemeManifest({ ...pkg, ...witness }).report.errors).toEqual([]);
+    } finally { graph.mockRestore(); }
+  });
 
   it('has numerical 7:1 impossibility bounds for the three refused probe palettes', () => {
     for (const [value, bound] of [['#777777', 4.70], ['#2f8f46', 5.14]] as const) {

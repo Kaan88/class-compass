@@ -225,7 +225,9 @@ Choose the palette in this order. The validator checks every pair (WCAG contrast
    on `surface` and on their own `-soft` colour; `on-strong` needs 4.5:1 on `danger` and `success`.
 5. **Counter levels.** `level-0` to `level-3` stay neutral, amber, deeper amber, soft red, each with `text` at 4.5:1.
 6. **Parts at 3:1 on `surface`:** `border-strong`, `focus` (on `bg` too), `icon-accent`, `segment-on` and the counter
-   colours `counter-teal`, `-plum`, `-rust`, `-leaf`, `-berry`.
+   colours `counter-teal`, `-plum`, `-rust`, `-leaf`, `-berry`. For icons on those five fills, derived
+   `counter-icon-ink` uses `on-strong` if it reaches 3:1 on **all five** and otherwise uses `surface`.
+   It is not set in a package. Text on a fill still needs at least 4.5:1.
 7. **Celebration banner.** During a celebration the screen is dimmed with a dark shade of `bg`. The banner's `surface`,
    or its `border-strong` border, needs 3:1 on it.
 8. **Avatars and badges.** Copy them from the base. `avatar-text` is checked on every avatar hue with the `avatar`

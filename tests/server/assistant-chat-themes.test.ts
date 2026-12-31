@@ -1249,7 +1249,8 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
             const locals = changeLines(look, 'theme_build_change', { id: buildId, picture: 'ambient.sprites.0', choice: 'none' });
             expect(locals.map((l) => l.value)).toEqual(['Owl Tower', 'Floating picture 1', 'No picture']);
             const appearance = { ...themeWith('unused-name'), sounds: null };
-            const args = { id: buildId, package: appearance };
+            const { version: lookVersion } = await ok(s.admin.get(`${buildRoute}/${buildId}/look`));
+            const args = { id: buildId, package: appearance, lookVersion };
             expect(changeLines(look, 'theme_build_change', args)).toContainEqual(expect.objectContaining({ key: 'themeLook', items: expect.arrayContaining(['Sounds', 'Colours', 'Picture palette']) }));
             expect(changeLines(new CardLookup(env.db, { ...user, locale: 'tr' }, privacy), 'theme_build_change', args))
               .toContainEqual(expect.objectContaining({ key: 'themeLook', items: expect.arrayContaining(['Resimlerin renk paleti']) }));

@@ -5,6 +5,7 @@
  */
 export type Rgb = [number, number, number];
 export const AA = 4.5;
+export const AA_LARGE = 3;
 
 /**
  * `#rgb`, `#rrggbb` or `#rrggbbaa` → [r, g, b] 0..255. The alpha channel is not part of the result:

@@ -3,8 +3,8 @@
  * page including the student page) can compute the derived-only tokens without loading the contrast
  * checks: the accent hue rule (`contrast.ts`) and the celebration scrim (`derivedOnlyColors`).
  */
-import { CELEBRATION_SCRIM, type DerivedOnlyColors, type ThemeColors } from './tokens.ts';
-import { readableInk } from './wcag.ts';
+import { CELEBRATION_SCRIM, COUNTER_FILLS, type DerivedOnlyColors, type ThemeColors } from './tokens.ts';
+import { AA_LARGE, pairContrast, readableInk } from './wcag.ts';
 
 /** `#rgb`, `#rrggbb` or `#rrggbbaa` → [r, g, b] 0..255 (alpha ignored). */
 function rgbOf(hex: string): [number, number, number] {
@@ -85,13 +85,17 @@ export function blendHex(fg: string, alpha: number, bg: string): string {
  * opacity (`#rrggbbaa`). A built-in may override either (`ThemeDefinition.derivedTokens`); a package
  * cannot (it never lists them).
  */
-export function derivedOnlyColors(colors: Pick<ThemeColors, 'bg' | 'surface' | 'accent-text' | 'accent-strong'>,
-  overrides: Partial<Omit<DerivedOnlyColors, 'accent-strong-text'>> = {}): DerivedOnlyColors {
+export function derivedOnlyColors(colors: Pick<ThemeColors, 'bg' | 'surface' | 'accent-text' | 'accent-strong' | 'on-strong' | typeof COUNTER_FILLS[number]>,
+  overrides: Partial<Pick<DerivedOnlyColors, 'band' | 'celebration-scrim'>> = {}): DerivedOnlyColors {
   const bg = toOklch(colors.bg);
   const shade = oklchToHex({ l: CELEBRATION_SCRIM.lightness, c: Math.min(bg.c, CELEBRATION_SCRIM.maxChroma), h: bg.h });
   const alpha = Math.round(CELEBRATION_SCRIM.opacity * 255)
     .toString(16)
     .padStart(2, '0');
   return { band: overrides.band ?? colors.surface, 'celebration-scrim': overrides['celebration-scrim'] ?? `${shade}${alpha}`,
-    'accent-strong-text': readableInk(colors['accent-text'], colors['accent-strong']) };
+    'accent-strong-text': readableInk(colors['accent-text'], colors['accent-strong']),
+    // The package already checks the five fills against surface at 3:1.
+    'counter-icon-ink': COUNTER_FILLS.every((fill) => pairContrast(colors['on-strong'], colors[fill]) >= AA_LARGE)
+      ? colors['on-strong'] : colors.surface };
+
 }

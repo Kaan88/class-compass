@@ -5,12 +5,14 @@
  * contrast table and the resolved colours, and the server instructions point at the
  * guide. Fictional data only.
  */
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { customThemes } from '../../src/server/db/schema.ts';
+import { customThemes, themeBuildJobs, themeBuildPictures } from '../../src/server/db/schema.ts';
 import { ASSISTANT_RESULT_MAX, assistantTools } from '../../src/server/modules/mcp/assistant.ts';
 import { THEMING_PARTS } from '../../src/server/modules/mcp/themingGuide.ts';
 import { PROMPTS } from '../../src/server/modules/mcp/prompts.ts';
@@ -23,9 +25,10 @@ import { ACHIEVEMENT_FRAMES } from '../../src/shared/themePackage/engine.ts';
 import { OUTLINE_EDGES, OUTLINE_TRIMS } from '../../src/shared/themePackage/frame.ts';
 import { DECO_LEVELS } from '../../src/shared/themePackage/slots.ts';
 import { COLOR_TOKENS, SOUND_EVENTS } from '../../src/shared/themePackage/tokens.ts';
+import { writePicture } from '../../src/server/modules/themes/builds/storage.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
-import { BUILD_ID, BUILD_TEXTS, BUILD_TOOLS, mockThemeBuildEndpoints } from '../theme-build-fixture.ts';
+import { BUILD_ID, BUILD_TEXTS, BUILD_TOOLS, mockThemeBuildEndpoints, SHA_MARKER } from '../theme-build-fixture.ts';
 import { buildSchool, ok, type School } from '../school-fixture.ts';
 import { CUSTOM_CUES, CUSTOM_SOUNDS, OVER_LIMIT, withCustomSounds } from '../theme-sounds.ts';
 
@@ -64,10 +67,73 @@ describe('S62 theme-build tools (THM-10, THM-11)', () => {
     expect(await names(without)).toEqual([]);
     expect(await names(draftingTeacher)).toEqual([]);
     for (const name of BUILD_TOOLS) {
-      expect((await without.call(name)).text).toContain('SCOPE_NOT_GRANTED');
-      expect((await draftingTeacher.call(name)).text).toContain('ROLE_MISMATCH');
+      const args = name === 'theme_build_status' ? { id: BUILD_ID, includeLook: true }
+        : name === 'theme_build_change' ? { id: BUILD_ID, lookVersion: 1, remove: ['outline'] } : {};
+      expect((await without.call(name, args)).text).toContain('SCOPE_NOT_GRANTED');
+      expect((await draftingTeacher.call(name, args)).text).toContain('ROLE_MISMATCH');
     }
     expect((await admin.call('theme_build_make', { id: BUILD_ID, group: 'mascot-first' })).text).toContain('PICTURE_CONFIRMATION_REQUIRED');
+  });
+
+  it('THM-15: an administrator token reads only the look and quotes its version to edit it without buying pictures', async () => {
+    const source = {
+      ...example('harbour'), key: 'mcp-build-look', patternOpacity: 0, ambient: { behaviour: 'rise' },
+      name: { en: 'Copper Shore', tr: 'Bakır Kıyı' },
+      description: { en: 'A copper shore in winter', tr: 'Kışın bakır renkli bir kıyı' },
+    };
+    const { id } = await ok(school.admin.post('/api/admin/theme-builds', { source: JSON.stringify(source), texts: BUILD_TEXTS }));
+    const url = `/api/admin/theme-builds/${id}`, lookUrl = url + '/look';
+    const file = randomUUID();
+    writePicture(env.deps.config, id, file, await sharp({ create: { width: 16, height: 16, channels: 3, background: '#aaaaaa' } }).webp().toBuffer());
+    const picture = and(eq(themeBuildPictures.buildId, id), eq(themeBuildPictures.picture, 'mascot.idle'));
+    env.db.update(themeBuildPictures).set({ file, sha: SHA_MARKER, origin: 'uploaded', note: 'A private picture note' }).where(picture).run();
+    const savedPicture = env.db.select().from(themeBuildPictures).where(picture).get()!;
+    const build = await ok(school.admin.get(url));
+    expect(build.pictures).toContainEqual(expect.objectContaining({ id: 'mascot.idle', sha: SHA_MARKER }));
+    const original = await ok(school.admin.get(lookUrl));
+    const pinned = await ok(school.admin.patch(lookUrl, { version: original.version,
+      edit: { kind: 'set', look: { ...original.look, ambient: source.ambient }, pins: ['patternOpacity', 'name.en', 'description'] } }));
+
+    const read = await admin.call('theme_build_status', { id, includeLook: true });
+    expect(read.isError, read.text).toBe(false);
+    const visibleLook = Object.fromEntries(Object.entries(pinned.look).filter(([key]) => key !== 'name' && key !== 'description'));
+    expect(read.data).toEqual({ look: visibleLook, pins: ['patternOpacity'], lookVersion: pinned.version });
+    expect(read.text).not.toMatch(/Copper Shore|private picture note|yellow scarf|mascot\.idle|theme-assets|\/pictures\//u);
+    expect(read.text).not.toContain(SHA_MARKER);
+    expect(read.text).not.toContain(file);
+    const missingId = await admin.call('theme_build_status', { includeLook: true });
+    expect(missingId.isError).toBe(true);
+    expect(missingId.text).toContain('includeLook requires a build id');
+
+    const plain = await admin.call('theme_build_status', { id });
+    expect(plain.isError, plain.text).toBe(false);
+    expect(plain.data).toMatchObject({ texts: BUILD_TEXTS, pictures: expect.any(Array) });
+    expect(plain.data).not.toHaveProperty('lookVersion');
+
+    const appearance = { ...source, patternOpacity: 0.05 };
+    for (const edit of [{ package: appearance }, { remove: ['ambient'] }]) {
+      const noVersion = await admin.call('theme_build_change', { id, ...edit });
+      expect(noVersion.isError).toBe(true);
+      expect(noVersion.text).toContain('Appearance edits require the lookVersion');
+    }
+    const updated = await admin.call('theme_build_change', { id, lookVersion: read.data.lookVersion, package: appearance, remove: ['ambient'] });
+    expect(updated.isError, updated.text).toBe(false);
+    expect(updated.data).toMatchObject({ changed: ['ambient'], keptPins: ['patternOpacity'] });
+
+    const stale = await admin.call('theme_build_change', { id, lookVersion: read.data.lookVersion, package: appearance });
+    expect(stale.isError).toBe(true);
+    expect(stale.text).toContain('THEME_LOOK_CHANGED');
+    expect(stale.text).toContain('Read it again before making edits');
+    const current = await ok(school.admin.get(lookUrl));
+    expect(current.version).toBe(pinned.version + 1);
+    expect(current.look).not.toHaveProperty('ambient');
+    expect(current.look).toMatchObject({ patternOpacity: 0, name: source.name, description: source.description });
+
+    const paid = await admin.call('theme_build_make', { id, group: 'missing' });
+    expect(paid.isError).toBe(true);
+    expect(paid.text).toContain('PICTURE_CONFIRMATION_REQUIRED');
+    expect(env.db.select().from(themeBuildJobs).where(eq(themeBuildJobs.buildId, id)).all()).toEqual([]);
+    expect(env.db.select().from(themeBuildPictures).where(picture).get()).toEqual(savedPicture);
   });
 
   it('checks the package before starting and explains a blocked name without repeating it', async () => {

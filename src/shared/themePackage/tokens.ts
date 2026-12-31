@@ -165,7 +165,8 @@ export const isDerivedPackageToken = (t: string): t is DerivedPackageToken => Ob
  *   theme's own `bg` (`CELEBRATION_SCRIM`), translucent. Dialog backdrops keep `overlay`; headings on a
  *   scene keep `scene-scrim`.
  */
-export const DERIVED_ONLY_TOKENS = ['band', 'celebration-scrim', 'accent-strong-text'] as const;
+export const COUNTER_FILLS = ['counter-teal', 'counter-plum', 'counter-rust', 'counter-leaf', 'counter-berry'] as const;
+export const DERIVED_ONLY_TOKENS = ['band', 'celebration-scrim', 'accent-strong-text', 'counter-icon-ink'] as const;
 export type DerivedOnlyToken = (typeof DERIVED_ONLY_TOKENS)[number];
 export type DerivedOnlyColors = Record<DerivedOnlyToken, string>;
 /** The scrim formula: `bg` at this OKLCH lightness, its hue kept, chroma capped, shown at this opacity. */
@@ -174,6 +175,7 @@ export const DERIVED_ONLY_DOCS: Record<DerivedOnlyToken, TokenDoc> = {
   band: { group: 'page', use: 'Fill of the classroom top bar (derived: the surface colour unless a built-in sets it). Text and hints on it are contrast-checked (S56a).' },
   'celebration-scrim': { group: 'page', use: 'Whole-screen scrim of a celebration moment (derived: a dark shade of bg, translucent; S56a).' },
   'accent-strong-text': { group: 'accent', use: 'Text or icon on accent-strong (derived, not in packages).' },
+  'counter-icon-ink': { group: 'counters', use: 'Icon on the five counter fills (derived, at least 3:1).' },
 };
 
 export const MASCOT_POSES = ['idle', 'cheer', 'thinking', 'celebrate', 'sleepy'] as const;

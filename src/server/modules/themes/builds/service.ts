@@ -5,7 +5,7 @@ import sharp from 'sharp';
 import type { z } from 'zod';
 import * as C from '../../../../shared/contracts/themeBuilds.ts';
 import type { LookState } from '../../../../shared/contracts/themeLooks.ts';
-import { LOOK_FIELDS, lookSettings, withLook, type LookHistory } from '../../../../shared/themePackage/customLook.ts';
+import { changedLookPath, lookChanges, LOOK_FIELDS, lookSettings, withLook, type LookHistory } from '../../../../shared/themePackage/customLook.ts';
 import { proposedLook, revisedLook, type Edit } from './lookEdits.ts';
 import { bundlePictures, pictureFile } from '../../../../shared/themePackage/bundle.ts';
 import type { PictureManifest, PictureRef } from '../../../../shared/themePackage/bundle.ts';
@@ -393,7 +393,7 @@ export function changeBuildLook(ctx: RequestContext, input: { id: string; versio
 }
 
 export async function updateThemeBuild(ctx: RequestContext, input: In<typeof C.updateThemeBuild>) {
-  let keptPins: string[] | undefined;
+  let keptPins: string[] | undefined, changed: string[] | undefined, releasedPins: string[] | undefined;
   tx(ctx.db, () => {
     const row = editableBuild(ctx, input.id, 'admin');
     if (input.texts && input.was && !sameTexts(row.textsJson, input.was)) {
@@ -406,16 +406,18 @@ export async function updateThemeBuild(ctx: RequestContext, input: In<typeof C.u
       ...validOrThrow(input.source).pkg, ...(stored.pictures ? { pictures: stored.pictures,
         ...(stored.bandColor ? { bandColor: stored.bandColor } : {}), ...(stored.sceneEdges ? { sceneEdges: stored.sceneEdges } : {}) } : {}),
     };
-    if (input.appearance || input.source !== undefined) {
+    const editsAppearance = input.appearance !== undefined || input.removeAppearance !== undefined;
+    if (editsAppearance || input.source !== undefined) {
       const version = texts.lookHistory?.version ?? 1;
-      if (input.lookVersion !== undefined ? input.lookVersion !== version : input.appearance && input.version !== row.version) {
+      if (input.lookVersion !== undefined ? input.lookVersion !== version : editsAppearance && input.version !== row.version) {
         throw conflict('Reload the build before changing its look', { reason: 'THEME_LOOK_CHANGED' });
       }
       if (waiting(ctx, row)) throw conflict('Wait for the review before changing the look', { reason: 'THEME_LOOK_WAITING' });
       const before = lookSettings(stored);
       let look = lookSettings(pkg);
-      if (input.appearance) {
-        const result = proposedLook(before, input.appearance, LOOK_FIELDS, texts.lookHistory?.locked ?? [], true);
+      if (editsAppearance) {
+        const patch = { ...input.appearance, ...Object.fromEntries((input.removeAppearance ?? []).map((key) => [key, undefined])) };
+        const result = proposedLook(before, patch, LOOK_FIELDS, texts.lookHistory?.locked ?? [], true);
         if (result.blockingPins.length) throw conflict('Hand-set values prevent this look', { reason: 'THEME_LOOK_BLOCKED_PINS', pins: result.blockingPins });
         if (!result.proposed.success) throw invalid('The look does not pass the theme rules', { reason: 'THEME_LOOK_INVALID' });
         keptPins = result.keptPins;
@@ -423,17 +425,24 @@ export async function updateThemeBuild(ctx: RequestContext, input: In<typeof C.u
         pkg = withLook(stored, look);
       }
       const { history } = revisedLook(ctx.db, before, texts.lookHistory, { kind: 'set', look }, false);
+      changed = lookChanges(before, look);
       if (history) {
+        if (!editsAppearance && input.source !== undefined) {
+          // A deliberate whole-package replacement only releases pins whose values it overwrote.
+          const released = history.locked.filter((pin) => changedLookPath(before, look, pin));
+          history.locked = history.locked.filter((pin) => !released.includes(pin));
+          releasedPins = released;
+        }
         texts = { ...texts, lookHistory: { ...history, dirty: true } };
         logChange(ctx, row.id, 'look');
       }
-      if (!history && input.appearance && sameTexts(row.textsJson, texts) && input.source === undefined) return;
+      if (!history && editsAppearance && sameTexts(row.textsJson, texts) && input.source === undefined) return;
     }
     if (pkg.key !== row.key) assertFreeKey(ctx.db, pkg.key);
     bump(ctx, row.id, { packageJson: pkg, key: pkg.key, textsJson: texts, savedRevision: pkg.key === row.key ? row.savedRevision : null });
     if (!sameTexts(row.textsJson, texts)) logChange(ctx, row.id, 'texts');
   });
-  return { ...await getThemeBuild(ctx, input), keptPins };
+  return { ...await getThemeBuild(ctx, input), keptPins, changed, releasedPins };
 }
 
 export function updateBuildPicture(ctx: RequestContext, input: In<typeof C.updateBuildPicture>) {

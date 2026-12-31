@@ -5651,23 +5651,23 @@ html:has(.cc-classroom) {
 }
 .cc-student-tile__icon[data-tile='newGoal'] {
   background: var(--cc-counter-leaf);
-  color: var(--cc-on-strong);
+  color: var(--cc-counter-icon-ink);
 }
 .cc-student-tile__icon[data-tile='howIsItGoing'] {
   background: var(--cc-counter-plum);
-  color: var(--cc-on-strong);
+  color: var(--cc-counter-icon-ink);
 }
 .cc-student-tile__icon[data-tile='showMyWork'] {
   background: var(--cc-counter-rust);
-  color: var(--cc-on-strong);
+  color: var(--cc-counter-icon-ink);
 }
 .cc-student-tile__icon[data-tile='achievements'] {
   background: var(--cc-counter-teal);
-  color: var(--cc-on-strong);
+  color: var(--cc-counter-icon-ink);
 }
 .cc-student-tile__icon[data-tile='avatar'] {
   background: var(--cc-counter-berry);
-  color: var(--cc-on-strong);
+  color: var(--cc-counter-icon-ink);
 }
 .cc-student-tile__icon--points {
   display: flex;

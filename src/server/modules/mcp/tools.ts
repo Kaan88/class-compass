@@ -16,7 +16,7 @@ import * as S from '../../../shared/contracts/school.ts';
 import * as T from '../../../shared/contracts/themes.ts';
 import * as B from '../../../shared/contracts/themeBuilds.ts';
 import { adminBuildLook } from '../../../shared/contracts/themeLooks.ts';
-import { LookPath, LookSettings } from '../../../shared/themePackage/customLook.ts';
+import { LookPath, LookSettings, OptionalLookField, OPTIONAL_LOOK_FIELDS } from '../../../shared/themePackage/customLook.ts';
 import { DRAWING_STYLE, NO_BUILD_NAMES } from '../themes/builds/designRules.ts';
 import { DEFAULT_THEME, isThemeKey, THEME_KEYS, type BuiltinThemeKey } from '../../../shared/themes.ts';
 import { AA, AA_LARGE, ACCENT_STRONG_CONTRAST, AVATAR_BODY_TOKENS, AVATAR_FEATURE_INK, AVATAR_FEATURE_MIN, AVATAR_FEATURE_RIM, CONTRAST_PAIRS, contrast as contrastRatio, hslToRgb, isOpaqueHex, pairContrast } from '../../../shared/themePackage/contrast.ts';
@@ -453,8 +453,10 @@ const buildSummary = buildLink.extend({
   savedRevision: z.number().int().nullable(),
 });
 const toolLook = LookSettings.omit({ name: true, description: true }).strip().meta(pii('none'));
+const buildLookState = z.strictObject({
+  look: toolLook, pins: z.array(LookPath.meta(pii('none'))), lookVersion: z.number().int().positive(),
+});
 const buildState = buildSummary.extend({
-  look: toolLook.optional(), pins: z.array(LookPath.meta(pii('none'))).optional(),
   texts: buildTexts,
   paidPicturesLeft: z.number().int(),
   pictures: z.array(z.object({
@@ -572,18 +574,17 @@ const themeBuildStart = handTool({
 const themeBuildStatus = handTool({
   ...buildAccess,
   name: 'theme_build_status',
-  description: 'With a build id, returns its mascot, scene and style texts, per-picture states, choices and failures, the budget used and pictures left today, this month and in this build, and a page to review the pictures. Without an id, lists builds and why pictures cannot be made now, if applicable. It also reports the number of paid pictures still missing, excluding derived pictures and pictures intentionally turned off. This tool does not return pictures. Do not poll after queuing; the Assistant shows the result to the person. Set includeLook: true with an id to read the current non-label look and pins before changing appearance.',
+  description: 'With a build id, returns its mascot, scene and style texts, per-picture states, choices and failures, the budget used and pictures left today, this month and in this build, and a page to review the pictures. Without an id, lists builds and why pictures cannot be made now, if applicable. It also reports the number of paid pictures still missing, excluding derived pictures and pictures intentionally turned off. This tool does not return pictures. Do not poll after queuing; the Assistant shows the result to the person. Set includeLook: true with an id to return only the current non-label look, its pins and lookVersion instead of the build status. Use this before changing appearance.',
   readOnly: true,
-  input: z.object({ id: buildId.optional(), includeLook: z.boolean().optional() }),
-  output: z.union([buildState, z.object({ builds: z.array(buildSummary), notReady: explanation.nullable() })]),
+  input: z.object({ id: buildId.optional(), includeLook: z.boolean().optional() })
+    .refine(({ id, includeLook }) => !includeLook || id !== undefined, 'includeLook requires a build id'),
+  output: z.union([buildLookState, buildState, z.object({ builds: z.array(buildSummary), notReady: explanation.nullable() })]),
   run: async (env, { id, includeLook }) => {
-    if (id) {
-      const status = describeBuild(await buildEndpoint(env, B.getThemeBuild, { id }), env.ctx.user?.locale ?? 'en');
-      if (!includeLook) return status;
-      if (env.ctx.actor.type === 'mcp') throw new AppError('FORBIDDEN', 'The current look is available only in the in-app Assistant.');
-      const { look, pins } = await buildEndpoint(env, adminBuildLook, { id });
-      return { ...status, look: toolLook.parse(look), pins };
+    if (id && includeLook) {
+      const { look, pins, version } = await buildEndpoint(env, adminBuildLook, { id });
+      return { look: toolLook.parse(look), pins: pins.filter((path) => Object.hasOwn(toolLook.shape, path.split('.')[0]!)), lookVersion: version };
     }
+    if (id) return describeBuild(await buildEndpoint(env, B.getThemeBuild, { id }), env.ctx.user?.locale ?? 'en');
     const { builds, notReady } = await buildEndpoint(env, B.listThemeBuilds, {});
     return { builds: builds.map(summarizeBuild), notReady: notReady ? readinessWords[notReady] : null };
   },
@@ -685,31 +686,38 @@ const themeBuildMake = handTool({
 export const BUILD_APPEARANCE = ['colors', 'artPalette', 'typography', 'shape', 'outline', 'sounds', 'scheme',
   'avatar', 'icons', 'patternOpacity', 'motion', 'celebration', 'sets', 'level', 'stickerRim', 'ambient', 'illustrationMascots'] as const;
 const ChangeRequest = z.union([
-  z.strictObject({ id: buildId, texts: buildTexts.optional(), package: PackageInput.optional() })
-    .refine((x) => x.texts !== undefined || x.package !== undefined, 'Supply picture descriptions or a new appearance'),
+  z.strictObject({ id: buildId, texts: buildTexts.optional(), package: PackageInput.optional(),
+    lookVersion: z.number().int().positive().optional(),
+    remove: z.array(OptionalLookField).min(1).max(OPTIONAL_LOOK_FIELDS.length).optional() })
+    .refine((x) => x.texts !== undefined || x.package !== undefined || x.remove !== undefined, 'Supply picture descriptions or an appearance edit')
+    .refine((x) => (x.package === undefined && x.remove === undefined) || x.lookVersion !== undefined,
+      'Appearance edits require the lookVersion from the look you read'),
   B.updateBuildPicture.input.omit({ was: true }).strict().refine((x) => x.note !== undefined || x.choice !== undefined, 'Supply the extra words or a choice'),
 ]);
 const themeBuildChange = handTool({
   ...buildAccess,
   name: 'theme_build_change',
-  description: `Changes the mascot, scene and style texts, or replaces these appearance settings from a validated theme package: ${BUILD_APPEARANCE.join(', ')}. Read theme_build_status with includeLook: true first; copy unchanged settings, and omit optional values inside a supplied group to remove them. Keeps the build’s identity, pictures and hand-set values. Or changes one picture’s note or choice (own, base, none). It does not make pictures or cost money. Existing pictures are kept and may show older colours. ${noNames} ${textLimits}`,
+  description: `Changes the mascot, scene and style texts, or replaces these appearance settings from a validated theme package: ${BUILD_APPEARANCE.join(', ')}. First read theme_build_status with includeLook: true and quote its lookVersion with every appearance edit. Omitting a whole optional setting keeps it. To clear a whole optional setting, list its name in remove, e.g. remove: ['outline']; remove takes priority over the package. Inside a supplied group, omitted optional values are cleared. Hand-set values win in both cases; the result lists changed fields and any kept pins. Keeps the build’s identity and pictures. Or changes one picture’s note or choice (own, base, none). It does not make pictures or cost money. Existing pictures are kept and may show older colours. ${noNames} ${textLimits}`,
   readOnly: false,
   input: ChangeRequest,
-  output: buildSummary.extend({ keptPins: z.array(LookPath.meta(pii('none'))).optional(), note: explanation.optional() }),
+  output: buildSummary.extend({ keptPins: z.array(LookPath.meta(pii('none'))).optional(),
+    changed: z.array(LookPath.meta(pii('none'))).optional(), note: explanation.optional() }),
   precheck: (input) => 'package' in input && input.package ? packageErrors({ package: input.package }, 'theme_build_change', true) : null,
   run: async (env, input) => {
     if ('picture' in input) return summarizeBuild(await buildEndpoint(env, B.updateBuildPicture, input));
-    const { id, texts, package: appearance } = input;
-    if (!appearance) return summarizeBuild(await buildEndpoint(env, B.updateThemeBuild, { id, texts }));
-    const { pkg } = validateThemePackage(packageText(appearance), { nativeLook: true });
-    if (!pkg) throw new AppError('VALIDATION', 'The look did not pass validation. Check it with validate_theme.');
-    const current = await buildEndpoint(env, adminBuildLook, { id });
-    const clearable = ['artPalette', 'outline', 'scheme'];
-    const appearancePatch = B.updateThemeBuild.input.shape.appearance.parse(Object.fromEntries(
-      BUILD_APPEARANCE.filter((key) => pkg[key] !== undefined || clearable.includes(key)).map((key) => [key, pkg[key] ?? null])));
-    const updated = await buildEndpoint(env, B.updateThemeBuild, { id, texts, lookVersion: current.version, appearance: appearancePatch });
+    const { id, texts, package: appearance, lookVersion, remove } = input;
+    if (appearance === undefined && !remove) return summarizeBuild(await buildEndpoint(env, B.updateThemeBuild, { id, texts }));
+    let appearancePatch;
+    if (appearance !== undefined) {
+      const { pkg } = validateThemePackage(packageText(appearance), { nativeLook: true });
+      if (!pkg) throw new AppError('VALIDATION', 'The look did not pass validation. Check it with validate_theme.');
+      appearancePatch = B.updateThemeBuild.input.shape.appearance.parse(Object.fromEntries(
+        BUILD_APPEARANCE.filter((key) => pkg[key] !== undefined).map((key) => [key, pkg[key]])));
+    }
+    const updated = await buildEndpoint(env, B.updateThemeBuild, { id, texts, lookVersion, appearance: appearancePatch, removeAppearance: remove });
     const keptPins = updated.keptPins ?? [];
-    return { ...summarizeBuild(updated), keptPins, ...(keptPins.length ? { note: pinMessage(env.ctx.user?.locale ?? 'en', 'keptPins', keptPins) } : {}) };
+    return { ...summarizeBuild(updated), keptPins, changed: updated.changed ?? [],
+      ...(keptPins.length ? { note: pinMessage(env.ctx.user?.locale ?? 'en', 'keptPins', keptPins) } : {}) };
   },
 });
 

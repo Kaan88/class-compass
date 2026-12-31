@@ -3,14 +3,14 @@
  * theme contrast unit test and, since S14g (D-158), by the theme package validator (server, admin
  * preview, MCP); pure functions, no DOM. `client/themes/contrast.ts` re-exports it.
  */
-import type { ColorToken, DerivedOnlyColors, ThemeColors } from './tokens.ts';
+import { COUNTER_FILLS, type ColorToken, type DerivedOnlyColors, type ThemeColors } from './tokens.ts';
 import { AVATAR_COLOURS, SKIN_TONES } from '../avatars.ts';
 import { blendHex, colorDistance, hueDistance, toOklch } from './oklch.ts';
 import { TEXTURE_SURFACE_SHARE } from './recolour.ts';
-import { AA, contrast, isOpaqueHex, pairContrast, type Rgb } from './wcag.ts';
+import { AA, AA_LARGE, contrast, isOpaqueHex, pairContrast, type Rgb } from './wcag.ts';
 
 export { blendHex, hueDistance, oklchToHex, toOklch, type Oklch } from './oklch.ts';
-export { AA, contrast, isOpaqueHex, luminance, pairContrast, parseHex } from './wcag.ts';
+export { AA, AA_LARGE, contrast, isOpaqueHex, luminance, pairContrast, parseHex } from './wcag.ts';
 export { TEXTURE_SURFACE_SHARE };
 
 /** Avatar circles: hue from the student id, saturation/lightness from the theme (CRD-1). */
@@ -30,8 +30,7 @@ export function hslToRgb(h: number, s: number, l: number): Rgb {
   return [f(0), f(8), f(4)].map((v) => Math.round(v * 255)) as Rgb;
 }
 
-/** WCAG levels: normal text AA 4.5, large text / UI parts AA 3, normal text AAA 7. */
-export const AA_LARGE = 3;
+/** WCAG AAA for normal text. */
 export const AAA = 7;
 
 export interface ContrastPair {
@@ -77,11 +76,7 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   { fg: 'focus', bg: 'surface', min: AA_LARGE, why: 'focus ring on cards' },
   { fg: 'icon-accent', bg: 'surface', min: AA_LARGE, why: 'menu icons' },
   { fg: 'segment-on', bg: 'surface', min: AA_LARGE, why: 'counter bar segment' },
-  { fg: 'counter-teal', bg: 'surface', min: AA_LARGE, why: 'counter colour teal' },
-  { fg: 'counter-plum', bg: 'surface', min: AA_LARGE, why: 'counter colour plum' },
-  { fg: 'counter-rust', bg: 'surface', min: AA_LARGE, why: 'counter colour rust' },
-  { fg: 'counter-leaf', bg: 'surface', min: AA_LARGE, why: 'counter colour leaf' },
-  { fg: 'counter-berry', bg: 'surface', min: AA_LARGE, why: 'counter colour berry' },
+  ...COUNTER_FILLS.map((fg): ContrastPair => ({ fg, bg: 'surface', min: AA_LARGE, why: 'counter colour ' + fg.slice(8) })),
 ];
 
 export interface ContrastFailure {

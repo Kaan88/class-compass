@@ -15,7 +15,7 @@ import type { ChatRequest, PictureRequest } from '../../src/server/modules/aiCon
 import { themeEmailsIdle } from '../../src/server/modules/notifications/themeEmails.ts';
 import { DesignSentence } from '../../src/shared/contracts/themeDesigns.ts';
 import { BUILD_PICTURES, BUILD_TEXT_LIMITS, updateThemeBuild } from '../../src/shared/contracts/themeBuilds.ts';
-import { LookSettings } from '../../src/shared/themePackage/customLook.ts';
+import { LookSettings, OPTIONAL_LOOK_FIELDS } from '../../src/shared/themePackage/customLook.ts';
 import { BUILD_APPEARANCE } from '../../src/server/modules/mcp/tools.ts';
 import { assistantPrivacy, assistantTools, runAssistantTool } from '../../src/server/modules/mcp/assistant.ts';
 import { validateThemeBundle } from '../../src/server/modules/themes/bundle.ts';
@@ -132,6 +132,7 @@ it('THM-15: all Assistant appearance keys are editable look settings, not identi
   expect(BUILD_APPEARANCE).toHaveLength(17);
   expect(Object.keys(updateThemeBuild.input.shape.appearance.unwrap().shape).sort()).toEqual([...BUILD_APPEARANCE].sort());
   expect(Object.keys(LookSettings.shape)).toEqual(expect.arrayContaining([...BUILD_APPEARANCE]));
+  expect([...OPTIONAL_LOOK_FIELDS].sort()).toEqual(BUILD_APPEARANCE.filter((part) => LookSettings.shape[part].safeParse(undefined).success).sort());
 });
 
 it('THM-15: Assistant edits keep native v2 ambient settings and do not replace a manual pin', async () => {
@@ -145,7 +146,7 @@ it('THM-15: Assistant edits keep native v2 ambient settings and do not replace a
   const tool = assistantTools('admin').find(({ name }) => name === 'theme_build_change')!;
   const appearance = { ...BASE, ambient: { behaviour: 'rise' } };
   expect(validateThemePackage(appearance).pkg?.ambient).toBeUndefined(); // Standalone import keeps its legacy meaning.
-  const result = await runAssistantTool({ app: env.app, ctx }, tool, { id: b.id, package: appearance }, assistantPrivacy(env.db, user, 0));
+  const result = await runAssistantTool({ app: env.app, ctx }, tool, { id: b.id, package: appearance, lookVersion: pinned.version }, assistantPrivacy(env.db, user, 0));
   expect(result.isError, result.content).toBe(false);
   expect(await ok(school.admin.get(url))).toMatchObject({ version: pinned.version + 1, pins: ['patternOpacity'],
     look: { patternOpacity: 0, ambient: appearance.ambient } });
@@ -167,11 +168,21 @@ it('THM-15: Assistant replaces optional settings, describes its scope and report
   expect(status.content).not.toContain('"look":');
   expect(full.content).toContain('"look":');
   expect(full.content).toContain('"strongWeight":2');
-  expect(full.content).not.toContain('"assetHashes":');
+  expect(status.content).not.toContain('"lookVersion":');
+  expect(full.content).toContain('"lookVersion":1');
+  expect(full.content).not.toMatch(/"(?:name|description|texts|pictures|assetHashes|path)":/u);
 
   const appearance = { ...creator, sounds: { ...creator.sounds!, overrides: undefined },
     outline: { ...creator.outline, border: { weight: creator.outline.border.weight, token: creator.outline.border.token } } };
-  const changed = await run('theme_build_change', { package: appearance });
+  const before = await ok(school.admin.get(url));
+  const intervening = await ok(school.admin.patch(url, { version: before.version,
+    edit: { kind: 'set', look: { ...before.look, patternOpacity: 0 } } }));
+  expect((await run('theme_build_change', { package: appearance })).isError).toBe(true);
+  const stale = await run('theme_build_change', { package: appearance, lookVersion: before.version });
+  expect(stale.isError).toBe(true);
+  expect(stale.content).toContain('Read it again before making edits');
+  expect(await ok(school.admin.get(url))).toEqual(intervening);
+  const changed = await run('theme_build_change', { package: appearance, lookVersion: intervening.version });
   expect(changed.isError, changed.content).toBe(false);
   const cleared = await ok(school.admin.get(url));
   expect(cleared.look.sounds).not.toHaveProperty('overrides');
@@ -179,24 +190,62 @@ it('THM-15: Assistant replaces optional settings, describes its scope and report
   const pin = await ok(school.admin.patch(url, { version: cleared.version, edit: { kind: 'set',
     look: cleared.look, pins: ['colors.text'] } }));
   const sameApartFromInk = { ...appearance, colors: { ...cleared.look.colors, text: '#000000' } };
-  const kept = await run('theme_build_change', { package: sameApartFromInk });
+  const kept = await run('theme_build_change', { package: sameApartFromInk, lookVersion: pin.version });
   expect(kept.isError, kept.content).toBe(false);
   expect(kept.content).toContain('"keptPins":["colors.text"]');
   expect(kept.content).toMatch(/Kept your hand-set values|Sizin belirlediğiniz değerler korundu/u);
   expect(await ok(school.admin.get(url))).toEqual(pin);
 
   const dark = deriveThemePalette(cleared.look, {}, {}, 'dark');
-  const blocked = await run('theme_build_change', { package: { ...appearance, scheme: 'dark', colors: dark.colors } });
+  const blocked = await run('theme_build_change', { package: { ...appearance, scheme: 'dark', colors: dark.colors }, lookVersion: pin.version });
   expect(blocked.isError).toBe(true);
   expect(blocked.content).toContain('THEME_LOOK_BLOCKED_PINS');
   expect(blocked.content).toContain('(text)');
   expect(await ok(school.admin.get(url))).toEqual(pin);
 
   // The old whole-package update path also invalidates the original look quote.
-  await ok(school.admin.patch(path, { source: JSON.stringify({ ...appearance, patternOpacity: 0 }) }));
+  const keep = await ok(school.admin.patch(url, { version: pin.version, edit: { kind: 'set', look: pin.look, pins: ['patternOpacity'] } }));
+  const replaced = await ok(school.admin.patch(path, { source: JSON.stringify({ ...sameApartFromInk, patternOpacity: BASE.patternOpacity }) }));
+  expect(replaced.releasedPins).toEqual(['colors.text']);
   const newLook = await ok(school.admin.get(url));
-  expect(newLook.version).toBe(pin.version + 1);
-  expect((await school.admin.patch(url, { version: pin.version, edit: { kind: 'undo' } })).status).toBe(409);
+  expect(newLook.version).toBe(keep.version + 1);
+  expect(newLook.pins).toEqual(['patternOpacity']);
+  expect(newLook.look.colors.text).toBe('#000000');
+  expect((await school.admin.patch(url, { version: keep.version, edit: { kind: 'undo' } })).status).toBe(409);
+  const undone = await ok(school.admin.patch(url, { version: newLook.version, edit: { kind: 'undo' } }));
+  expect(undone.pins).toEqual(keep.pins);
+  expect(undone.look).toEqual(keep.look);
+});
+
+it('THM-15: missing optional appearance groups stay; explicit removals report actual paths and kept pins', async () => {
+  const b = await ok(school.admin.post(ADMIN, { source: JSON.stringify({ ...BASE, key: 'assistant-remove' }), texts: TEXTS }));
+  const url = `${ADMIN}/${b.id}/look`;
+  const original = await ok(school.admin.get(url));
+  const set = await ok(school.admin.patch(url, { version: original.version, edit: { kind: 'set', pins: ['outline.radius'],
+    look: { ...original.look, scheme: 'dark', stickerRim: 'none', level: 'calm', ambient: { behaviour: 'rise' },
+      illustrationMascots: { emptyState: { placement: 'left', pose: 'cheer' } },
+      sets: { achievementFrame: 'classic', avatarFamiliesFirst: ['robots'] }, artPalette: ['#111111', '#222222', '#333333', '#444444', '#555555'] } } }));
+  const user = env.db.select().from(users).where(eq(users.id, school.adminUser.id)).get()!;
+  const ctx = { ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } as const };
+  const tool = assistantTools('admin').find(({ name }) => name === 'theme_build_change')!;
+  const run = (args: Record<string, unknown>) => runAssistantTool({ app: env.app, ctx }, tool, { id: b.id, ...args }, assistantPrivacy(env.db, user, 0));
+  const pkg = { ...b.package, patternOpacity: 0 };
+  for (const key of OPTIONAL_LOOK_FIELDS) delete pkg[key];
+  const first = await run({ package: pkg, lookVersion: set.version });
+  expect(first.isError, first.content).toBe(false);
+  expect(first.content).toContain('"changed":["patternOpacity"]');
+  const kept = await ok(school.admin.get(url));
+  for (const key of OPTIONAL_LOOK_FIELDS) expect(kept.look[key], key).toEqual(set.look[key]);
+  const removed = await run({ lookVersion: kept.version, remove: ['outline', 'artPalette', 'ambient'] });
+  expect(removed.isError, removed.content).toBe(false);
+  expect(removed.content).toContain('"keptPins":["outline.radius"]');
+  expect(removed.content).toMatch(/"changed":\[(?=[^\]]*"artPalette")(?=[^\]]*"ambient")/u);
+  const after = await ok(school.admin.get(url));
+  expect(after.look.outline).toEqual(kept.look.outline);
+  expect(after.look).not.toHaveProperty('ambient');
+  expect(after.look).not.toHaveProperty('artPalette');
+  expect(after.look.scheme).toBe('dark');
+  expect(jobs(b.id)).toEqual([]);
 });
 
 it('THM-15: open directions are spread, carry only enum values and numbers, and honour explicit choices', () => {
@@ -354,6 +403,30 @@ it('THM-15: model grounds and avatar survive the same pinned accent in two desig
   } finally { await switchPictures(false); }
 });
 
+it.each(['colors', 'avatar', 'typography'] as const)('THM-15: chosen values do not hide a malformed %s reply', async (field) => {
+  await enableChat();
+  await switchPictures(true);
+  try {
+    const bg = '#fff0f6', accent = '#274a85';
+    const pkg = { ...design.package, colors: { ...design.package.colors, bg } };
+    const withoutBorder = { ...pkg.colors, border: undefined };
+    const broken = { ...pkg, [field]: field === 'colors' ? withoutBorder :
+      field === 'avatar' ? { lightness: 35 } : { ...pkg.typography, weightBody: -1 } };
+    hooks.chat.mockImplementationOnce(modelReply({ ...design, package: broken }))
+      .mockImplementation(modelReply({ ...design, package: pkg }));
+    const { id } = await ok(school.teacherA.post(`${TEACHER}/design`, {
+      ...WORDS, choices: { mainColors: { accent }, exact: { avatar: pkg.avatar }, letters: 'book' },
+    }));
+    expect(await finishDesign(id)).toMatchObject({ state: 'ready', preview: { sample: { bg, button: accent } } });
+    expect(hooks.chat).toHaveBeenCalledTimes(2);
+    const correction = JSON.parse(hooks.chat.mock.calls[1]![0].messages[0]!.content).correct;
+    expect(correction.errors).toEqual(expect.arrayContaining([expect.objectContaining({
+      path: expect.stringMatching(new RegExp('^package\\.' + field, 'u')),
+    })]));
+    expect(hooks.picture).not.toHaveBeenCalled();
+  } finally { await switchPictures(false); }
+});
+
 it.each(['light', 'dark'] as const)('THM-15: midtone accents survive a repeated fake reply in one %s design round', async (scheme) => {
   await enableChat();
   await switchPictures(true);
@@ -435,7 +508,7 @@ it('THM-15: explicit pins survive reload and re-derivation; words can change der
         sounds: { style: 'bells' }, name: { en: 'Do not rename' } } }));
     const propose = async (version: number, allowPinned = false) => {
       const { id } = await ok(school.teacherA.post(wordsUrl, { target: { kind: 'build', id: b.id, version },
-        description: 'Warmer ground and first decoration, and bells instead of chimes', ...(allowPinned ? { allowPinned } : {}) }));
+        description: 'Call it Copper Garden, make the ground and first decoration warmer, and use bells instead of chimes', ...(allowPinned ? { allowPinned } : {}) }));
       return vi.waitFor(async () => {
         const result = await ok(school.teacherA.get(`${wordsUrl}/${id}`));
         expect(result.state).toBe('ready');
@@ -443,7 +516,7 @@ it('THM-15: explicit pins survive reload and re-derivation; words can change der
       });
     };
     const candidate = await propose(current.version);
-    expect(candidate).toMatchObject({ changed: ['colors.art-ground', 'sounds.style'], keptPins: ['colors.deco-1'],
+    expect(candidate).toMatchObject({ changed: ['colors.art-ground', 'sounds.style'], keptPins: ['colors.deco-1'], nameNotChanged: true,
       look: { name: current.look.name, colors: { 'deco-1': '#da791f', 'deco-3': '#295853', 'art-ground': '#bd8832' },
         sounds: { ...current.look.sounds, style: 'bells' } } });
     const content = JSON.parse(hooks.chat.mock.calls.at(-1)![0].messages[0]!.content);

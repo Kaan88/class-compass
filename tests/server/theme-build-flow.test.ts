@@ -102,8 +102,9 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
   const appearance = { ...JSON.parse(source), sounds: null };
   delete appearance.artPalette;
   const palette = ['#112233', '#334455', '#556677', '#778899', '#99aabb'];
-  const change = async (pkg: object) => {
-    const result = await runAssistantTool({ app: env.app, ctx }, tool, { id: resumed.id, package: pkg }, assistantPrivacy(env.db, user, 0));
+  const change = async (pkg: object, remove?: string[]) => {
+    const { version: lookVersion } = await ok(s.admin.get(resumedPath + '/look'));
+    const result = await runAssistantTool({ app: env.app, ctx }, tool, { id: resumed.id, package: pkg, lookVersion, remove }, assistantPrivacy(env.db, user, 0));
     expect(result.isError, result.content).toBe(false);
     const updated: ThemeBuild = await ok(s.admin.get(resumedPath));
     expect(updated.package).toMatchObject({ sounds: null, pictures: resumed.package.pictures, bandColor: resumed.package.bandColor });
@@ -112,7 +113,8 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
   };
   expect((await change({ ...appearance, artPalette: palette })).pictures.find((p) => p.id === 'mascot.idle')?.prompt)
     .toContain(`Palette: ${palette.join(', ')}.`);
-  const cleared = await change(appearance);
+  expect((await change(appearance)).package.artPalette).toEqual(palette);
+  const cleared = await change(appearance, ['artPalette']);
   expect(cleared.package).not.toHaveProperty('artPalette');
   expect(cleared.pictures.find((p) => p.id === 'mascot.idle')?.prompt).not.toContain(palette[0]);
 
