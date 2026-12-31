@@ -7,6 +7,7 @@ import { join, posix, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/server/config.ts';
 import { LOCALES } from '../../src/shared/languages.ts';
+import { THEME_KEYS } from '../../src/shared/themes.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const read = (f: string) => readFileSync(join(ROOT, f), 'utf8');
@@ -44,6 +45,19 @@ describe('Dockerfile', () => {
     expect(df).toContain('node scripts/prepare-ocr.ts');
     expect(df).toContain('OCR_CACHE_DIR=/opt/class-compass/ocr');
     expect(existsSync(join(ROOT, 'scripts', 'prepare-ocr.ts'))).toBe(true);
+  });
+
+  it('THM-11: ships original built-in WebPs at their server-readable source paths', () => {
+    const runtime = df.slice(df.indexOf('AS runtime'));
+    expect(runtime).toMatch(/^COPY --chown=root:root src \.\/src$/mu);
+    expect(runtime).toContain('/app/dist/client ./dist/client');
+    for (const theme of THEME_KEYS) {
+      const dir = `src/client/themes/${theme}/pictures`;
+      const files = readdirSync(join(ROOT, dir)).filter((file) => file.endsWith('.webp'));
+      expect(files).toContain('scene.back.webp');
+      expect(files).toContain('mascot.idle.webp');
+      for (const file of files) expect(inContext(`${dir}/${file}`), file).toBe(true);
+    }
   });
 
   it('holds no secrets and copies only files that exist', () => {

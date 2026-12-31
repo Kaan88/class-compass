@@ -57,7 +57,7 @@ export function anthropicMessages(messages: ChatMessage[]): Turn[] {
   };
   for (const m of messages) {
     // A text block of white space only is refused with HTTP 400, for a user's text as for an assistant's.
-    // Pictures (the connection test's own, S60) go before the text, as Anthropic recommends.
+    // Pictures go before their text, as Anthropic recommends, but after any preceding tool results.
     if (m.role === 'user')
       push('user', [
         ...(m.images ?? []).map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mimeType, data: i.bytes.toString('base64') } })),

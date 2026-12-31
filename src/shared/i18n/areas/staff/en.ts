@@ -73,6 +73,7 @@ export const en = {
   'themes.build.scene': "Scene",
   'themes.build.sceneHint': "Example: a quiet woodland clearing.",
   'themes.build.style': "Drawing style",
+  'assistantChat.tool.look_at_theme_pictures': 'Look at theme pictures',
   'assistantChat.look.colors': 'Colours',
   'assistantChat.look.artPalette': 'Picture palette',
   'assistantChat.look.typography': 'Lettering',

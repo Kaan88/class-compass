@@ -551,7 +551,7 @@ const themeBuildStart = handTool({
 const themeBuildStatus = handTool({
   ...buildAccess,
   name: 'theme_build_status',
-  description: 'With a build id, returns its mascot, scene and style texts, per-picture states, choices and failures, the budget used and pictures left today, this month and in this build, and a page to review the pictures. Without an id, lists builds and why pictures cannot be made now, if applicable. It also reports the number of paid pictures still missing, excluding derived pictures and pictures intentionally turned off. You cannot see the pictures. Do not poll after queuing; the Assistant shows the result to the person.',
+  description: 'With a build id, returns its mascot, scene and style texts, per-picture states, choices and failures, the budget used and pictures left today, this month and in this build, and a page to review the pictures. Without an id, lists builds and why pictures cannot be made now, if applicable. It also reports the number of paid pictures still missing, excluding derived pictures and pictures intentionally turned off. This tool does not return pictures. Do not poll after queuing; the Assistant shows the result to the person.',
   readOnly: true,
   input: z.object({ id: buildId.optional() }),
   output: z.union([buildState, z.object({ builds: z.array(buildSummary), notReady: explanation.nullable() })]),
@@ -687,7 +687,7 @@ const safeIssue = ({ code, path, message }: z.infer<typeof saveIssue>) => ({ cod
 const themeBuildSave = handTool({
   ...buildAccess,
   name: 'theme_build_save',
-  description: 'After an administrator has reviewed the pictures, saves the build as a draft on Admin → Themes and returns its validation report. If there are problems, nothing is saved. You cannot see the pictures. Never publishes or assigns a theme; an administrator publishes on the page.',
+  description: 'After an administrator has reviewed the pictures, saves the build as a draft on Admin → Themes and returns its validation report. If there are problems, nothing is saved. This tool does not return pictures. Never publishes or assigns a theme; an administrator publishes on the page.',
   readOnly: false,
   input: z.strictObject({ id: buildId }),
   output: buildLink.extend({ saved: z.boolean(), report: z.object({ ok: z.boolean(), errors: z.array(saveIssue), warnings: z.array(saveIssue) }) }),

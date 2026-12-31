@@ -808,8 +808,9 @@ connection receives the descriptions, the colours and, where needed, pictures ge
 never uploads or school data. The school pays for each picture.
 
 Make the idle mascot first and inspect it before making the other poses, then make the scene and the
-remaining pictures. The Assistant queues each confirmed batch but cannot see the pictures; open
-**Look at the pictures** to review them. Save as a draft and preview it before publishing. Only a person
+remaining pictures. The Assistant queues only confirmed batches. On request, a vision-tested Assistant
+can describe built-in and generated theme pictures, never uploads or refusals. It cannot hear the sounds.
+Open **Look at the pictures** to review them yourself. Save as a draft and preview it before publishing. Only a person
 can publish on **Admin → Themes**. Importing a .json recolour still uses its base pictures.
 
 ## Celebrations

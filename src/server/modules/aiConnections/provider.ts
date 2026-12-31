@@ -208,7 +208,7 @@ export interface ChatRequest {
   signal?: AbortSignal;
   /** The total limit of the request (default `AI_TOTAL_TIMEOUT_MS`): the Test button keeps it short. */
   timeoutMs?: number;
-  /** Connection tests recheck after any token refresh and before dispatch. */
+  /** Recheck connection tests or in-memory Assistant pictures after target resolution, before serialising. */
   beforeSend?: () => void;
 }
 

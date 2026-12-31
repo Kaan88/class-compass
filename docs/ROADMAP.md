@@ -393,7 +393,7 @@ Brief: `docs/design/2026-11-11-theme-engine.md` → S17c; decision D-169; after 
 Proposal and owner decisions: `docs/design/2026-11-11-teacher-ai-chat.md`. Decisions D-179 (connections), D-180 (chat), D-181 (connector setup).
 - [x] S19a: AI connections: Anthropic, OpenAI, Gemini, OpenRouter (key and OAuth PKCE), any OpenAI-compatible base URL; sealed secrets, limits and usage, URL safety, "Test connection", school default, teachers' own connections behind an admin setting (off by default); "Sign in with ChatGPT" slot off until OpenAI grants access (D-179; tested against a local fake provider)
 - [ ] S19a check with real providers: test a connection to each cloud provider with a real school key, and "Connect OpenRouter" with a real account (a person does it)
-- [ ] S19a “Sign in with ChatGPT”: plan use needs the Responses API, a loopback or approved callback, `resource`, `nonce`, and a check of the granted scopes. `AI_CHATGPT_*` settings alone do not implement this flow. Hosted apps wait for OpenAI approval; this plan connection does not support pictures.
+- [ ] S19a “Sign in with ChatGPT”: OpenAI requires a remotely hosted app to join its waitlist. Plan use needs the Responses API, which Class Compass does not yet speak. Setting `AI_CHATGPT_*` cannot enable this flow.
 - [x] S19b: chat page in the teacher area with streaming, the server agent loop on the existing tool layer, confirmation before any change, real names on screen and pseudonyms to the provider, chats on the server (retention: school year + 1 year), parent drafts (copy only), guides EN/TR (D-180; the Assistant page under Today, Admin → AI tools → Assistant chat; needs the AI tools switch; tested against a local scripted model: `tests/server/assistant-chat.test.ts`, `tests/server/assistant-chat-review.test.ts` (review fixes: connection choice, switches mid-run, withheld arguments, readable cards with every item, repeated call ids, deactivated teachers), `tests/client/assistant-chat.test.tsx`, `e2e/assistant-chat.spec.ts`)
 - [ ] S19b trial with a real provider: a teacher uses the Assistant with a real school connection (Anthropic, OpenAI, Gemini or OpenRouter, and a local model on the school server) on fictional data; check streaming, the cards, the pseudonyms the provider received and the answers' quality (a person does it)
 - [ ] S19b on real devices: the Assistant page on a teacher's phone and the classroom computer (behind the PIN) (owner, Sare)
@@ -964,12 +964,15 @@ The administrator page saves a draft; publishing is a separate, human step. The 
 - [ ] Follow-up: consider a capability check under “Test picture generation” for the provider’s background options.
 
 **S62a AI tools on v2 and picture visibility** (D-347; THM-11)
-First version: administrators get build states and page links only. Image access and broader v2 changes remain open.
-- [ ] MCP and Assistant theme tools on v2; built-in and generated pictures visible, uploaded ones never
+External MCP clients still get build states and page links only.
+- [x] The in-app Assistant can look at built-in and eligible generated pictures when asked; uploads and refusals never leave.
+- [ ] Broader MCP theme tools on v2 and any picture visibility for external clients.
 
 **S62b Generation tools and the vision reviewer** (D-348)
 The five build tools and the Assistant’s paid confirmation card are administrator-only. The joined flow is tracked under S61.
-- [ ] Add image parts in chat and the enum-only vision reviewer; evaluate prompt templates on GPT, Claude and Gemini.
+- [x] In-memory image parts in the in-app chat, tested on all three adapter request bodies.
+- [ ] Enum-only vision reviewer.
+- [ ] Evaluate prompt templates on GPT, Claude and Gemini.
 
 **S63a Flag pictures** (D-349; THM-12)
 A Claude builder, three Claude reviews; Fable review open (`docs/design/fable-review-backlog.md`).

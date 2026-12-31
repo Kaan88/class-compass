@@ -66,7 +66,7 @@ export function geminiContents(messages: ChatMessage[]): Content[] {
   // Ids Gemini itself gave (made-up ones are never sent: Gemini would not know them).
   const providerIds = new Set(messages.flatMap((m) => (m.role === 'assistant' ? (m.toolCalls ?? []).filter((c) => !c.generatedId).map((c) => c.id) : [])));
   for (const m of messages) {
-    // Pictures (the connection test's own, S60) follow the text as inline data.
+    // Pictures follow their text as inline data; a preceding tool round's function responses come first.
     if (m.role === 'user') push('user', [...(m.content.trim() ? [{ text: wellFormed(m.content) }] : []), ...(m.images ?? []).map((i) => ({ inlineData: { mimeType: i.mimeType, data: i.bytes.toString('base64') } }))]);
     else if (m.role === 'assistant')
       push('model', [

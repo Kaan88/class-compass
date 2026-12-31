@@ -43,8 +43,13 @@ The **Assistant** page in the teacher area (see the [teacher guide](teacher.md#a
 
 Administrators can start an illustrated theme on **Admin → Themes** or ask **Admin → Assistant**. The
 Assistant shows the exact count before a paid batch; the school pays for each picture. The pictures
-take a while. The Assistant sees only status and the review link, never the pictures. Review them
-in **Look at the pictures**, then save a draft; publishing is always your click on **Admin → Themes**.
+take a while. Review them in **Look at the pictures**, then save a draft; publishing is always your
+click on **Admin → Themes**.
+
+When you ask how theme pictures look, the in-app Assistant can send built-in and generated theme
+pictures to the **chat provider**, if that model passed the picture test. Teachers can ask about their
+own builds only. Uploaded, refused and restored pictures never go to the chat provider; external AI apps
+get only status and review links. Looking does not make, save or publish pictures. Normal chat usage applies.
 
 Only the school's tested picture connection receives the picture descriptions, colours and any references
 made in the same build. It does not receive the theme key, name or description, uploads or school data. Keep names of children, staff,
@@ -150,7 +155,7 @@ Useful tools: **class_overview**, **class_report** (ask for a few sections when 
 
 **Making a theme with an assistant.** Administrators can also follow **Describe a theme on the Themes page** from the Assistant. It designs before buying anything, then asks once for the mascot and again for the remaining pictures. The paid Assistant build tools stay administrator-only, regardless of the setting for teachers to make pictures on their own builds. If you ask for a new theme in **Admin → Assistant**, it designs the colours, lettering, shapes, frames and sounds for your idea and starts a theme build with its own scene, mascot and other pictures. The built-in base only lends pictures until the build has its own. See [Making a theme with pictures](#making-a-theme-with-pictures) for confirmation and review. If pictures cannot be made now, the Assistant explains why and asks whether you'd rather wait or get a recolour.
 
-A recolour is only made when requested. It keeps the built-in pictures but can have new colours (including dark ones), lettering, shapes, frames and sounds. For a recolour the assistant can start from a complete example package (such as **harbour**) or use **export_theme** (teachers: only from an AI app, and only for built-in and enabled themes). It checks the package with **validate_theme** and uses **preview_theme** to check colour contrast and how long and loud each sound is. It can design short cues for the start of a lesson or the end of a timer. These use tones, not sound files, and follow the class volume and sound switches. The assistant cannot see the pictures or hear the sounds, so look and listen yourself in the preview. Keep school data out of the theme. The result can be saved as a draft; an administrator reviews it before enabling it on **Themes**.
+A recolour is only made when requested. It keeps the built-in pictures but can have new colours (including dark ones), lettering, shapes, frames and sounds. For a recolour the assistant can start from a complete example package (such as **harbour**) or use **export_theme** (teachers: only from an AI app, and only for built-in and enabled themes). It checks the package with **validate_theme** and uses **preview_theme** to check colour contrast and how long and loud each sound is. It can design short cues for the start of a lesson or the end of a timer. These use tones, not sound files, and follow the class volume and sound switches. The assistant cannot hear the sounds, so listen yourself in the preview and check how the recolour looks. Keep school data out of the theme. The result can be saved as a draft; an administrator reviews it before enabling it on **Themes**.
 
 ## claude.ai and Claude Desktop
 

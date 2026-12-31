@@ -567,6 +567,24 @@ export function readBuildPicture(ctx: RequestContext, input: In<typeof C.themeBu
   return bytes;
 }
 
+/** The Assistant's only reader for working pictures. Never follow a saved asset or refused thumbnail. */
+export function readBuildPictureForLook(ctx: RequestContext, id: string, picture: string): Buffer | 'uploaded' | 'missing' | 'not offered' {
+  const build = accessBuild(ctx, id);
+  const rows = picturesOf(ctx.db, id);
+  const p = rows.get(picture);
+  if (!p || !C.pictureOffered(picture, { scheme: build.packageJson.scheme ?? 'light' }) || C.poseSkipped(picture, rows.get('mascot.idle')?.choice) ||
+      p.choice === 'none' || p.choice === 'base') return 'not offered';
+  if (p.origin === 'uploaded') return 'uploaded';
+  if (p.origin === 'derived') {
+    if (picture !== STRIP) return 'not offered';
+    const scene = rows.get(SCENE);
+    if (scene?.origin === 'uploaded') return 'uploaded';
+    if (scene?.origin !== 'generated' || scene.file === scene.refusedFile || !storedPicture(ctx.config, id, scene)) return 'missing';
+  } else if (p.origin !== 'generated') return 'missing';
+  if (p.file === p.refusedFile) return 'missing';
+  return storedPicture(ctx.config, id, p) ?? 'missing';
+}
+
 export function readRefusedBuildPicture(ctx: RequestContext, input: In<typeof C.refusedBuildPicture>) {
   accessBuild(ctx, input.id, 'admin');
   const p = ctx.db.select({ file: themeBuildPictures.refusedFile }).from(themeBuildPictures).where(pictureWhere(input.id, input.picture)).get();

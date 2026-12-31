@@ -43,9 +43,15 @@ Raporlar ve zaman çizgileri ayrıca Sınıf Puanları kural ve basamak etiketle
 
 Yöneticiler **Yönetim → Temalar** sayfasında resimli tema hazırlamaya başlayabilir veya **Yönetim → Asistan**
 sayfasından isteyebilir. Asistan onay kartında kaç resim oluşturulacağını gösterir. Okul her resim için ücret
-öder. Resimlerin hazırlanması biraz sürer. Asistan resimleri değil, yalnızca durumlarını ve inceleme
-bağlantısını görür. **Resimlere bak** bağlantısından resimleri inceleyip taslak olarak kaydedin.
-Yayımlama işlemini her zaman **Yönetim → Temalar** sayfasında siz yaparsınız.
+öder. Resimlerin hazırlanması biraz sürer. **Resimlere bak** bağlantısından resimleri inceleyip taslak
+olarak kaydedin. Yayımlama işlemini her zaman **Yönetim → Temalar** sayfasında siz yaparsınız.
+
+Tema resimlerinin nasıl göründüğünü sorduğunuzda, model resim denemesini geçmişse uygulamadaki Asistan
+hazır tema resimlerini ve yapay zekâyla oluşturulan resimleri **sohbet sağlayıcısına** gönderebilir.
+Öğretmenler yalnızca kendi tema çalışmaları hakkında soru sorabilir. Yüklenen, reddedilen veya kayıtlı
+temadan geri getirilen resimler sohbet sağlayıcısına gönderilmez. Harici yapay zekâ uygulamaları yalnızca
+durum bilgisiyle inceleme bağlantılarını alır. Resimlere bakmak yeni resim oluşturmaz, bir şey kaydetmez
+veya yayımlamaz. Normal sohbet kullanımı olarak hesaplanır.
 
 Resim tarifleri, renkler ve gerekirse yalnızca bu çalışmada daha önce oluşturulan örnek resimler, okulun
 doğrulanmış resim bağlantısına gönderilir. Tema anahtarı, adı ve açıklaması, yüklenen dosyalar ve okul verileri gönderilmez.
@@ -152,7 +158,7 @@ Bunun için kişisel anahtar kullanın: giriş yaparak bağlanmak `/oauth/…` a
 
 **Asistanla tema hazırlama.** Yöneticiler Asistan'daki **Temalar sayfasında temanızı anlatın** bağlantısını da kullanabilir. Önce tasarım hazırlanır; ardından maskot ve kalan resimler ayrı ayrı onaylanır. Öğretmenlerin kendi temaları için resim yapmasına izin verilse bile Asistan'daki ücretli tema araçlarını yalnızca yöneticiler kullanabilir. **Yönetim → Asistan** sayfasında yeni bir tema istediğinizde Asistan, fikrinize uygun renkleri, yazı tiplerini, biçimleri, çerçeveleri ve sesleri tasarlar. Ardından kendine ait sahnesi, maskotu ve diğer resimleri olacak bir tema çalışması başlatır. Çalışmanın kendi resimleri hazır olana kadar, seçilen hazır temanın resimleri geçici olarak kullanılır. Onay ve inceleme adımları için [Resimli tema hazırlama](#resimli-tema-hazırlama) bölümüne bakın. O anda resim oluşturulamıyorsa Asistan nedenini açıklar ve beklemeyi mi, yoksa bir renk paketi hazırlamayı mı tercih ettiğinizi sorar.
 
-Renk paketi yalnızca istendiğinde hazırlanır. Hazır temanın resimleri değişmez; renkler, yazı tipleri, biçimler, çerçeveler ve sesler değişebilir. Koyu renkler de kullanılabilir. Asistan renk paketi için **harbour** gibi eksiksiz bir örnekten başlayabilir veya **export_theme** ile bir temayı dışa aktarabilir. Öğretmenler bu aracı yalnızca bir yapay zekâ uygulamasında, hazır ve etkin temalar için kullanabilir. Asistan paketi **validate_theme** ile denetler; **preview_theme** ile renklerin karşıtlığını, seslerin süresini ve ses düzeyini kontrol eder. Dersin başlaması veya sürenin dolması gibi anlar için kısa sesler hazırlayabilir. Bu sesler tonlardan oluşur, ses dosyası gerektirmez ve sınıfın ses ayarlarına uyar. Asistan resimleri göremez, sesleri duyamaz; bunları önizlemede kendiniz kontrol edin. Temaya okul verisi eklemeyin. Sonuç taslak olarak kaydedilebilir; bir yönetici taslağı inceleyip **Temalar** sayfasında etkinleştirebilir.
+Renk paketi yalnızca istendiğinde hazırlanır. Hazır temanın resimleri değişmez; renkler, yazı tipleri, biçimler, çerçeveler ve sesler değişebilir. Koyu renkler de kullanılabilir. Asistan renk paketi için **harbour** gibi eksiksiz bir örnekten başlayabilir veya **export_theme** ile bir temayı dışa aktarabilir. Öğretmenler bu aracı yalnızca bir yapay zekâ uygulamasında, hazır ve etkin temalar için kullanabilir. Asistan paketi **validate_theme** ile denetler; **preview_theme** ile renklerin karşıtlığını, seslerin süresini ve ses düzeyini kontrol eder. Dersin başlaması veya sürenin dolması gibi anlar için kısa sesler hazırlayabilir. Bu sesler tonlardan oluşur, ses dosyası gerektirmez ve sınıfın ses ayarlarına uyar. Asistan sesleri duyamaz; önizlemede kendiniz dinleyin ve yeni renklerin nasıl göründüğünü kontrol edin. Temaya okul verisi eklemeyin. Sonuç taslak olarak kaydedilebilir; bir yönetici taslağı inceleyip **Temalar** sayfasında etkinleştirebilir.
 
 ## claude.ai ve Claude Desktop
 

@@ -46,12 +46,10 @@ export type ChatMessage =
   | {
       role: 'user';
       content: string;
-      /**
-       * Pictures with the text (S60, D-344): only the connection test's own test picture uses this (the
-       * `vision` mark). S62b decides what else may carry pictures (built-in and generated theme pictures,
-       * never uploads); nothing stores them.
-       */
+      /** Inline pictures: the connection test or the Assistant's read-only look tool (D-348). Never stored. */
       images?: ImageInput[];
+      /** A tool's images use the provider's user role but must not start a person's turn. */
+      synthetic?: 'theme-pictures';
     }
   | {
       role: 'assistant';
