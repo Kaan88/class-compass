@@ -13,6 +13,8 @@ export type PictureStepsData = {
   id: string; version: number; maker: string | null; left: B.BuildPicturesLeft; ready: number; total: number; working: number;
   pictures: Picture[]; scheme: 'light' | 'dark';
   review: B.TeacherBuild['review']['state'];
+  lookNeedsSave?: boolean;
+  picturesOff?: boolean;
 };
 
 const IDLE = 'mascot.idle';
@@ -41,17 +43,19 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   const { mascotDone, other, confirmed } = B.guidedPictures(data.pictures, data);
   const review = data.review;
   const holdKey = `manual.${teacher ? 'teacher' : 'admin'}.${data.id}`;
-  const [manual, setManual] = useState(() => readLookTab(holdKey) === '1');
+  const [tabHold, setManual] = useState(() => readLookTab(holdKey) === '1');
+  const manual = tabHold || data.lookNeedsSave || data.picturesOff;
   const picturesStarted = data.working > 0 || data.pictures.some((picture) => picture.attempts > 0 || picture.sha);
   useLayoutEffect(() => {
-    if ((editorOpen || lookPending) && picturesStarted && review === 'making' && !manual) {
+    if ((editorOpen || lookPending) && picturesStarted && review === 'making' && !tabHold) {
       writeLookTab(holdKey, '1');
       setManual(true);
     }
-  }, [editorOpen, lookPending, picturesStarted, review, holdKey, manual]);
+  }, [editorOpen, lookPending, picturesStarted, review, holdKey, tabHold]);
   const completed = mascotDone && other.length === 0 && !data.working;
   const notSaved = t(teacher ? 'themeDesign.notSent' : 'assistantChat.flow.notSaved');
   const afterPictures = t(teacher ? 'themeDesign.teacherAutoSend' : 'themeDesign.adminAutoSave');
+  const manualNote = t(data.lookNeedsSave ? 'themeDesign.manualAfterChange' : 'themeDesign.manualAfterLook');
   const autoSave = canEdit && !manual && !editorOpen && !lookPending && !notePending && !pictureBusy && !busy && review === 'making' && completed && confirmed ? data.version : null;
 
   useEffect(() => {
@@ -88,7 +92,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   const retry = mascotDone ? other.some((p) => p.attempts > 0 || p.state === 'failed') : Boolean(mascot?.attempts || mascot?.state === 'failed');
   const settled = review === 'waiting' || review === 'published';
   const step = settled || completed ? 'stepSave' : mascotDone ? 'stepOther' : 'stepMascot';
-  const showAction = !data.working && !settled && action.length > 0;
+  const showAction = !data.picturesOff && !data.working && !settled && action.length > 0;
   const block = B.pictureLimitBlock(data.left, action.length);
   const retryBlock = B.pictureLimitBlock(data.left, other.length + 1);
   const canBuy = canEdit && !notePending && !lookPending && !pictureBusy && Boolean(data.maker) && !block;
@@ -104,7 +108,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
         state={mascot?.sha ? 'ready' : mascot?.state === 'making' || mascot?.state === 'queued' ? 'working' : mascot?.state ?? 'empty'}
         ready={data.ready} total={data.total} />
       {data.working ? <><p role="status">{t('themeDesign.pictureWork')}</p>
-        {mascotDone && review === 'making' ? <p>{manual || editorOpen ? t('themeDesign.manualAfterLook') : afterPictures}</p> : null}
+        {mascotDone && review === 'making' ? <p>{manual || editorOpen ? manualNote : afterPictures}</p> : null}
       </> : null}
       {failures.length ? <ul>{failures.map((p) => <li key={p.id}>
         <strong>{pictureLabel(t, p.id)}</strong>{p.failure && p.failure !== 'uncertain' ? `: ${t(teacher ? `themeDesign.failure.${p.failure}` : `themes.build.failure.${p.failure}`)}` : null}
@@ -114,11 +118,11 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
     {(notePending || lookPending) && !settled && (showAction || completed) ? <p role="status">
       {t(lookPending ? 'themeDesign.fixLookFirst' : 'themeDesign.saveWordsFirst')}
     </p> : null}
-    {completed && !settled && manual ? <p>{t('themeDesign.manualAfterLook')}</p> : null}
+    {completed && !settled && (tabHold || data.lookNeedsSave) ? <p>{manualNote}</p> : null}
     {showAction ? <>
       <PictureAllowance left={data.left} />
       {!data.maker || block ? <p role="status"><PictureBlock reason={!data.maker ? 'pictures' : block!} teacher={teacher} /></p> : null}
-      {mascotDone && review === 'making' ? <p>{manual || editorOpen ? t('themeDesign.manualAfterLook') : afterPictures}</p> : null}
+      {mascotDone && review === 'making' ? <p>{manual || editorOpen ? manualNote : afterPictures}</p> : null}
       <div className="cc-row"><Button variant="primary" isPending={busy} isDisabled={!canBuy} onPress={() => buy(action)}>
         {t(retry ? action.length === 1 ? 'themeDesign.retryOne' : 'themeDesign.retryPictures' :
           mascotDone ? action.length === 1 ? 'themeDesign.buyOtherOne' : 'themeDesign.buyOther' : 'themeDesign.buyMascot', { count: action.length })}

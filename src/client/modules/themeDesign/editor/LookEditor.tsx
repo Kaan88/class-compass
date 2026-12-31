@@ -15,6 +15,7 @@ import { Button } from '../../../ui/Button.tsx';
 import { InlineConfirm, InlineConfirmButton } from '../../../ui/InlineConfirm.tsx';
 import { pictureLabel } from '../ThemeStages.tsx';
 import { editorFloatPictures, EditorPreview, useEditorDefinition, type EditorArt } from './EditorPreview.tsx';
+import { luminance, parseHex } from '../../../../shared/themePackage/wcag.ts';
 import { ColorField } from './ColorField.tsx';
 import { LookField, numberBounds, Pin, type FieldProps } from './LookFields.tsx';
 import { BoxControls, MoveControls, SoundControls } from './SoundAndMotion.tsx';
@@ -103,6 +104,7 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
   const [floats, setFloats] = useState(false);
   const [motionNote, setMotionNote] = useState('');
   const [darkAsk, setDarkAsk] = useState(false);
+  const [schemeBlocked, setSchemeBlocked] = useState<'light' | 'dark' | null>(null);
   const schemeField = useRef<HTMLSelectElement>(null);
   const [revisionNotice, setRevisionNotice] = useState(false);
   const frame = useRef<number | null>(null);
@@ -183,8 +185,9 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
     setLive(null);
     setDragging(false);
   };
-  const switchScheme = (scheme: 'light' | 'dark') => {
+  const switchScheme = (scheme: 'light' | 'dark', releaseText = false) => {
     clearColorGesture();
+    setSchemeBlocked(null);
     const source = parsePalette(preview);
     if (!source.success) { set('scheme', scheme); return; }
     const prior = priorPalette(paletteKey, source.data, scheme);
@@ -195,7 +198,14 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
       draftState.change({ look: heldColors({ ...look, ...prior, scheme: prior.scheme }), pins: [...new Set([...pins, 'scheme'])] });
       return;
     }
-    const result = deriveThemePalette(source.data, {}, keptColors(source.data, pins), scheme);
+    const nextPins = releaseText ? pins.filter((pin) => pin !== 'colors.text') : pins;
+    const result = deriveThemePalette(source.data, {}, keptColors(source.data, nextPins), scheme);
+    const pageLight = luminance(parseHex(result.colors.bg));
+    if (scheme === 'dark' ? pageLight > 0.5 : pageLight < 0.18) {
+      setSchemeBlocked(scheme);
+      setOffer(null);
+      return;
+    }
     const requested = { ...look, scheme, colors: { ...result.colors,
       ...Object.fromEntries(result.adjustments.map(({ token, requested }) => [token, requested])) } };
     const replacement = Object.fromEntries(result.adjustments.map(({ token }) => [token, result.colors[token]]));
@@ -203,7 +213,7 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
     setProposal(null);
     setRevisionNotice(false);
     if (!issues.length) keepPalette(paletteKey, source.data, requested);
-    draftState.change({ look: heldColors(requested), pins: [...new Set([...pins, 'scheme'])] });
+    draftState.change({ look: heldColors(requested), pins: [...new Set([...nextPins, 'scheme'])] });
     setOffer(issues.length ? { token: null, issues,
       choices: result.issues.length ? [] : [{ replacement, look: { ...requested, colors: result.colors } }] } : null);
   };
@@ -397,6 +407,15 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
                 switchScheme('dark');
                 schemeField.current?.focus();
               }} onCancel={() => { setDarkAsk(false); schemeField.current?.focus(); }} /> : null}
+            {schemeBlocked ? <div className="cc-stack">
+              <p>{t(pins.includes('colors.text') ? 'lookEditor.schemeTextHeld' : 'lookEditor.schemeHeld', {
+                scheme: t(schemeBlocked === 'dark' ? 'themeDesign.dark' : 'themeDesign.light'),
+              })}</p>
+              {pins.includes('colors.text') ? <div><Button onPress={() => {
+                switchScheme(schemeBlocked, true);
+                schemeField.current?.focus();
+              }}>{t('lookEditor.releaseSchemeText')}</Button></div> : null}
+            </div> : null}
             <Pin path="scheme" {...fields} />
             <div className="cc-look-fields">{MAIN_COLORS.map((token) => colorField(token, true))}</div>
             {offer?.token === null ? showOffer(offer) : null}

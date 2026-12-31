@@ -17,13 +17,15 @@ import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { PictureSteps, type PictureStepsData } from '../../src/client/modules/themeDesign/PictureSteps.tsx';
 import { separateSendButton } from '../../src/client/modules/themeDesign/TeacherThemes.tsx';
 import type { TeacherBuild } from '../../src/shared/contracts/themeBuilds.ts';
+import { EditLook } from '../../src/client/modules/themeDesign/EditLook.tsx';
+import { useState } from 'react';
 import { ColorField } from '../../src/client/modules/themeDesign/editor/ColorField.tsx';
 import { editorFloatPictures } from '../../src/client/modules/themeDesign/editor/EditorPreview.tsx';
 import { LookField } from '../../src/client/modules/themeDesign/editor/LookFields.tsx';
 import LookEditor from '../../src/client/modules/themeDesign/editor/LookEditor.tsx';
 import { WordsPanel } from '../../src/client/modules/themeDesign/editor/WordsPanel.tsx';
 import { prepareDraft } from '../../src/client/modules/themeDesign/editor/prepareDraft.ts';
-import { atPath, setAtPath, type SavedLook } from '../../src/client/modules/themeDesign/editor/draft.ts';
+import { atPath, keepDraft, readDraft, setAtPath, type SavedLook } from '../../src/client/modules/themeDesign/editor/draft.ts';
 
 const fixture = ThemePackage.parse(JSON.parse(readFileSync('docs/examples/harbour.theme.json', 'utf8')));
 const look = lookSettings(fixture);
@@ -261,8 +263,8 @@ describe('Look editor review walk-throughs', () => {
       review: 'making', ready: 1, total: 2, left: { today: 10, month: 10, build: 10 },
       pictures: [{ id: 'mascot.idle', choice: 'own', sha: 'a'.repeat(64), state: 'ready', attempts: 1, failure: null },
         { id: 'pattern', choice: 'own', sha: 'b'.repeat(64), state: 'ready', attempts: 1, failure: null }] };
-    const steps = (editorOpen: boolean, lookPending: boolean, working: number) => <I18nProvider locale="en">
-      <PictureSteps data={{ ...data, working, version: working ? 1 : 2 }} editorOpen={editorOpen} lookPending={lookPending}
+    const steps = (editorOpen: boolean, lookPending: boolean, working: number, lookNeedsSave = false) => <I18nProvider locale="en">
+      <PictureSteps data={{ ...data, working, lookNeedsSave, version: working ? 1 : 2 }} editorOpen={editorOpen} lookPending={lookPending}
         teacher={teacher} pictureUrl={() => ''} queue={vi.fn()} save={save} refresh={vi.fn()} />
     </I18nProvider>;
     const first = render(steps(true, true, 1));
@@ -279,7 +281,55 @@ describe('Look editor review walk-throughs', () => {
     expect(save).not.toHaveBeenCalled();
     fireEvent.click(button(teacher ? en['themeDesign.send'] : en['themes.import.saveDraft']));
     expect(save).toHaveBeenCalledExactlyOnceWith(2);
+    cleanup();
+    save.mockClear();
+    sessionStorage.clear();
+    render(steps(false, false, 0, true));
+    expect(screen.getByText(en['themeDesign.manualAfterChange'])).toBeTruthy();
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(button(teacher ? en['themeDesign.send'] : en['themes.import.saveDraft']));
+    expect(save).toHaveBeenCalledExactlyOnceWith(2);
   });
+});
+
+it('THM-15: trailing spaces and line breaks leave saved actions enabled, a real edit disables them at once', async () => {
+  const Work = () => {
+    const [pending, setPending] = useState(false);
+    return <><EditLook role="teacher" kind="build" id={id} startOpen onPending={setPending} />
+      <button disabled={pending}>Send</button><button disabled={pending}>Make pictures</button></>;
+  };
+  render(<QueryClientProvider client={qc()}><I18nProvider locale="en"><Work /></I18nProvider></QueryClientProvider>);
+  await screen.findByTestId('theme-editor-preview');
+  fireEvent.click(button('Name'));
+  const actionNames = [en['lookEditor.close'], 'Send', 'Make pictures'];
+  enter(en['lookEditor.field.description.en'], 'Paper stars');
+  for (const action of actionNames) expect(button(action).matches(':disabled')).toBe(true);
+  await savedField('description.en', 'Paper stars');
+  for (const value of ['Paper stars ', 'Paper stars\n']) {
+    enter(en['lookEditor.field.description.en'], value);
+    expect(screen.getByTestId('theme-look-status').textContent).toBe(en['common.saved']);
+    for (const action of actionNames) expect(button(action).matches(':disabled')).toBe(false);
+  }
+});
+
+it('THM-15: a cleared optional field survives storage beside an unfinished edit', () => {
+  const base = { look: setAtPath(look, 'description', { en: 'Paper stars', tr: 'Kâğıt yıldızlar' }), pins: [] };
+  const draft = { ...base, look: setAtPath(setAtPath(base.look, 'description', undefined), 'name.en', '') };
+  keepDraft('cc-look.optional', { version: 1, base, draft, committed: base });
+  const recovered = readDraft('cc-look.optional');
+  expect(recovered?.draft.look.name.en).toBe('');
+  expect(recovered?.draft.look.description).toBeUndefined();
+});
+
+it('THM-15: a pinned dark text colour cannot silently turn Dark into a white page', async () => {
+  saved = { ...saved, pins: ['colors.text'] };
+  await mount();
+  enter(en['lookEditor.field.scheme'], 'dark');
+  expect(screen.getByText(en['lookEditor.schemeTextHeld'].replace('{scheme}', en['themeDesign.dark']))).toBeTruthy();
+  expect(saved.look.scheme ?? 'light').toBe('light');
+  fireEvent.click(button(en['lookEditor.releaseSchemeText']));
+  await savedField('scheme', 'dark');
+  expect(saved.pins).not.toContain('colors.text');
 });
 
 it('7,20: the native picker keeps alpha on preview and commit, and blur ends a drag', () => {
@@ -303,7 +353,7 @@ it('9,10,14,16,21,22: edits nested values with focus, picture-slot identity and 
   fireEvent.change(controls.getByLabelText(en['lookEditor.field.amp']), { target: { value: '5' } });
   await savedField('outline.amp', 5);
   expect(saved.pins).toEqual(['outline.amp']);
-  const release = screen.getAllByRole('button', { name: /Let this setting change/u })[0]!;
+  const release = screen.getAllByRole('button', { name: /Let this change:/u })[0]!;
   release.focus();
   fireEvent.click(release);
   await waitFor(() => expect(document.activeElement?.tagName).not.toBe('BODY'));
@@ -334,6 +384,20 @@ it('9,10,14,16,21,22: edits nested values with focus, picture-slot identity and 
   fireEvent.change(picker, { target: { value: '#eeccee' } });
   expect(set.mock.calls[0]?.[0]).toBe('artPalette');
   expect(set.mock.calls[0]?.[1]?.[0]).toBe('#eeccee');
+});
+
+it.each([['en', en], ['tr', tr]] as const)('THM-15: visible action text starts the accessible name in %s', (locale, words) => {
+  render(<I18nProvider locale={locale}><LookField path="artPalette"
+    look={setAtPath(look, 'artPalette', Array(6).fill('#332233'))} defaults={look}
+    set={vi.fn()} pins={['artPalette']} release={vi.fn()} issue={() => null} /></I18nProvider>);
+  for (const [visible, accessible] of [
+    [words['lookEditor.release'], words['lookEditor.releaseLabel'].replace('{label}', words['lookEditor.field.artPalette'])],
+    [words['lookEditor.moveUp'], words['lookEditor.moveUpNumber'].replace('{number}', '2')],
+    [words['lookEditor.remove'], words['lookEditor.removeNumber'].replace('{number}', '2')],
+  ] as const) {
+    expect(accessible.startsWith(visible)).toBe(true);
+    expect(button(accessible).textContent).toBe(visible);
+  }
 });
 
 it('18,19,25: dismisses a proposal across reload and words use the chat gate, not the pictures gate', async () => {
@@ -374,6 +438,11 @@ it('23: only the guided Send is offered on a returned build with finished pictur
   };
   expect(separateSendButton(build)).toBe(false);
   expect(separateSendButton({ ...build, pictures: [] })).toBe(true);
+  const partial: typeof build = { ...build, review: { state: 'making' }, pictures: [
+    ...build.pictures, { id: 'pattern', choice: 'base', sha: null, state: 'empty', attempts: 0, failure: null, note: '' },
+  ] };
+  expect(separateSendButton(partial)).toBe(false);
+  expect(separateSendButton(partial, true)).toBe(true);
 });
 
 it('11: returned-theme copy points to changing the look in both languages', () => {

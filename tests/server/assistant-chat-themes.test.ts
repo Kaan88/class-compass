@@ -1380,10 +1380,20 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
             expect((await ok(s.admin.post(flow + '/save', { version: retained.version }))).saved).toBe(false);
             saveInput = { version: retained.version, acceptFallback: true };
           }
+          if (!queueRefused) {
+            const lookUrl = `${buildRoute}/${buildId}/look`;
+            const initialLook = await ok(s.admin.get(lookUrl));
+            await ok(s.admin.patch(lookUrl, { version: initialLook.version, edit: { kind: 'set',
+              look: { ...initialLook.look, patternOpacity: initialLook.look.patternOpacity === 0.11 ? 0.1 : 0.11 } } }));
+            const changed = await read();
+            expect(changed).toMatchObject({ save: 'manual', lookNeedsSave: true });
+            expect(await ok(s.admin.post(flow + '/save', { version: changed.version, automatic: true }))).toEqual({ saved: false });
+            saveInput = { version: changed.version, acceptFallback: false };
+          }
           const spent = account();
           await Promise.all([ok(s.admin.post(flow + '/save', saveInput)), ok(s.admin.post(flow + '/save', saveInput))]);
           expect(account()).toBe(spent);
-          expect(await read()).toMatchObject({ save: 'saved' });
+          expect(await read()).toMatchObject({ save: 'saved', lookNeedsSave: false });
           const adminTheme = `/api/admin/themes/${key}`;
           expect((await ok(s.admin.get(adminTheme))).summary).toMatchObject({ revision: 1, status: 'draft', publishedRevision: null });
           await ok(s.admin.post(`${buildRoute}/${buildId}/save`, {}));

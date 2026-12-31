@@ -209,6 +209,7 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
     total: counted.length, package: pkg, texts: C.BuildTexts.parse(texts), pictures: slots, used,
     limit: connectionSettings(ctx.db).pictureBuildLimit, left: pictureAllowance(ctx, used, true),
     maker: ready.ready && canMake ? makerTag(ready) : null,
+    lookNeedsSave: texts.lookHistory?.byHand === true,
   };
 }
 
@@ -406,7 +407,7 @@ export function changeBuildLook(ctx: RequestContext, input: { id: string; versio
     if (waiting(ctx, row)) throw conflict('Wait for the review before changing the look', { reason: 'THEME_LOOK_WAITING' });
     const { next, history } = revisedLook(ctx.db, lookSettings(row.packageJson), row.textsJson.lookHistory, input.edit, manual);
     if (!history) return;
-    bump(ctx, row.id, { packageJson: withLook(row.packageJson, next), textsJson: { ...row.textsJson, lookHistory: { ...history, dirty: true } } });
+    bump(ctx, row.id, { packageJson: withLook(row.packageJson, next), textsJson: { ...row.textsJson, lookHistory: { ...history, dirty: true, byHand: true } } });
     logChange(ctx, row.id, 'look');
   });
   return buildLook(ctx, input);
@@ -835,7 +836,7 @@ export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.sav
   }
   const theme = saveBundleDraft(ctx, { ...pkg, key }, report, assets.map((a) => ({ ...a, origin: origins.get(a.id) })), expected, (saved) => {
     bump(ctx, build.id, { key, packageJson: { ...build.packageJson, key }, savedRevision: saved.revision,
-      ...(history ? { textsJson: { ...build.textsJson, lookHistory: { ...history, dirty: false } } } : {}) });
+      ...(history ? { textsJson: { ...build.textsJson, lookHistory: { ...history, dirty: false, byHand: false } } } : {}) });
     logChange(ctx, build.id, 'save', { revision: saved.revision });
   });
   return { theme, report };

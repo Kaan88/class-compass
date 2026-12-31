@@ -85,7 +85,8 @@ export function useLookDraft(target: Target, starter: SavedLook, storageKey: str
     setDraft(value);
     setProblem(null);
     persist(base, value);
-    onPending?.(!sameSnapshot(base, value));
+    const { snapshot, blocked: remaining } = prepareDraft(base, value, [...kept.keys()]);
+    onPending?.(busy.current || Boolean(latest.current.conflict) || !sameSnapshot(base, snapshot) || remaining.length > 0);
   };
 
   const receive = useCallback((next: SavedLook, sent?: Snapshot) => {

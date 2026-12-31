@@ -6,6 +6,7 @@ import { picturesAvailable, type TeacherBuild, type ThemeBuild } from '../../../
 import { LookPreview } from './LookPreview.tsx';
 import { EditLook } from './EditLook.tsx';
 import { StartChoices } from './StartChoices.tsx';
+import { availabilityKey, useDesignAvailability } from './useDesignAvailability.ts';
 import { pickText } from '../../../shared/i18n/index.ts';
 import { call } from '../../lib/api.ts';
 import { reasonOf } from '../../lib/errors.ts';
@@ -21,14 +22,7 @@ type Words = z.infer<typeof D.teacherDesign.input>;
 type Job = z.infer<typeof D.teacherDesignResult.output>;
 const blank: Words = { description: '', scheme: 'light' };
 const wordsKey = (role: Role, build?: string) => ['sensitive', 'theme-design-words', role, build ?? null];
-const availabilityKey = (role: Role) => ['sensitive', 'theme-design-availability', role];
 const jobKey = (role: Role, id: string | null) => ['sensitive', 'theme-design-job', role, id];
-
-export function useDesignAvailability(role: Role, enabled = true) {
-  return useQuery({ queryKey: availabilityKey(role), enabled, retry: false,
-    refetchInterval: (q) => q.state.error ? 6000 : false,
-    queryFn: () => role === 'admin' ? call(D.adminDesignAvailability, {}) : call(D.teacherDesignAvailability, {}) });
-}
 
 export function DesignPanel({ role, onCancel, onStarted, onOpenBuild, more, redesignOf }: {
   role: Role;

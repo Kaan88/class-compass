@@ -1022,7 +1022,7 @@ it('THM-9: the switch gates requests; own build and picture responses are allow-
   expect(hooks.picture).not.toHaveBeenCalled();
   await switchPictures(true);
   const own = await get(b.id);
-  expect(Object.keys(own).sort()).toEqual(['createdAt', 'id', 'left', 'look', 'maker', 'name', 'pictures', 'ready', 'review', 'total', 'updatedAt', 'used', 'version', 'working']);
+  expect(Object.keys(own).sort()).toEqual(['createdAt', 'id', 'left', 'look', 'lookNeedsSave', 'maker', 'name', 'pictures', 'ready', 'review', 'total', 'updatedAt', 'used', 'version', 'working']);
   expect(Object.keys(own.pictures[0]).sort()).toEqual(['attempts', 'choice', 'failure', 'id', 'note', 'sha', 'state']);
   expect((await ok(school.admin.get(ADMIN))).builds[0].ownerName).toBe(school.ayse.displayName);
   const op = randomUUID();

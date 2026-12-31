@@ -222,6 +222,7 @@ export const assistantThemeFlow = endpoint({
     failures: z.array(z.object({ name: z.string(), reason: z.string().nullable(), charged: z.boolean(), repeated: z.boolean() })),
     saveWithFallback: z.object({ basePictures: z.array(z.string()), restingPictures: z.array(z.string()) }).nullable(),
     saveWarnings: z.array(z.string()),
+    lookNeedsSave: z.boolean().optional(),
     actions: z.array(z.object({ kind: ThemeFlowBatch, pictures: z.array(BuildPictureId), names: z.array(z.string()), prompts: z.array(z.string().nullable()) })),
     save: z.enum(['waiting', 'ready', 'manual', 'saved', 'blocked']),
   }),
@@ -235,7 +236,7 @@ export const makeAssistantThemePictures = endpoint({
 });
 export const saveAssistantTheme = endpoint({
   method: 'POST', path: '/api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build/save',
-  access: 'admin', background: true, input: ThemeFlowCall.extend({ version: z.number().int(), acceptFallback: z.boolean().optional() }),
+  access: 'admin', background: true, input: ThemeFlowCall.extend({ version: z.number().int(), acceptFallback: z.boolean().optional(), automatic: z.boolean().optional() }),
   output: z.object({ saved: z.boolean() }),
 });
 export const cancelAssistantRun = endpoint({ method: 'POST', path: '/api/teacher/assistant-chat/runs/:runId/cancel', access: 'account', input: z.object({ runId: Id }), output: Ok });

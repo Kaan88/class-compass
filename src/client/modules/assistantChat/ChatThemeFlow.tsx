@@ -40,7 +40,7 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
     if (saveVersion === null || attemptedSave.current === saveVersion) return;
     attemptedSave.current = saveVersion;
     let mounted = true;
-    void call(C.saveAssistantTheme, { chatId, messageId, callId, version: saveVersion }).then(
+    void call(C.saveAssistantTheme, { chatId, messageId, callId, version: saveVersion, automatic: true }).then(
       (result) => { if (mounted) setSaveBlocked(!result.saved); },
       () => { if (mounted) setSaveBlocked(true); },
     ).finally(() => { if (mounted) void refetch(); });
@@ -143,7 +143,8 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
               {!data.working && data.save === "waiting" && (!data.maker || batchBlock) ? (
                 <p>{!data.maker ? t("assistantChat.flow.makerUnavailable") : <PictureBlock reason={batchBlock!} />}</p>
               ) : null}
-              {data.actions.some((a) => a.kind === "other") || data.working > 0 && data.image ? <p>{t("assistantChat.flow.autoSave")}</p> : null}
+              {data.lookNeedsSave ? <p>{t("themeDesign.manualAfterChange")}</p>
+                : data.actions.some((a) => a.kind === "other") || data.working > 0 && data.image ? <p>{t("assistantChat.flow.autoSave")}</p> : null}
               {fallback ? (
                 <div id={fallbackId}>
                   <p>{fallback.basePictures.length ? t(fallback.basePictures.length === 1 ? "assistantChat.flow.basePicturesOne" : "assistantChat.flow.basePictures",

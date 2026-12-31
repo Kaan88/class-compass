@@ -159,8 +159,9 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   const onlyFailures = missing.length > 0 && missing.every((p) =>
     p.state === 'failed' || p.id === 'scene.strip' && scene?.state === 'failed');
   const save = b.key !== quote.key ? 'blocked' : b.savedRevision !== null ? 'saved'
-    : !b.working && !missing.length && quote.autoSave ? 'ready'
-      : !b.working && !missing.length && idle?.choice === 'none' && !idle.sha ? 'manual' : 'waiting';
+    : !b.working && !missing.length && b.lookNeedsSave ? 'manual'
+      : !b.working && !missing.length && quote.autoSave ? 'ready'
+        : !b.working && !missing.length && idle?.choice === 'none' && !idle.sha ? 'manual' : 'waiting';
   let saveWithFallback: FlowView['saveWithFallback'] = null;
   if (save === 'waiting' && !b.working && onlyFailures && mascot === 'ready' && idle?.choice === 'own') {
     const plan = B.buildMascotPlan((id) => offered.some((p) => p.id === id && p.choice === 'own' && p.sha));
@@ -180,7 +181,7 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   actions.sort((a, b) => Number(a.kind === 'mascot') - Number(b.kind === 'mascot'));
   const pkg = ThemePackage.safeParse(b.package);
   return { version: b.version, maker: b.maker, left: b.left, look: pkg.success ? themeLook(pkg.data) : undefined, mascot, image, ready: b.ready, total: b.total, working: b.working, otherNeeded: other.length,
-    missing: missing.map((p) => label(p.id)), failures, actions, save, saveWithFallback,
+    missing: missing.map((p) => label(p.id)), failures, actions, save, saveWithFallback, lookNeedsSave: b.lookNeedsSave,
     uncertain: failed.filter((p) => p.failure === 'uncertain').map((p) => label(p.id)),
     saveWarnings: save === 'saved' ? savedWarnings(ctx, b) : [] };
 }
@@ -222,12 +223,13 @@ export async function saveThemeFlow(ctx: RequestContext, input: z.infer<typeof C
   if (view.save === 'saved') return { saved: true };
   const row = buildSaveState(ctx.db, id);
   if (row?.savedRevision != null && row.key === quote.key) return { saved: true };
-  const allowed = input.acceptFallback ? view.saveWithFallback !== null : view.save === 'ready' || view.save === 'manual';
+  const allowed = input.automatic ? view.save === 'ready'
+    : input.acceptFallback ? view.saveWithFallback !== null : view.save === 'ready' || view.save === 'manual';
   if (!allowed || view.version !== input.version || row?.version !== view.version) return { saved: false };
   // No replacement argument, only the first save. If two tabs race during bundling, the service's
   // version check inhibits the later write. If another draft already exists it cannot be replaced.
   try {
-    const result = await saveThemeBuild(ctx, { id });
+    const result = await saveThemeBuild(ctx, { id, version: input.version });
     return { saved: !!result.theme };
   } catch (error) {
     if (!(error instanceof AppError) || error.code !== 'CONFLICT') throw error;

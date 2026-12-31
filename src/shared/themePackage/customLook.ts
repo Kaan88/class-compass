@@ -22,6 +22,8 @@ export type LookHistory = {
   originalLocks?: string[];
   // Present only for a build working copy that has unsaved look changes.
   dirty?: boolean;
+  // A person changed the look on the page since the last save, so only a press may save or send it.
+  byHand?: boolean;
 };
 export const LOOK_FIELDS = Object.keys(LookSettings.shape) as (keyof LookSettings)[];
 export const OPTIONAL_LOOK_FIELDS = ['scheme', 'stickerRim', 'artPalette', 'ambient', 'illustrationMascots', 'sets', 'level', 'outline'] as const satisfies readonly (keyof LookSettings)[];

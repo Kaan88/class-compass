@@ -6,7 +6,7 @@ export type SavedLook = z.infer<typeof LookState>;
 export type EditInput = z.infer<typeof LookEdit>;
 const Snapshot = z.object({ look: LookSettings, pins: z.array(LookPath) });
 export type Snapshot = z.infer<typeof Snapshot>;
-const Raw = z.array(z.object({ path: LookPath, value: z.unknown() })).max(256);
+const Raw = z.array(z.object({ path: LookPath, value: z.unknown().optional() })).max(256);
 const Stored = z.object({ version: z.number(), base: Snapshot, draft: Snapshot, raw: Raw.optional() });
 export type Pending = Omit<z.infer<typeof Stored>, 'raw'> & { committed?: Snapshot | undefined };
 

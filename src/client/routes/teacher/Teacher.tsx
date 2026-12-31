@@ -14,7 +14,7 @@ import { Alert, EmptyState } from '../../ui/Feedback.tsx';
 import { Select, TextField } from '../../ui/Fields.tsx';
 import { allTeacherPages, pageAvailable, setupPages, todayPages } from '../../modules/registry.ts';
 import type { TeacherPage, TeacherPageSearch } from '../../modules/types.ts';
-import { useDesignAvailability } from '../../modules/themeDesign/DesignPanel.tsx';
+import { useDesignAvailability } from '../../modules/themeDesign/useDesignAvailability.ts';
 import { Bell } from '../../modules/notifications/Bell.tsx';
 import { IconBoard, IconSliders } from '../../ui/icons.tsx';
 import { Mascot } from '../../ui/Mascot.tsx';

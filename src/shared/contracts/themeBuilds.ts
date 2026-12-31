@@ -158,6 +158,7 @@ export const pictureOffered = (picture: string, look: { scheme: 'light' | 'dark'
 
 const TeacherReviewState = z.enum(['making', 'waiting', 'published', 'declined', 'superseded', 'returned']);
 export const ThemeBuild = ThemeBuildSummary.extend({
+  lookNeedsSave: z.boolean().optional(),
   teacherReview: TeacherReviewState.optional(),
   ownerName: z.string().nullable().optional().meta(pii('staffName')),
   teacherOwned: z.literal(true).optional(),
@@ -280,6 +281,7 @@ export function guidedPictures<T extends WorkPicture>(pictures: T[], look: { sch
 }
 
 export const TeacherBuild = TeacherBuildSummary.extend({
+  lookNeedsSave: z.boolean().optional(),
   savedOwnMascot: z.boolean().optional(),
   look: ThemeLook,
   pictures: z.array(BuildPicture.pick({ id: true, state: true, sha: true, failure: true, choice: true, attempts: true, note: true })),
