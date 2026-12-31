@@ -12,7 +12,7 @@ import { useI18n } from '../../lib/i18n.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
 import { Select, TextArea, TextField } from '../../ui/Fields.tsx';
-import { PictureAllowance, ThemeStepHeading } from './ThemeStages.tsx';
+import { PictureAllowance, PictureBlock, ThemeStepHeading } from './ThemeStages.tsx';
 
 type Role = 'admin' | 'teacher';
 type Words = z.infer<typeof D.teacherDesign.input>;
@@ -142,7 +142,7 @@ export function DesignPanel({ role, onCancel, onStarted, onOpenBuild, more, rede
       <LookPreview look={data.preview} />
       <PictureAllowance left={data.left} />
       <p>{t('themeDesign.needsPictures', { count: data.needed })}</p>
-      {data.blocked ? <p role="status">{t(`themeDesign.blocked.${data.blocked}`)}</p> : null}
+      {data.blocked ? <p role="status"><PictureBlock reason={data.blocked} teacher={role === 'teacher'} /></p> : null}
       <div className="cc-row">
         <Button variant="primary" isPending={busy} isDisabled={!data.maker || Boolean(data.blocked) || picturesAvailable(data.left) < (data.needed ?? 1) || result.isError}
           onPress={() => void submit(data)}>{t('themeDesign.buyMascot')}</Button>

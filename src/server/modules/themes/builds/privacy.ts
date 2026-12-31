@@ -13,10 +13,11 @@ const CLASS_CODE = /(?<![\p{L}\p{M}\p{N}])(\p{N}+)[\s/\p{Pd}]*(\p{L})(?![\p{L}\p
 const classCode = (digits: string, letter: string) => digits + foldSameLength(letter);
 const normal = (s: string) => s.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/[‘’ʼ]/gu, "'");
 // In a design, a lone class label only counts in an explicit class reference.
-const CLASS_END = "(?:l[ea]r)?(?:[iu]|s[iu]|[iu]m[iu]?z|[iu]n[iu]?z)?(?:n|y)?(?:[iu]n?|[ea]|[dt][ea]n?|l[ea])?";
-const CLASS_WORD = new RegExp("^(?:class(?:es)?|sinif|sube)" + CLASS_END + "$", 'u');
+const CLASS_END = '(?:l[ea]r)?(?:[iu]|s[iu]|[iu]m(?:[iu]z)?|[iu]n(?:[iu]z)?)?(?:[ny]?(?:[iu]n?|[ea]|[dt][ea]n?|l[ea]))?';
+const ENGLISH_CLASS = /^class(?:es)?$/u;
+const CLASS_WORD = new RegExp('^(?:class(?:es)?|(?:sinif|sube)' + CLASS_END + ')$', 'u');
 const CLASS_SUFFIX = new RegExp('^(?:' + CLASS_END + ')$', 'u');
-const CLASS_GAP = /^[\s\p{Pd}'"\p{Pi}\p{Pf}]*$/u;
+const CLASS_GAP = /^[\s\p{Pd}'"\p{Pi}\p{Pf}\p{Ps}\p{Pe}:]*$/u;
 function hasShortClass(value: string, labels: ReadonlySet<string>) {
   if (!labels.size) return false;
   const folded = foldSameLength(value);
@@ -29,7 +30,9 @@ function hasShortClass(value: string, labels: ReadonlySet<string>) {
     if (!following) return false;
     const matches = (next: string) => isLabel ? CLASS_WORD.test(next) : labels.has(next);
     const gap = folded.slice(end, following.index);
-    if (CLASS_GAP.test(gap) && matches(following[0])) return true;
+    // Bare English "a class" is an article, not a class label. Punctuation makes it explicit.
+    const article = isLabel && word === 'a' && /^\s+$/u.test(gap) && ENGLISH_CLASS.test(following[0]);
+    if (!article && CLASS_GAP.test(gap) && matches(following[0])) return true;
     const afterSuffix = words[i + 2];
     return gap === "'" && (isLabel ? CASE_END : CLASS_SUFFIX).test(following[0]) &&
       Boolean(afterSuffix && matches(afterSuffix[0]) &&

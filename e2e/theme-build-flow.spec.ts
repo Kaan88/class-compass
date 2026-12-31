@@ -606,7 +606,13 @@ for (const locale of ['en', 'tr'] as const) {
       maker.releaseBulk();
       await expect(steps.getByRole('img')).toBeVisible({ timeout: 25_000 });
       await expect(button(steps, words['themeDesign.retryMascot'])).toBeDisabled();
-      await expect(steps.getByText(words['themeDesign.remakeNeedsRoom'], { exact: false })).toBeVisible();
+      const remakeReason = steps.getByText(words['themeDesign.remakeNeedsRoom'], { exact: false });
+      await expect(remakeReason).toBeVisible();
+      if (t.viewportSize()?.width === 1366) {
+        const remake = await button(steps, words['themeDesign.retryMascot']).boundingBox();
+        const reason = await remakeReason.boundingBox();
+        expect(remake!.width).toBeLessThan(reason!.width);
+      }
       await expect(t.locator('summary').filter({ hasText: words['themeDesign.editPictures'] })).toBeVisible();
       await shot(t, 'teacher-mascot-and-other-quote');
       expect(maker.calls).toHaveLength(1);

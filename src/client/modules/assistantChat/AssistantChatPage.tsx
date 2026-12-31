@@ -77,7 +77,7 @@ import { ChatMarkdown, UserText } from "./ChatMarkdown.tsx";
 import { ChatThemePreview } from "./ChatThemePreview.tsx";
 import { ChatThemeFlow } from "./ChatThemeFlow.tsx";
 import { LookPreview } from "../themeDesign/LookPreview.tsx";
-import { PictureAllowance } from "../themeDesign/ThemeStages.tsx";
+import { PictureAllowance, PictureBlock } from "../themeDesign/ThemeStages.tsx";
 
 const BASE = ["sensitive", "assistant-chat"] as const;
 const STATUS_KEY = [...BASE, "status"] as const;
@@ -1237,7 +1237,7 @@ function ChangeCard({ call: c }: { call: AssistantCallView }) {
           {c.pictureCount !== undefined ? (
             <>
               {c.pictureLeft ? <PictureAllowance left={c.pictureLeft} /> : null}
-              {c.pictureLimited && c.pictureLeft ? <p>{t(`themeDesign.blocked.${pictureLimitBlock(c.pictureLeft, c.pictureCount) ?? "build"}`)}</p> : null}
+              {c.pictureLimited && c.pictureLeft ? <p><PictureBlock reason={pictureLimitBlock(c.pictureLeft, c.pictureCount) ?? "build"} /></p> : null}
               {c.pictureWaiting ? <p style={{ margin: 0 }}>{t("themes.build.idleFirst")}</p> : null}
             </>
           ) : null}

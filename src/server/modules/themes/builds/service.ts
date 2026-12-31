@@ -181,7 +181,9 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
       note: p.note, prompt, reference, referenceKey: referenceKey(quotedReference), withAnchor, attempts: j?.attempts ?? 0,
     };
   });
-  const counted = slots.filter((p) => !C.DERIVED_PICTURES.includes(p.id) && C.pictureOffered(p.id, look) && p.choice !== 'none');
+  const skipPoses = slots.some((p) => p.id === 'mascot.idle' && p.choice === 'none');
+  const counted = slots.filter((p) => !C.DERIVED_PICTURES.includes(p.id) && C.pictureOffered(p.id, look) &&
+    p.choice !== 'none' && !(skipPoses && p.id.startsWith('mascot.')));
   return {
     id, key: row.key, name: pkg.name, version: row.version, createdAt: row.createdAt, updatedAt: row.updatedAt, savedRevision: row.savedRevision,
     ready: counted.filter((p) => p.sha !== null).length,
@@ -588,10 +590,7 @@ async function buildBundle(ctx: RequestContext, build: Build) {
     const bytes = p.choice === 'none' || p.choice === 'base' ? null : storedPicture(ctx.config, build.id, p);
     return [id, { choice: p.choice === 'none' || p.choice === 'base' ? p.choice : bytes ? 'own' : 'base', bytes, origin: p.origin }] as const;
   }));
-  const poses = PICTURE_SLOTS.filter((slot) => slot.startsWith('mascot.'));
-  const own = (id: string) => choices.get(id)?.choice === 'own';
-  const reuseIdle = own('mascot.idle') && poses.some((p) => !own(p));
-  const partialMascot = !own('mascot.idle') && poses.some(own);
+  const mascot = C.buildMascotPlan((id) => choices.get(id)?.choice === 'own');
   const ref = (id: string, compiledId: string): PictureRef | undefined => {
     const p = choices.get(id)!;
     if (p.choice === 'none') return undefined;
@@ -616,7 +615,7 @@ async function buildBundle(ctx: RequestContext, build: Build) {
       }
       if (refs.length) pictures[slot] = refs;
     } else {
-      const source = poses.includes(slot) ? C.buildMascotSource(slot, own) : slot;
+      const source = slot.startsWith('mascot.') ? mascot.source(slot) : slot;
       // Bundles require each slot's own path. Storage shares identical bytes by digest.
       const r = source === null ? { from: pkg.base } : ref(source, slot);
       if (r) pictures[slot] = r;
@@ -624,7 +623,7 @@ async function buildBundle(ctx: RequestContext, build: Build) {
   }
   const band = contents.get(pictureFile('topBand'));
   const manifest: ThemePackage = { ...pkg, version: 2, pictures, ...(band ? { bandColor: await bandGround(band) } : {}) };
-  return { manifest, contents, origins, reuseIdle, partialMascot };
+  return { manifest, contents, origins, reuseIdle: mascot.reusesIdle, partialMascot: mascot.usesBase };
 }
 
 export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.saveThemeBuild> & { version?: number }): Promise<z.infer<typeof C.saveThemeBuild.output>> {

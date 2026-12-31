@@ -2,6 +2,7 @@
 /** THM-10: the same design and purchase states in both languages, with no model or player. */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { ApiError } from '../../src/client/lib/api.ts';
@@ -298,15 +299,12 @@ it('THM-10 N4/N6: refuses payment until extra words are saved, and recovers a lo
   const scene = () => screen.getByRole('button', { name: en['themeDesign.buyOtherOne'] });
   function Sample() {
     const [build, setBuild] = useState(fixture);
-    const [pending, setPending] = useState(false);
     const refresh = async () => {
       if (applies) setBuild({ ...fixture, version: 2, pictures: [{ ...pictures[0]!, note: 'blue scarf' }, pictures[1]!] });
     };
-    return <>
-      <PictureSteps teacher data={{ ...build, scheme: 'light', review: 'making' }} notePending={pending}
-        queue={queue} save={vi.fn()} refresh={refresh} pictureUrl={() => '/fake.webp'} />
-      <PictureChanges build={build} update={setBuild} refresh={refresh} setNotePending={setPending} disabled={false} />
-    </>;
+    return <PictureChanges build={build} update={setBuild} refresh={refresh} disabled={false}
+      steps={(dirty, busy) => <PictureSteps teacher data={{ ...build, scheme: 'light', review: 'making' }} notePending={dirty} pictureBusy={busy}
+        queue={queue} save={vi.fn()} refresh={refresh} pictureUrl={() => '/fake.webp'} />} />;
   }
   wrap(<Sample />, 'en');
   screen.getByText(en['themeDesign.editPictures'], { selector: 'summary' }).parentElement!.setAttribute('open', '');
@@ -325,6 +323,91 @@ it('THM-10 N4/N6: refuses payment until extra words are saved, and recovers a lo
   expect(note).toHaveProperty('value', 'blue scarf');
   expect(saveNote).toHaveProperty('disabled', true);
   expect(queue).not.toHaveBeenCalled();
+});
+
+const extraWordsBuild = {
+  id: 'build', version: 1, working: 0, maker: 'opaque', ready: 2, total: 3,
+  left: { today: 10, month: 20, build: 20, teacherMonth: 20 }, look: { scheme: 'light' }, review: { state: 'making' },
+  pictures: [
+    { id: 'mascot.idle', note: 'blue scarf', sha: 'mascot', choice: 'own', state: 'ready', attempts: 1, failure: null },
+    { id: 'pattern', note: '', sha: 'pattern', choice: 'own', state: 'ready', attempts: 1, failure: null },
+    { id: 'scene.back', note: '', sha: null, choice: 'base', state: 'empty', attempts: 0, failure: null },
+  ],
+} as B.TeacherBuild;
+
+function changePictures(build: B.TeacherBuild, queue = vi.fn()) {
+  return <PictureChanges build={build} update={vi.fn()} refresh={vi.fn().mockResolvedValue({})} disabled={false}
+    steps={(dirty, busy) => <PictureSteps teacher data={{ ...build, scheme: 'light', review: 'making' }} notePending={dirty} pictureBusy={busy}
+      queue={queue} save={vi.fn()} refresh={vi.fn()} pictureUrl={() => '/fake.webp'} />} />;
+}
+
+function openExtraWords() {
+  screen.getByText(en['themeDesign.editPictures'], { selector: 'summary' }).parentElement!.setAttribute('open', '');
+  return screen.getByRole<HTMLTextAreaElement>('textbox', { name: en['themeDesign.pictureNote'] });
+}
+
+it('THM-10 C1: typing spaces and newlines preserves the exact extra words until Save', async () => {
+  const user = userEvent.setup();
+  api.mockResolvedValue(extraWordsBuild);
+  wrap(changePictures(extraWordsBuild), 'en');
+  const field = openExtraWords();
+  const save = screen.getByRole('button', { name: en['common.save'] });
+  await user.click(field);
+  field.setSelectionRange(field.value.length, field.value.length);
+  await user.keyboard(' ');
+  expect(field.value).toBe('blue scarf ');
+  expect(save).toHaveProperty('disabled', true);
+  expect(screen.getByRole('button', { name: en['themeDesign.buyOtherOne'] })).toHaveProperty('disabled', false);
+  await user.keyboard('{Enter}');
+  expect(field.value).toBe('blue scarf \n');
+  expect(save).toHaveProperty('disabled', true);
+  await user.keyboard('{Backspace}and hat');
+  expect(field.value).toBe('blue scarf and hat');
+  await user.click(save);
+  expect(api).toHaveBeenCalledExactlyOnceWith(B.teacherUpdateBuildPicture, { id: 'build', picture: 'mascot.idle', note: 'blue scarf and hat', was: 'blue scarf' });
+});
+
+it('THM-10 C4: remaking a finished pattern cannot spend the last picture needed by the batch', async () => {
+  const user = userEvent.setup();
+  wrap(changePictures({ ...extraWordsBuild, left: { ...extraWordsBuild.left, today: 1 } }), 'en');
+  openExtraWords();
+  await user.selectOptions(screen.getByRole('combobox', { name: en['themeDesign.editPictures'] }), 'pattern');
+  expect(screen.getByRole('button', { name: en['themeDesign.retryOne'] })).toHaveProperty('disabled', true);
+  expect(screen.getByText(en['themeDesign.remakePictureNeedsRoom'] + ' ' + en['themeDesign.blocked.today'])).toBeTruthy();
+  expect(screen.getByRole('button', { name: en['themeDesign.buyOtherOne'] })).toHaveProperty('disabled', false);
+  expect(api).not.toHaveBeenCalled();
+});
+
+it('THM-10 C5: a choice save is not unsaved words; stale words disable payment', async () => {
+  const queue = vi.fn();
+  let finish!: (data: B.TeacherBuild) => void;
+  api.mockImplementationOnce(() => new Promise<B.TeacherBuild>((resolve) => { finish = resolve; }));
+  const host = (build: B.TeacherBuild) => <I18nProvider locale="en">{changePictures(build, queue)}</I18nProvider>;
+  const view = render(host(extraWordsBuild));
+  const note = openExtraWords();
+  const main = () => screen.getByRole('button', { name: en['themeDesign.buyOtherOne'] });
+  fireEvent.click(screen.getByRole('button', { name: en['themeDesign.keepPicture'] }));
+  expect(main()).toHaveProperty('disabled', true);
+  expect(screen.queryByText(en['themeDesign.saveWordsFirst'])).toBeNull();
+  await act(async () => finish(extraWordsBuild));
+  expect(main()).toHaveProperty('disabled', false);
+  fireEvent.change(note, { target: { value: 'yellow scarf' } });
+  view.rerender(host({ ...extraWordsBuild, version: 2, pictures: extraWordsBuild.pictures.map((p) =>
+    p.id === 'mascot.idle' ? { ...p, note: 'red scarf' } : p) }));
+  fireEvent.change(note, { target: { value: 'blue scarf' } });
+  expect(main()).toHaveProperty('disabled', true);
+  expect(screen.getByText(en['themeDesign.saveWordsFirst'])).toBeTruthy();
+  expect(screen.getByRole('button', { name: en['themeDesign.retryOne'] })).toHaveProperty('disabled', true);
+  expect(queue).not.toHaveBeenCalled();
+});
+
+it.each(['build', 'todayLimit', 'monthLimit'] as const)('THM-10 C6: administrators can raise the %s limit in AI tools', (reason) => {
+  const limits = { today: reason === 'todayLimit' ? 0 : 2, month: reason === 'monthLimit' ? 0 : 2, build: reason === 'build' ? 0 : 2 };
+  wrap(<PictureSteps data={{ ...extraWordsBuild, scheme: 'light', review: 'making', left: { ...limits, limits } }}
+    queue={vi.fn()} save={vi.fn()} refresh={vi.fn()} pictureUrl={() => '/fake.webp'} />, 'en');
+  expect(screen.getByText(en[`themeDesign.adminBlocked.${reason}`], { exact: false })).toBeTruthy();
+  expect(screen.getByRole('link', { name: en['themes.build.readiness.link'] })).toHaveProperty('pathname', '/admin/ai-tools');
+  expect(screen.queryByText(/Ask an administrator/u)).toBeNull();
 });
 
 it.each([false, true])('THM-10 N9/N4: a refused teacher save explains the next step without placeholders (waiting limit: %s)', async (limit) => {
@@ -348,9 +431,8 @@ it('THM-10 R4: a paid retry uses the newly saved note and its new version, or do
     if (ep === B.teacherUpdateBuildPicture && refuses) throw new Error('rejected');
     return { ...fixture, version: 5 };
   });
-  const pending = vi.fn();
   const refresh = vi.fn().mockResolvedValue({});
-  wrap(<PictureChanges build={fixture} update={vi.fn()} refresh={refresh} setNotePending={pending} disabled={false} />, 'en');
+  wrap(<PictureChanges build={fixture} update={vi.fn()} refresh={refresh} disabled={false} />, 'en');
   const details = screen.getByText(en['themeDesign.editPictures'], { selector: 'summary' }).parentElement!;
   details.setAttribute('open', '');
   const note = screen.getByRole('textbox', { name: en['themeDesign.pictureNote'] }) as HTMLTextAreaElement;
@@ -360,7 +442,7 @@ it('THM-10 R4: a paid retry uses the newly saved note and its new version, or do
   fireEvent.click(pay);
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   expect(api.mock.calls).toEqual([[B.teacherUpdateBuildPicture, { id: 'build', picture: 'mascot.idle', note: '', was: 'old words' }]]);
-  expect(pending).toHaveBeenLastCalledWith(true);
+  expect(screen.getByRole('button', { name: en['common.save'] })).toHaveProperty('disabled', false);
   refuses = false;
   fireEvent.click(pay);
   await waitFor(() => expect(api).toHaveBeenCalledWith(B.teacherMakeBuildPictures, { id: 'build', version: 5, maker: 'opaque', pictures: ['mascot.idle'], opId: expect.any(String) }));

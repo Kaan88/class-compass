@@ -523,6 +523,18 @@ describe('Admin theme builds', () => {
       .toEqual(football.sceneEdges);
   });
 
+  it.each([false, true])('THM-10 C2: preview keeps omitted or Football mascot poses (borrowed: %s)', async (borrowed) => {
+    const poses = Build.BUILD_PICTURES.filter((id) => id.startsWith('mascot.'));
+    const pkg = packageFromDefinition(THEMES.deepsea, { key, copyOf: (lang) => name[lang] });
+    const pictures = borrowed ? Object.fromEntries(poses.map((id) => [id, { from: 'football' }])) : {};
+    build = work({ package: { ...pkg, version: 2, pictures }, pictures: Build.BUILD_PICTURES.map((id) =>
+      picture(id, { choice: borrowed && poses.includes(id) ? 'base' : 'none' })) });
+    await detail();
+    const preview = getCustomTheme(`cc-preview--${key}`)!;
+    expect(preview.pictures['mascot.idle']).toBe(borrowed ? THEMES.football.pictures['mascot.idle'] : undefined);
+    expect(screen.queryByText(label('themes.issue.BUILD_PARTIAL_MASCOT'))).toBeNull();
+  });
+
   it('only sends replace after the administrator confirms the changed draft', async () => {
     api.mockImplementation(async (ep, input) => {
       if (ep === Build.listThemeBuilds) return { builds: [build], notReady };

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { THEME_KEYS } from '../themes.ts';
-import { PICTURE_SLOTS, SLOTS, type SlotSpec } from './slots.ts';
+import { MASCOT_SLOTS, PICTURE_SLOTS, SLOTS, type SlotSpec } from './slots.ts';
 
 export const BUNDLE_LIMITS = {
   zip: 8 * 1024 * 1024,
@@ -28,8 +28,11 @@ export const PictureManifest = z.strictObject(Object.fromEntries(PICTURE_SLOTS.m
       }
     }
   }
-  const poses = PICTURE_SLOTS.filter((slot) => slot.startsWith('mascot.') && value[slot]);
-  if (poses.length && poses.length !== 5) ctx.addIssue({ code: 'custom', message: 'Supply all five mascot poses or none' });
+  const poses = MASCOT_SLOTS.flatMap((slot) => value[slot] ?? []) as PictureRef[];
+  // A build with no own mascot may mix omitted poses and built-in references.
+  if (poses.some((pose) => 'file' in pose) && poses.length !== MASCOT_SLOTS.length) {
+    ctx.addIssue({ code: 'custom', message: 'Supply all five mascot poses when providing a mascot file' });
+  }
 });
 export type PictureManifest = z.infer<typeof PictureManifest>;
 export type PictureRef = z.infer<typeof Reference>;

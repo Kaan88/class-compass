@@ -23,6 +23,7 @@ import { IconAlert, IconCheck, IconUpload } from '../../ui/icons.tsx';
 import { BuildTextFields, ThemeBuildFileOptions, completeBuildTexts, trimBuildTexts } from './ThemeBuildFields.tsx';
 import { buildError } from '../../modules/themeDesign/buildError.ts';
 import { DesignPanel } from '../../modules/themeDesign/DesignPanel.tsx';
+import { PictureBlock } from '../../modules/themeDesign/ThemeStages.tsx';
 import { PictureSteps } from '../../modules/themeDesign/PictureSteps.tsx';
 import { BuildPreview, borrowedPicture, buildBase, buildPreview, ownPicture, pictureSlot } from './ThemeBuildPreview.tsx';
 import { ReportView } from './Themes.tsx';
@@ -366,8 +367,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
   const fallback = useMemo(() => restored ? buildBase({ ...build.package, pictures: undefined }) : null, [build.package, restored]);
   const preview = useMemo(() => base ? buildPreview(base, id, pictures, build.bandColor, fallback) : null,
     [base, id, pictures, build.bandColor, fallback]);
-  const ownPoses = pictures.filter((p) => isMascot(p.id) && p.choice === 'own' && p.sha).length;
-  const partialMascot = ownPoses > 0 && ownPoses < pictures.filter((p) => isMascot(p.id)).length;
+  const mascot = Build.buildMascotPlan((id) => pictures.some((p) => p.id === id && p.choice === 'own' && p.sha));
   const idle = pictures.find((p) => p.id === IDLE);
   const refused = build.working ? [] : pictures.filter((p) => p.state === 'failed' && p.choice !== 'none' && p.failure !== 'cancelled');
   const available = Build.picturesAvailable(build.left);
@@ -421,7 +421,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
       <Button aria-disabled={reason !== null} aria-describedby={hintId} aria-label={name}
         onPress={({ target }) => ask(source, candidates, target)}>{label}</Button>
       {reason ? <span id={hintId} className="cc-muted">{reason === 'limit'
-        ? t(`themeDesign.blocked.${Build.pictureLimitBlock(build.left, 1) ?? 'build'}`)
+        ? <PictureBlock reason={Build.pictureLimitBlock(build.left, 1) ?? 'build'} />
         : t(`themes.build.makeBlock.${reason}`)}</span> : null}
     </>;
   };
@@ -653,7 +653,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
         );
       })}
       <div className="cc-stack" id="theme-build-preview" tabIndex={-1}>
-        {partialMascot ? <p>{t(idle?.choice === 'own' && idle.sha ? 'themes.issue.BUILD_REUSE_IDLE_MASCOT' : 'themes.issue.BUILD_PARTIAL_MASCOT')}</p> : null}
+        {mascot.reusesIdle || mascot.usesBase ? <p>{t(mascot.reusesIdle ? 'themes.issue.BUILD_REUSE_IDLE_MASCOT' : 'themes.issue.BUILD_PARTIAL_MASCOT')}</p> : null}
         <BuildPreview definition={preview} />
       </div>
       <Modal isOpen={plan !== null} onOpenChange={(open) => { if (!open && !locked.current) setPlan(null); }}
@@ -662,7 +662,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
           <p>{t('themes.build.cost', { count: plan.pictures.length })}</p>
           <p>{t('themes.build.left', { today: plan.left.today, month: plan.left.month, build: plan.left.build })}</p>
           {plan.limitBlock ? <><p>{t('themes.build.over', { count: plan.pictures.length })}</p>
-            <p>{t(`themeDesign.blocked.${plan.limitBlock}`)}</p></> : null}
+            <p><PictureBlock reason={plan.limitBlock} /></p></> : null}
           {retry ? <p>{t('themes.build.retryCost')}</p> : null}
           {plan.idleFirst ? <p>{t('themes.build.idleFirst')}</p> : null}
           {plan.pictures.some((p) => p.reference === 'missing') ? <ul className="cc-stack">

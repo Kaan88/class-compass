@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import * as B from '../../../shared/contracts/themeBuilds.ts';
 import { pickText } from '../../../shared/i18n/index.ts';
 import { call, urlFor } from '../../lib/api.ts';
@@ -24,19 +24,21 @@ function PictureGallery({ build }: { build: B.TeacherBuild }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const shown = new Map(build.pictures.map((p) => [p.id, p]));
-  const own = (id: string) => build.savedOwnMascot !== false && shown.get(id)?.choice === 'own' && Boolean(shown.get(id)?.sha);
+  const own = (id: string) => shown.get(id)?.choice === 'own' && Boolean(shown.get(id)?.sha);
+  const mascot = B.buildMascotPlan(own);
+  const savedBase = build.savedOwnMascot === false;
   const pictures = build.pictures.flatMap(({ id, choice, sha }) => {
     if (!id.startsWith('mascot.')) return sha && choice !== 'none' ? [{ id, source: id, sha }] : [];
-    const source = B.buildMascotSource(id, own);
-    const digest = source && shown.get(source)?.sha;
+    const source = savedBase ? null : mascot.source(id);
+    const digest = source && own(source) ? shown.get(source)?.sha : null;
     return source && digest ? [{ id, source, sha: digest }] : [];
   });
-  const baseMascot = !own('mascot.idle') && build.pictures.some((p) => p.id.startsWith('mascot.') && p.sha);
+  const baseMascot = mascot.usesBase || savedBase && build.pictures.some((p) => p.id.startsWith('mascot.') && own(p.id));
   if (!pictures.length && !baseMascot) return null;
   return <details className="cc-disclosure" onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary>{t('themeDesign.finishedPictures')}</summary>
     {open && baseMascot ? <p>{t('themes.issue.BUILD_PARTIAL_MASCOT')}</p> : null}
-    {open && pictures.some(({ id, source }) => id !== source) ? <p>{t('themes.issue.BUILD_REUSE_IDLE_MASCOT')}</p> : null}
+    {open && !savedBase && mascot.reusesIdle ? <p>{t('themes.issue.BUILD_REUSE_IDLE_MASCOT')}</p> : null}
     {open && pictures.length ? <ul style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 9rem), 1fr))', gap: '0.75rem' }}>
       {pictures.map(({ id, source, sha }) => <li key={id}><figure style={{ margin: 0 }}>
         <img src={pictureUrl(build.id, source, sha)} alt="" loading="lazy" style={{ width: '100%', height: '8rem', objectFit: 'contain' }} />
@@ -46,9 +48,16 @@ function PictureGallery({ build }: { build: B.TeacherBuild }) {
   </details>;
 }
 
-export function PictureChanges({ build, refresh, update, setNotePending, disabled }: {
+function remakeNeeds(build: B.TeacherBuild, picture: string) {
+  if (!build.pictures.find((p) => p.id === picture)?.sha) return 1;
+  const pictures = picture === 'mascot.idle' ? build.pictures.map((p) => p.id === picture ? { ...p, choice: 'own' as const } : p) : build.pictures;
+  const { other, mascotDone } = B.guidedPictures(pictures, build.look);
+  return 1 + other.length + Number(!mascotDone);
+}
+
+export function PictureChanges({ build, refresh, update, disabled, showEditor = true, steps }: {
   build: B.TeacherBuild; refresh: () => Promise<unknown>; update: (next: B.TeacherBuild) => void;
-  setNotePending: (pending: boolean) => void; disabled: boolean;
+  disabled: boolean; showEditor?: boolean; steps?: (dirty: boolean, busy: boolean) => ReactNode;
 }) {
   const { t } = useI18n();
   const [picture, setPicture] = useState('mascot.idle');
@@ -58,25 +67,28 @@ export function PictureChanges({ build, refresh, update, setNotePending, disable
   const locked = useRef(false);
   const payment = useRef<{ key: string; opId: string } | null>(null);
   const saved = build.pictures.find((p) => p.id === picture);
-  const note = edit?.note ?? saved?.note ?? '';
-  const dirty = Boolean(edit && note.trim() !== (saved?.note ?? ''));
-  const remake = picture === 'mascot.idle' && saved?.choice === 'own' && Boolean(saved.sha);
-  const limit = B.pictureLimitBlock(build.left, remake ? B.guidedPictures(build.pictures, build.look).other.length + 1 : 1);
+  const stored = saved?.note ?? '';
+  const note = edit?.note ?? stored;
+  const dirty = Boolean(edit && note.trim() !== stored);
+  const conflict = Boolean(dirty && edit?.was !== stored);
+  const needed = remakeNeeds(build, picture);
+  const limit = B.pictureLimitBlock(build.left, needed);
+  const previous = useRef({ picture, stored });
   useEffect(() => {
-    if (!busy && edit && !dirty) {
-      if (edit.was !== note.trim()) setMessage(t('common.saved'));
+    const changed = previous.current.picture === picture && previous.current.stored !== stored;
+    previous.current = { picture, stored };
+    // A trimmed match alone is not a save: the next keystroke may turn a space into part of the note.
+    if (changed && edit && !dirty) {
+      setMessage(t('common.saved'));
       setEdit(null);
-      setNotePending(false);
     }
-  }, [busy, dirty, edit, note, setNotePending, t]);
+  }, [dirty, edit, picture, stored, t]);
   const unavailable = disabled || busy || Boolean(build.working);
   const change = async (action: 'note' | 'none' | 'own' | 'pay') => {
-    if (locked.current || unavailable || action === 'pay' && limit) return;
+    if (locked.current || unavailable || action === 'pay' && (limit || conflict)) return;
     locked.current = true;
     setBusy(true);
-    setNotePending(true);
     setMessage('');
-    let keepPending = dirty;
     try {
       let current = build;
       const choice = action === 'none' || action === 'own' ? action : undefined;
@@ -84,11 +96,10 @@ export function PictureChanges({ build, refresh, update, setNotePending, disable
         current = await call(B.teacherUpdateBuildPicture, { id: build.id, picture,
           ...(dirty ? { note: note.trim(), was: edit?.was } : {}), ...(choice ? { choice } : {}) });
         update(current);
-        setEdit(null);
-        keepPending = false;
+        if (dirty) setEdit(null);
       }
       if (action === 'pay') {
-        const blocked = B.pictureLimitBlock(current.left, remake ? B.guidedPictures(current.pictures, current.look).other.length + 1 : 1);
+        const blocked = B.pictureLimitBlock(current.left, remakeNeeds(current, picture));
         if (!current.maker || current.maker !== build.maker || blocked) {
           setMessage(t(`themeDesign.blocked.${blocked ?? 'pictures'}`));
           return;
@@ -100,42 +111,43 @@ export function PictureChanges({ build, refresh, update, setNotePending, disable
       } else setMessage(t('common.saved'));
     } catch (err) { setMessage(buildError(t, err, true)); }
     finally {
-      try { await refresh(); } finally { locked.current = false; setBusy(false); setNotePending(keepPending); }
+      try { await refresh(); } finally { locked.current = false; setBusy(false); }
     }
   };
-  return <details className="cc-disclosure">
+  return <>
+    {steps?.(showEditor && dirty, busy)}
+    {showEditor ? <details className="cc-disclosure">
     <summary>{t('themeDesign.editPictures')}</summary>
     <div className="cc-stack">
       <Select label={t('themeDesign.editPictures')} value={picture}
         items={B.paidThemePictures(build.look).map((id) => ({ id, label: pictureLabel(t, id) }))}
-        onChange={(id) => { if (!locked.current) { setPicture(id); setEdit(null); setNotePending(false); setMessage(''); } }} />
+        onChange={(id) => { if (!locked.current) { setPicture(id); setEdit(null); setMessage(''); } }} />
       <TextArea label={t('themeDesign.pictureNote')} description={t('themeDesign.noNames')} value={note} isReadOnly={unavailable} onChange={(value) => {
-        const was = edit?.was ?? saved?.note ?? '';
-        setEdit({ note: value, was });
-        setNotePending(value.trim() !== was);
+        setEdit({ note: value, was: edit?.was ?? stored });
       }} maxLength={B.BUILD_TEXT_LIMITS.note} rows={2} />
       <div className="cc-row">
         <Button isDisabled={unavailable || !dirty} onPress={() => void change('note')}>{t('common.save')}</Button>
-        {dirty ? <Button isDisabled={busy} onPress={() => { setEdit(null); setNotePending(false); setMessage(''); }}>
+        {dirty ? <Button isDisabled={busy} onPress={() => { setEdit(null); setMessage(''); }}>
           {t('themeDesign.discardWords')}
         </Button> : null}
         <Button isDisabled={unavailable} onPress={() => void change('none')}>{t('themeDesign.noPicture')}</Button>
         <Button isDisabled={unavailable || !saved?.sha} onPress={() => void change('own')}>{t('themeDesign.keepPicture')}</Button>
       </div>
       <PictureAllowance left={build.left} />
-      {build.maker && limit ? <p>{remake ? t('themeDesign.remakeNeedsRoom') + ' ' : ''}{t(`themeDesign.blocked.${limit}`)}</p> : null}
-      <div><Button isDisabled={unavailable || !build.maker || Boolean(limit)}
+      {build.maker && limit ? <p>{needed > 1 && !B.pictureLimitBlock(build.left, 1) ? t('themeDesign.remakePictureNeedsRoom') + ' ' : ''}{t(`themeDesign.blocked.${limit}`)}</p> : null}
+      {conflict ? <p>{t('themeDesign.wordsChanged')}</p> : null}
+      <div><Button isDisabled={unavailable || !build.maker || Boolean(limit) || conflict}
         onPress={() => void change('pay')}>{t('themeDesign.retryOne')}</Button></div>
       {message ? <p role="status">{message}</p> : null}
     </div>
-  </details>;
+    </details> : null}
+  </>;
 }
 
 function OwnBuild({ id, onBack, onRedesign }: { id: string; onBack: () => void; onRedesign: () => void }) {
   const { t, locale } = useI18n();
   const qc = useQueryClient();
   const [removeError, setRemoveError] = useState('');
-  const [notePending, setNotePending] = useState(false);
   // Review can change from another account while this build is still in the teacher's cache.
   const q = useQuery({ queryKey: buildKey(id), queryFn: () => call(B.teacherBuild, { id }), retry: false, staleTime: 0,
     refetchInterval: (query) => query.state.error ? 6000 : query.state.data?.working ? 1800 : false });
@@ -153,7 +165,9 @@ function OwnBuild({ id, onBack, onRedesign }: { id: string; onBack: () => void; 
   return <div className="cc-card cc-stack">
     <h2 className="cc-h2">{pickText(b.name, locale)}</h2>
     {problem}
-    <PictureSteps teacher canEdit={!q.isError} notePending={notePending} data={{ ...b, scheme: b.look.scheme, review: b.review.state }}
+    <PictureChanges build={b} refresh={refresh} update={update} disabled={q.isError}
+      showEditor={b.review.state !== 'waiting' && b.review.state !== 'published' && Boolean(b.working || b.pictures.some((p) => p.attempts || p.state === 'failed' || p.sha))}
+      steps={(dirty, busy) => <PictureSteps teacher canEdit={!q.isError} notePending={dirty} pictureBusy={busy} data={{ ...b, scheme: b.look.scheme, review: b.review.state }}
       preview={<>
         {b.review.state === 'returned' ? <Alert kind="warning">
           <p style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{b.review.note}</p>
@@ -170,9 +184,7 @@ function OwnBuild({ id, onBack, onRedesign }: { id: string; onBack: () => void; 
         update(result.build);
         return result.saved;
       }}
-      refresh={refresh} />
-    {b.review.state !== 'waiting' && b.review.state !== 'published' && (b.working || b.pictures.some((p) => p.attempts || p.state === 'failed' || p.sha)) ?
-      <PictureChanges build={b} refresh={refresh} update={update} setNotePending={setNotePending} disabled={q.isError} /> : null}
+      refresh={refresh} />} />
     {b.review.state === 'returned' ? <div><Button onPress={onRedesign}>{t('themeDesign.tryDifferent')}</Button></div> : null}
     {removeError ? <Alert>{removeError}</Alert> : null}
     <div className="cc-row">

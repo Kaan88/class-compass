@@ -5,7 +5,7 @@ import { buildError } from './buildError.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
-import { PictureAllowance, pictureLabel, ThemeMascot, ThemeStepHeading } from './ThemeStages.tsx';
+import { PictureAllowance, PictureBlock, pictureLabel, ThemeMascot, ThemeStepHeading } from './ThemeStages.tsx';
 
 type Picture = Pick<B.BuildPicture, 'id' | 'sha' | 'choice' | 'state' | 'attempts' | 'failure'>;
 export type PictureStepsData = {
@@ -15,7 +15,7 @@ export type PictureStepsData = {
 };
 
 const IDLE = 'mascot.idle';
-export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, refresh, stop, preview, canEdit = true, notePending = false }: {
+export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, refresh, stop, preview, canEdit = true, notePending = false, pictureBusy = false }: {
   data: PictureStepsData; teacher?: boolean; canEdit?: boolean;
   pictureUrl: (picture: string, sha: string) => string;
   queue: (input: z.infer<typeof B.makeBuildPictures.input>) => Promise<unknown>;
@@ -24,6 +24,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   stop?: () => Promise<unknown>;
   preview?: ReactNode;
   notePending?: boolean;
+  pictureBusy?: boolean;
 }) {
   const { t } = useI18n();
   const [error, setError] = useState('');
@@ -39,7 +40,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   const completed = mascotDone && other.length === 0 && !data.working;
   const notSaved = t(teacher ? 'themeDesign.notSent' : 'assistantChat.flow.notSaved');
   const afterPictures = t(teacher ? 'themeDesign.teacherAutoSend' : 'themeDesign.adminAutoSave');
-  const autoSave = canEdit && !notePending && !busy && review === 'making' && completed && confirmed ? data.version : null;
+  const autoSave = canEdit && !notePending && !pictureBusy && !busy && review === 'making' && completed && confirmed ? data.version : null;
 
   useEffect(() => {
     if (autoSave === null || saved.current !== null || locked.current) return;
@@ -54,7 +55,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   }, [autoSave, notSaved, t, teacher]);
 
   const perform = async (task: () => Promise<unknown>) => {
-    if (locked.current) return;
+    if (locked.current || pictureBusy) return;
     locked.current = true;
     setBusy(true);
     setError('');
@@ -64,7 +65,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
     }
   };
   const buy = (pictures: string[]) => {
-    if (!canEdit || notePending || !data.maker || !pictures.length || pictures.length > B.picturesAvailable(data.left)) return;
+    if (!canEdit || notePending || pictureBusy || !data.maker || !pictures.length || pictures.length > B.picturesAvailable(data.left)) return;
     const maker = data.maker;
     const quote = JSON.stringify([data.version, maker, pictures]);
     const opId = payment.current?.quote === quote ? payment.current.opId : crypto.randomUUID();
@@ -78,7 +79,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   const showAction = !data.working && !settled && action.length > 0;
   const block = B.pictureLimitBlock(data.left, action.length);
   const retryBlock = B.pictureLimitBlock(data.left, other.length + 1);
-  const canBuy = canEdit && !notePending && Boolean(data.maker) && !block;
+  const canBuy = canEdit && !notePending && !pictureBusy && Boolean(data.maker) && !block;
   const failures = data.pictures.filter((p) => p.state === 'failed' && p.choice !== 'none');
   const uncertain = failures.filter((p) => p.failure === 'uncertain').map((p) => pictureLabel(t, p.id));
 
@@ -101,22 +102,22 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
     {notePending && !settled && (showAction || completed) ? <p role="status">{t('themeDesign.saveWordsFirst')}</p> : null}
     {showAction ? <>
       <PictureAllowance left={data.left} />
-      {!data.maker || block ? <p role="status">{t(`themeDesign.blocked.${!data.maker ? 'pictures' : block!}`)}</p> : null}
+      {!data.maker || block ? <p role="status"><PictureBlock reason={!data.maker ? 'pictures' : block!} teacher={teacher} /></p> : null}
       {mascotDone && review === 'making' ? <p>{afterPictures}</p> : null}
       <div className="cc-row"><Button variant="primary" isPending={busy} isDisabled={!canBuy} onPress={() => buy(action)}>
         {t(retry ? action.length === 1 ? 'themeDesign.retryOne' : 'themeDesign.retryPictures' :
           mascotDone ? action.length === 1 ? 'themeDesign.buyOtherOne' : 'themeDesign.buyOther' : 'themeDesign.buyMascot', { count: action.length })}
       </Button>
       {mascot?.sha && mascot.choice === 'own' ? <div className="cc-stack">
-        <Button size="small" isDisabled={!canEdit || notePending || busy || !data.maker || Boolean(retryBlock)}
-          onPress={() => buy([IDLE])}>{t('themeDesign.retryMascot')}</Button>
-        {data.maker && retryBlock && !block ? <p>{t('themeDesign.remakeNeedsRoom')} {t(`themeDesign.blocked.${retryBlock}`)}</p> : null}
+        <div><Button size="small" isDisabled={!canEdit || notePending || pictureBusy || busy || !data.maker || Boolean(retryBlock)}
+          onPress={() => buy([IDLE])}>{t('themeDesign.retryMascot')}</Button></div>
+        {data.maker && retryBlock && !block ? <p>{t('themeDesign.remakeNeedsRoom')} <PictureBlock reason={retryBlock} teacher={teacher} /></p> : null}
       </div> : null}</div>
     </> : null}
     {data.pictures.some((p) => p.state === 'queued') && !settled && stop ? <div><Button isPending={busy} isDisabled={!canEdit}
       onPress={() => void perform(stop)}>{t('themeDesign.stop')}</Button></div> : null}
     {completed && !settled && (review !== 'making' || !confirmed || error || saved.current !== null && !busy) ? <div>
-      <Button variant="primary" isPending={busy} isDisabled={!canEdit || notePending} onPress={() => void perform(async () => {
+      <Button variant="primary" isPending={busy} isDisabled={!canEdit || notePending || pictureBusy} onPress={() => void perform(async () => {
         if (!await save(data.version)) setError(notSaved);
       })}>{t(teacher ? 'themeDesign.send' : 'themes.import.saveDraft')}</Button>
     </div> : null}

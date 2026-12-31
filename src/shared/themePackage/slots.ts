@@ -52,7 +52,7 @@ export const ILLUSTRATION_SLOTS = ['illustration.lockScreen', 'illustration.empt
 export const MASCOT_SLOTS = MASCOT_POSES.map((p) => `mascot.${p}` as const);
 export type MascotSlot = `mascot.${MascotPose}`;
 
-const mascot: SlotSpec = { kind: 'cutout', size: { w: 512, h: 512 }, maxBytes: 64 * KB, level: 'balanced', use: 'The mascot in one pose (all five or none, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page.' };
+const mascot: SlotSpec = { kind: 'cutout', size: { w: 512, h: 512 }, maxBytes: 64 * KB, level: 'balanced', use: 'The mascot in one pose (all five when using own files, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page.' };
 const illustration: SlotSpec = { kind: 'cutout', size: { w: 560, h: 560 }, accept: [{ w: 800, h: 560 }], maxBytes: 96 * KB, level: 'balanced', use: 'An illustration, sized by the app (560×560 for the built-ins, 800×560 for generated ones).' };
 
 /** The slot table (brief section 4.2). A change needs a line in D-320. */

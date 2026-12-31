@@ -29,6 +29,16 @@ export function pictureLabel(t: ReturnType<typeof useI18n>['t'], id: string) {
   return t(`themes.build.picture.${id.replace(/\.\d+$/u, '')}` as MessageKey, { number: Number(/\d+$/u.exec(id)?.[0] ?? 0) + 1 });
 }
 
+type AdjustableLimit = 'build' | 'todayLimit' | 'monthLimit';
+const canRaise = (reason: string): reason is AdjustableLimit => reason === 'build' || reason === 'todayLimit' || reason === 'monthLimit';
+
+export function PictureBlock({ reason, teacher = false }: { reason: string; teacher?: boolean }) {
+  const { t } = useI18n();
+  return !teacher && canRaise(reason)
+    ? <>{t(`themeDesign.adminBlocked.${reason}`)} <a href="/admin/ai-tools">{t('themes.build.readiness.link')}</a></>
+    : t(`themeDesign.blocked.${reason}` as MessageKey);
+}
+
 export function PictureAllowance({ left }: { left: BuildPicturesLeft }) {
   const { t } = useI18n();
   const count = picturesAvailable(left);

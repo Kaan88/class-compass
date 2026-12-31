@@ -8,7 +8,7 @@ import { errorText } from "../../lib/errors.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Button, buttonClass } from "../../ui/Button.tsx";
 import { Alert } from "../../ui/Feedback.tsx";
-import { PictureAllowance, ThemeMascot } from "../themeDesign/ThemeStages.tsx";
+import { PictureAllowance, PictureBlock, ThemeMascot } from "../themeDesign/ThemeStages.tsx";
 import { LookPreview } from "../themeDesign/LookPreview.tsx";
 
 type Flow = z.infer<typeof C.assistantThemeFlow.output>;
@@ -141,7 +141,7 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
               {data.save === "blocked" || saveBlocked ? <Alert>{t("assistantChat.flow.notSaved")}</Alert> : null}
               {!data.working && data.save === "waiting" ? <PictureAllowance left={data.left} /> : null}
               {!data.working && data.save === "waiting" && (!data.maker || batchBlock) ? (
-                <p>{!data.maker ? t("assistantChat.flow.makerUnavailable") : t(`themeDesign.blocked.${batchBlock!}`)}</p>
+                <p>{!data.maker ? t("assistantChat.flow.makerUnavailable") : <PictureBlock reason={batchBlock!} />}</p>
               ) : null}
               {data.actions.some((a) => a.kind === "other") || data.working > 0 && data.image ? <p>{t("assistantChat.flow.autoSave")}</p> : null}
               {fallback ? (
@@ -159,7 +159,7 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
                 ) : null}
                 {!data.working && data.save === "waiting" && data.maker && remakeBlock ? <div className="cc-stack">
                   <Button isDisabled>{t("assistantChat.flow.retry")}</Button>
-                  {!batchBlock ? <p>{t("themeDesign.remakeNeedsRoom")} {t(`themeDesign.blocked.${remakeBlock}`)}</p> : null}
+                  {!batchBlock ? <p>{t("themeDesign.remakeNeedsRoom")} <PictureBlock reason={remakeBlock} /></p> : null}
                 </div> : null}
                 {data.actions.map((a) => (
                   <Button key={a.kind} isDisabled={busy} variant={a.kind === "other" || data.mascot !== "ready" ? "primary" : "secondary"}

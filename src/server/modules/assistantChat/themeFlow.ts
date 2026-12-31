@@ -159,9 +159,9 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
     : quote.autoSave && !b.working && !missing.length ? 'ready' : 'waiting';
   let saveWithFallback: FlowView['saveWithFallback'] = null;
   if (save === 'waiting' && !b.working && onlyFailures && mascot === 'ready' && idle?.choice === 'own') {
-    const own = (id: string) => offered.some((p) => p.id === id && p.choice === 'own' && p.sha);
+    const plan = B.buildMascotPlan((id) => offered.some((p) => p.id === id && p.choice === 'own' && p.sha));
     const restingPictures = offered.filter((p) => p.id !== MASCOT && p.id.startsWith('mascot.') &&
-      B.buildMascotSource(p.id, own) === MASCOT).map((p) => label(p.id));
+      plan.source(p.id) === MASCOT).map((p) => label(p.id));
     const basePictures = offered.filter((p) => !p.id.startsWith('mascot.') && p.choice === 'base').map((p) => label(p.id));
     saveWithFallback = { basePictures, restingPictures };
   }

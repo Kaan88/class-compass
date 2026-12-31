@@ -11,7 +11,7 @@ import { SHA256, type PictureManifest, type PictureRef } from '../themePackage/b
 import { ThemeSlug } from '../themePackage/contractParts.ts';
 import { HexColor, Sounds, Typography } from '../themePackage/schema.ts';
 import { ThemeOutlineSchema } from '../themePackage/frame.ts';
-import { PICTURE_SLOTS, SPRITE_SLOTS } from '../themePackage/slots.ts';
+import { MASCOT_SLOTS, PICTURE_SLOTS, SPRITE_SLOTS } from '../themePackage/slots.ts';
 import { endpoint, Empty, pii } from './define.ts';
 import { CustomThemeSummary, PackageDto, ThemeReport } from './themes.ts';
 
@@ -137,9 +137,15 @@ export function pictureLimitBlock(left: BuildPicturesLeft, needed: number): (typ
 }
 export const paidThemePictures = (look: { scheme: 'light' | 'dark' }) =>
   BUILD_PICTURES.filter((id) => !DERIVED_PICTURES.includes(id) && pictureOffered(id, look));
-/** The source slot for a mascot pose in a build, or null for the base mascot. */
-export function buildMascotSource(pose: string, own: (id: string) => boolean) {
-  return !own('mascot.idle') ? null : own(pose) ? pose : 'mascot.idle';
+/** A source slot keeps its current choice and saved reference; null forces the theme's base. */
+export function buildMascotPlan(own: (id: string) => boolean) {
+  const idle = own('mascot.idle');
+  const usesBase = !idle && MASCOT_SLOTS.some(own);
+  return {
+    usesBase,
+    reusesIdle: idle && MASCOT_SLOTS.some((pose) => !own(pose)),
+    source: (pose: string) => usesBase ? null : idle && !own(pose) ? 'mascot.idle' : pose,
+  };
 }
 
 export const needsIdleMascot = (picture: string) => picture !== 'mascot.idle' && (picture.startsWith('mascot.') || picture.startsWith('illustration.'));

@@ -13,10 +13,14 @@ import { AiCallError } from '../../src/server/modules/aiConnections/http.ts';
 import { usageOf } from '../../src/server/modules/aiConnections/service.ts';
 import type { ChatRequest, PictureRequest } from '../../src/server/modules/aiConnections/provider.ts';
 import { themeEmailsIdle } from '../../src/server/modules/notifications/themeEmails.ts';
+import { BUILD_PICTURES } from '../../src/shared/contracts/themeBuilds.ts';
+import { validateThemeBundle } from '../../src/server/modules/themes/bundle.ts';
+import { promptGuard } from '../../src/server/modules/themes/builds/privacy.ts';
 import { DESIGN_LIMITS } from '../../src/server/modules/themes/builds/design.ts';
 import { saveBundleDraft } from '../../src/server/modules/themes/service.ts';
 import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
 import { purgeThemeBuilds } from '../../src/server/modules/themes/builds/service.ts';
+import { PictureManifest } from '../../src/shared/themePackage/bundle.ts';
 import { THEME_DRAFTS_PER_TEACHER } from '../../src/shared/contracts/themes.ts';
 import type { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { FakeMailer, makeEnv, seedUser, type TestEnv } from '../helpers.ts';
@@ -537,21 +541,28 @@ it('THM-10 R6/R18: no pictures means no design call; allowance and waiting limit
   expect(env.db.select().from(themeBuilds).all()).toEqual([]);
 });
 
-it('THM-10 N7: checks one-character class references before dispatch and corrects unsafe model text before it is ready', async () => {
+it('THM-10 N7/C3: checks one-character class references before dispatch and corrects unsafe model text before it is ready', async () => {
   await switchPictures(true);
   await enableChat();
   const classIds = env.db.select({ id: classes.id }).from(classes).all();
   env.db.update(classes).set({ name: 'A' }).where(eq(classes.id, classIds[0]!.id)).run();
   env.db.update(classes).set({ name: '3' }).where(eq(classes.id, classIds[1]!.id)).run();
-  for (const description of ['Class-A', 'A class', '“a” SINIFINDA', "ŞUBESİNDEN 'A'", "A’nın sınıfı", "A'class", '3 sınıf']) {
+  for (const description of ['Class-A', 'Class A', 'A sınıfı', 'Sınıf: A', 'sınıf (A)', 'class: A', '3 class', '“a” SINIFINDA', "ŞUBESİNDEN 'A'", "A’nın sınıfı", "A'class", '3 sınıf']) {
     expect((await school.teacherA.post(TEACHER + '/design', { ...WORDS, description })).status, description).toBe(400);
   }
   expect(hooks.chat).not.toHaveBeenCalled();
-  const clean = { ...design, package: { ...design.package, description: { en: 'A fox in a garden.', tr: 'Bahçede bir tilki.' } } };
+  const guard = promptGuard(env.db, { singleLetterLabels: false });
+  for (const text of ['A class', 'a class', 'A classes', 'a classes', 'a classy jazz club', 'A classroom', 'a classical garden', 'a sınıflandırma']) {
+    expect(() => guard([text]), text).not.toThrow();
+  }
+  env.db.update(classes).set({ name: 'B' }).where(eq(classes.id, classIds[0]!.id)).run();
+  expect(() => promptGuard(env.db, { singleLetterLabels: false })(['B class'])).toThrow();
+  env.db.update(classes).set({ name: 'A' }).where(eq(classes.id, classIds[0]!.id)).run();
+  const clean = { ...design, package: { ...design.package, description: { en: 'A classy garden for a class.', tr: 'Bahçede bir tilki.' } } };
   const classText = 'A sınıfına bir bahçe';
   hooks.chat.mockImplementationOnce(modelReply({ ...clean, mascot: { ...clean.mascot, tr: classText },
     texts: { ...clean.texts, scene: '3 small boats' } })).mockImplementationOnce(modelReply(clean));
-  const { id } = await ok(school.teacherA.post(TEACHER + '/design', { ...WORDS, description: 'A fox in a garden.' }));
+  const { id } = await ok(school.teacherA.post(TEACHER + '/design', { ...WORDS, description: 'A fox in a garden for a class.' }));
   const ready = await finishDesign(id);
   expect(ready.state).toBe('ready');
   const correctionBody = hooks.chat.mock.calls[1]![0].messages[0]!.content;
@@ -664,6 +675,53 @@ it('THM-10 N1/N2: keeping the resting mascot is free, and finished unsent work w
   expect(new Set(poses.map((p) => p.origin))).toEqual(new Set(['generated']));
   expect(await get(b.id)).toMatchObject({ savedOwnMascot: true, review: { state: 'waiting' } });
   expect(paid()).toBe(1);
+});
+
+it.each(['none chosen', 'stored without a mascot', 'stored with Football', 'stored with one borrowed pose missing'] as const)('THM-10 C2: preserves each pose when none is own (%s)', async (scenario) => {
+  const poses = BUILD_PICTURES.filter((id) => id.startsWith('mascot.'));
+  const borrowed = scenario === 'stored with Football' || scenario === 'stored with one borrowed pose missing'
+    ? Object.fromEntries(poses.filter((id) => scenario === 'stored with Football' || id !== 'mascot.idle').map((id) => [id, { from: 'football' }])) : {};
+  expect(PictureManifest.safeParse({ 'mascot.idle': { file: 'assets/mascot.idle.webp' } }).success).toBe(false);
+  const key = 'calm-mascot-test';
+  let id: string;
+  if (scenario === 'none chosen') {
+    ({ id } = await ok(school.admin.post(ADMIN, { source: JSON.stringify({ ...BASE, key }), texts: TEXTS })));
+    for (const pose of poses) await ok(school.admin.patch(`${ADMIN}/${id}/pictures/${pose}`, { choice: 'none' }));
+  } else {
+    // The stored revision needs one own asset to be editable. Its mascot is not that asset.
+    const bytes = await sharp(Buffer.from('<svg width="128" height="128"><circle cx="64" cy="64" r="38" fill="#aa623a"/></svg>')).webp().toBuffer();
+    const file = 'assets/counter.empty.webp';
+    const manifest = { ...BASE, key, version: 2, pictures: { ...borrowed, pattern: { from: BASE.base }, 'counter.empty': { file } } };
+    const checked = await validateThemeBundle(new Map([['theme.json', Buffer.from(JSON.stringify(manifest))], [file, bytes]]), () => false);
+    expect(checked.report.errors).toEqual([]);
+    const user = env.db.select().from(users).where(eq(users.id, school.adminUser.id)).get()!;
+    saveBundleDraft({ ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } },
+      checked.pkg!, checked.report, checked.assets);
+    ({ id } = await ok(school.admin.post(ADMIN + '/resume', { key, revision: 1 })));
+    await ok(school.admin.patch(`${ADMIN}/${id}/pictures/pattern`, { choice: 'none' }));
+  }
+  const save = await ok(school.admin.post(`${ADMIN}/${id}/save`, {}));
+  expect(save.report.errors).toEqual([]);
+  expect(save.theme).not.toBeNull();
+  const { package: pkg } = await ok(school.admin.get('/api/admin/themes/' + key));
+  expect(Object.fromEntries(Object.entries(pkg.pictures).filter(([slot]) => poses.includes(slot)))).toEqual(borrowed);
+  expect(save.report.warnings.map((w: { code: string }) => w.code)).not.toContain('BUILD_PARTIAL_MASCOT');
+  expect(hooks.picture).not.toHaveBeenCalled();
+});
+
+it('THM-10 C6: leaving out the resting mascot does not leave four unfinished poses in the count', async () => {
+  await switchPictures(true);
+  const b = await seedBuild();
+  const required = (await get(b.id)).pictures.filter((p: { id: string }) => !p.id.startsWith('mascot.') && !['pattern', 'scene.strip'].includes(p.id));
+  for (const { id } of [{ id: 'mascot.idle' }, ...required]) {
+    await ok(school.teacherA.patch(`${TEACHER}/${b.id}/pictures/${id}`, { choice: 'none' }));
+  }
+  const art = await sharp(Buffer.from('<svg width="512" height="512"><rect width="512" height="512" fill="#faf6ef"/></svg>')).webp().toBuffer();
+  hooks.picture.mockImplementation(async (req) => { req.beforeSend?.(); return { ...paidImage, bytes: art }; });
+  await ok(make(await get(b.id), ['pattern']));
+  await flush(b.id);
+  expect(await get(b.id)).toMatchObject({ ready: 1, total: 1 });
+  expect(await ok(school.teacherA.get(TEACHER))).toMatchObject({ builds: [{ ready: 1, total: 1, readyToSend: true }] });
 });
 
 it('THM-10 R16: returned proposals do not consume the administrator catalogue allowance', async () => {

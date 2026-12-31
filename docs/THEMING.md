@@ -88,11 +88,11 @@ base. The table is generated from `src/shared/themePackage/slots.ts` (D-320):
 
 | Slot | Kind | Stored size (px) | Largest file | Drawn from | Use |
 |---|---|---|---|---|---|
-| `mascot.idle` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five or none, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
-| `mascot.cheer` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five or none, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
-| `mascot.thinking` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five or none, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
-| `mascot.celebrate` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five or none, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
-| `mascot.sleepy` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five or none, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
+| `mascot.idle` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five when using own files, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
+| `mascot.cheer` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five when using own files, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
+| `mascot.thinking` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five when using own files, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
+| `mascot.celebrate` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five when using own files, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
+| `mascot.sleepy` | cutout | 512×512 | 64 KB | `balanced` | The mascot in one pose (all five when using own files, one shared crop box). Balanced: board celebrations and empty states; Full adds the idle pose on the student page. |
 | `illustration.lockScreen` | cutout | 560×560 or 800×560 | 96 KB | `balanced` | An illustration, sized by the app (560×560 for the built-ins, 800×560 for generated ones). |
 | `illustration.emptyState` | cutout | 560×560 or 800×560 | 96 KB | `balanced` | An illustration, sized by the app (560×560 for the built-ins, 800×560 for generated ones). |
 | `illustration.threshold` | cutout | 560×560 or 800×560 | 96 KB | `balanced` | An illustration, sized by the app (560×560 for the built-ins, 800×560 for generated ones). |
@@ -415,7 +415,7 @@ returned. There is no CSS, markup, font, audio file, arbitrary URL or placement 
   `"scene.strip": { "file": "assets/scene.strip.webp" }`. Sprite slots take arrays, and use the zero-based
   position in the filename, e.g. `assets/ambient.sprites.0.webp`. A slot can explicitly borrow from a
   built-in with `{ "from": "explorer" }`. A present picture map leaves unlisted slots plain. Omit the map
-  entirely to make a recolour. Mascot poses are all five or none. A bundle can include bounded `sceneEdges`
+  entirely to make a recolour. Mascots with own files require all five poses. Without own files, a bundle may omit poses or borrow them from built-in themes. A bundle can include bounded `sceneEdges`
   in 1920 × 879 picture pixels when the scene needs to keep artwork at its edges on taller screens.
 - At most 8 MiB compressed, 64 entries, 12 MiB inflated and 32 million decoded pixels. Extra files, duplicate
   names, path traversal, symlinks, nested archives and encryption are refused. Every picture is decoded and
@@ -450,7 +450,7 @@ For administrators (S61, S62). When somebody asks for a **new** theme, this is m
 3. **Set `base`** to the built-in theme whose pictures disturb least: it only lends pictures until the build has its own.
 4. **Validate** the package, then start the build (`theme_build_start`, or **Describe your theme → More options** on Admin → Themes). To start from words instead, use **Describe your theme**; the server validates the design before offering any paid pictures.
 5. **Make the resting mascot first** and have a person look at it: the other poses and the illustrations copy it. Then
-   the scene, then the rest. Each requested picture is paid. A pose without its own picture reuses the resting mascot for free. If the resting mascot has no picture of its own, the theme uses the base mascot.
+   the scene, then the rest. Each requested picture is paid. If the resting mascot has its own picture, any pose without one reuses it for free. If no pose has its own picture, the choices and saved references stay as they are. If another pose has its own picture but the resting mascot does not, all five use the base mascot.
 6. **Save as a draft** after a person has looked at all pictures. A person publishes it.
 
 ### Recipe: a complete package

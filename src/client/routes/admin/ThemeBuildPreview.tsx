@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
-import { BUILD_PICTURES, buildMascotSource, themeBuildPicture, type BuildPicture, type ThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
+import { BUILD_PICTURES, buildMascotPlan, themeBuildPicture, type BuildPicture, type ThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
 import { SHA256 } from '../../../shared/themePackage/bundle.ts';
 import { isPictureSlot, PICTURE_SLOTS, type PictureSlot, type ThemePictures } from '../../../shared/themePackage/slots.ts';
 import { urlFor } from '../../lib/api.ts';
@@ -39,8 +39,9 @@ export function buildPreview(base: ThemeDefinition, id: string, work: BuildPictu
     const picture = chosen.get(key);
     return picture?.choice === 'own' && Boolean(ownPicture(id, picture));
   };
+  const mascot = buildMascotPlan(isOwn);
   const choose = (key: string) => {
-    const source = key.startsWith('mascot.') ? buildMascotSource(key, isOwn) : key;
+    const source = key.startsWith('mascot.') ? mascot.source(key) : key;
     if (source === null) return borrowedPicture(fallback ?? base, key);
     const picture = chosen.get(source);
     if (picture?.choice === 'own') {

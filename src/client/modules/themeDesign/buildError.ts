@@ -28,7 +28,7 @@ export function buildError(t: ReturnType<typeof useI18n>['t'], error: unknown, t
     case 'AI_PICTURES_DAY_LIMIT': return t('themeDesign.blocked.today');
     case 'AI_PICTURES_MONTH_LIMIT': return t('themeDesign.blocked.month');
     case 'AI_PICTURES_TEACHER_MONTH_LIMIT': return t('themeDesign.blocked.teacherMonth');
-    case 'AI_PICTURES_BUILD_LIMIT': return t('themeDesign.blocked.build');
+    case 'AI_PICTURES_BUILD_LIMIT': return t(teacher ? 'themeDesign.blocked.build' : 'themeDesign.adminBlocked.build');
     case 'THEME_KEY_TAKEN':
     case 'BUILD_PICTURE_DERIVED':
     case 'BUILD_PICTURE_UNUSABLE':
