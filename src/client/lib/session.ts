@@ -6,6 +6,7 @@ import { clearPinDestination } from './menuFirst.ts';
 import { purgeSensitive, queryClient } from './queryClient.ts';
 import { clearSignInNext } from './signInNext.ts';
 import { acceptTestHooks } from './testHooks.ts';
+import { clearLookTab, ownLookTab } from './lookTab.ts';
 import { clearAllToasts, clearSensitiveToasts } from './toast.ts';
 
 export type Me = Auth.Me;
@@ -71,10 +72,10 @@ export async function fetchMe(): Promise<Me | null> {
       // S56a (D-323): the theme review tool's hooks, honoured only when the server is a test server.
       acceptTestHooks(me);
       // The copy was restored while this answer was on its way: relock and ask again.
-      if (!relockPending) return me;
+      if (!relockPending) { ownLookTab(me.id); return me; }
     }
   } catch (err) {
-    if (err instanceof ApiError && err.status === 401) return null;
+    if (err instanceof ApiError && err.status === 401) { clearLookTab(); return null; }
     throw err;
   }
 }
@@ -132,6 +133,7 @@ export async function enterClassroom(qc: QueryClient = queryClient) {
 const accountScoped = (key: readonly unknown[]) => key[0] !== ME_KEY[0] && key[0] !== 'public';
 
 export function resetSignedOut(qc: QueryClient = queryClient) {
+  clearLookTab();
   clearPinDestination();
   void qc.cancelQueries({ predicate: (q) => accountScoped(q.queryKey) });
   qc.removeQueries({ predicate: (q) => accountScoped(q.queryKey) });

@@ -34,7 +34,9 @@ export const WordsResult = z.discriminatedUnion('state', [
   Id.extend({ state: z.literal('started'), target: LookTarget }),
 ]);
 const Availability = z.object({ open: z.boolean(), reason: z.enum(['noChat', 'teacherPicturesOff', 'chatNotReady', 'budget']).nullable(),
-  latestId: z.uuid().nullable(), picturesReady: z.boolean() });
+  latestId: z.uuid().nullable(), picturesReady: z.boolean(), messagesLeft: z.number().int().nonnegative().nullable().optional(),
+  hasOwnBuild: z.boolean().optional(), wordsOpen: z.boolean().optional(),
+  wordsReason: z.enum(['noChat', 'teacherPicturesOff', 'chatNotReady', 'budget']).nullable().optional() });
 
 const admin = '/api/admin/theme-builds/design' as const;
 const teacher = '/api/teacher/theme-builds/design' as const;

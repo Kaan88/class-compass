@@ -188,7 +188,8 @@ const adminThemes = createRoute({
   getParentRoute: () => adminRoute,
   path: 'themes',
   // `?draft=<key>` opens that theme's preview (S56h, D-351: the theme approval email and notice link here).
-  validateSearch: (s: Record<string, unknown>): { draft?: string | undefined; build?: string | undefined; guided?: string | undefined; design?: string | undefined } => ({
+  validateSearch: (s: Record<string, unknown>): { draft?: string | undefined; build?: string | undefined; guided?: string | undefined; design?: string | undefined; look?: string | undefined } => ({
+    look: s.look === '1' || s.look === 1 ? '1' : undefined,
     design: s.design === '1' || s.design === 1 ? '1' : undefined,
     guided: s.guided === '1' || s.guided === 1 ? '1' : undefined,
     draft: typeof s.draft === 'string' ? s.draft : s.draft === true || s.draft === false || s.draft === null ? String(s.draft) : undefined,

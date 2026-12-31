@@ -198,7 +198,7 @@ export function ReportView({ report, build = false }: { report: Report; build?: 
  * framed box with the class bar, four framed student cards and buttons (S17a, D-166). `motion` is the
  * preview's own Motion on/off: the class switch and reduced motion still apply in the classroom.
  */
-function ClassroomSample({ motion }: { motion: AmbientMode }) {
+export function ClassroomSample({ motion }: { motion: AmbientMode }) {
   const { t } = useI18n();
   const framed = useOutline() !== null;
   const picture = useScenePicture() !== null;
@@ -705,11 +705,11 @@ const ThemeBuild = lazy(() => import('./ThemeBuild.tsx'));
 
 export function ThemesPage() {
   const { t } = useI18n();
-  const { build, guided, design } = useSearch({ strict: false }) as { build?: string; guided?: string; design?: string };
+  const { build, guided, design, look } = useSearch({ strict: false }) as { build?: string; guided?: string; design?: string; look?: string };
   const navigate = useNavigate();
   const builds = (
     <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
-      <ThemeBuild key={build ?? ''} id={build} guided={guided === '1'} showDesign={design === '1'} onSaved={(key) => {
+      <ThemeBuild key={build ?? ''} id={build} guided={guided === '1'} showDesign={design === '1'} openLook={look === '1'} onSaved={(key) => {
         showToast({ message: t('themes.build.savedDraft'), kind: 'success' });
         void navigate({ to: '/admin/themes', search: { draft: key }, replace: true });
       }} />
@@ -862,11 +862,11 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
     const revision = s.pendingRevision ?? s.publishedRevision ?? s.revision;
     if (!revision) return;
     try {
-      const openedBuild = await call(resumeThemeBuild, { key: s.key, revision });
-      void navigate({ to: '/admin/themes', search: { build: openedBuild.id } });
+      const openedBuild = await call(resumeThemeBuild, { key: s.key, revision, lookOnly: true });
+      void navigate({ to: '/admin/themes', search: { build: openedBuild.id, look: '1' } });
     } catch (error) {
       const reason = reasonOf(error);
-      showToast({ message: reason === 'BUILD_NO_SAVED_PICTURES' || reason === 'THEME_REVISION_CHANGED'
+      showToast({ message: reason === 'BUILD_OLDER_THEME' || reason === 'BUILD_NO_SAVED_PICTURES' || reason === 'THEME_REVISION_CHANGED'
         ? t(`themes.build.error.${reason}`) : errorText(t, error), kind: 'error' });
     }
   };
@@ -967,7 +967,7 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
                     </Button>
                     {published != null ? <Button size="small" onPress={() => void showPreview(r.key, published)}>{t('themes.bundle.previewPublished', { revision: published })}</Button> : null}
                     {teacherBuild ? <p>{t(r.pendingRevision !== null && !r.returned ? 'themeDesign.teacherOwnedWaiting' : 'themeDesign.teacherOwned', { name: teacherBuild.ownerName ?? t('themeDesign.teacherUnknown') })}</p> : null}
-                    {r.bundle && reviewBuilds.isSuccess && !teacherBuild && !r.returned && !isThemeKey(r.key) ? <Button size="small" onPress={() => void changeTheme(r)}>{t('themes.build.changeSaved')}</Button> : null}
+                    {reviewBuilds.isSuccess && !teacherBuild && !r.returned && !isThemeKey(r.key) ? <Button size="small" onPress={() => void changeTheme(r)}>{t('themes.build.changeSaved')}</Button> : null}
                     {isThemeKey(r.key) || r.returned && !r.publishedRevision ? null : r.status === 'enabled' ? (
                       <Button size="small" variant="danger-outline" onPress={() => void setStatus(r, false)}>
                         {t('themes.action.disable')}

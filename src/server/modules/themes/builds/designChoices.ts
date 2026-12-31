@@ -29,11 +29,15 @@ const builtIn = THEME_KEYS.flatMap((key) => toSignature(readExample(key)));
 const RECENT = 6;
 const ambientSchema = ThemePackage.shape.ambient.unwrap();
 const ambientFor = (liveliness: NonNullable<DesignChoices['liveliness']>) =>
-  ambientSchema.safeParse({ behaviour: { calm: 'drift', balanced: 'rise', lively: 'fall' }[liveliness] }).data;
+  ambientSchema.parse({
+    calm: { behaviour: 'drift', density: 'few', moves: ['drift', 'sway', 'twinkle', 'drift'] },
+    balanced: { behaviour: 'rise', density: 'normal', moves: ['automatic'] },
+    lively: { behaviour: 'fall', density: 'many', moves: ['automatic', 'bob', 'spin', 'pulse'] },
+  }[liveliness]);
 function celebrateChoices(liveliness?: DesignChoices['liveliness']) {
   const available = motionPresetNames('celebrate');
   if (!liveliness || liveliness === 'balanced') return available;
-  const prefer = liveliness === 'calm' ? /sway|grow|breathe/iu : /hop|squash|pop|bounce|spring/iu;
+  const prefer = liveliness === 'calm' ? /sway|grow|breathe/iu : /hop|squash|pop|doubleJump|dance|wiggle/iu;
   const matching = available.filter((name) => prefer.test(name));
   return matching.length ? matching : available;
 }
@@ -62,7 +66,9 @@ export function designDirection(db: Db, choices: DesignChoices | undefined, rand
     root: choices?.exact?.sounds?.root ?? pick('root', [196, 247, 294, 330, 370, 440, 494, 523, 587, 659]),
     celebrate: choices?.exact?.motion?.celebrate.preset ?? pick('celebrate', celebrateChoices(choices?.liveliness)),
     threshold: choices?.exact?.motion?.threshold.preset ?? pick('threshold', motionPresetNames('threshold')),
-    ambient: choices?.exact?.ambient?.behaviour ?? (choices?.liveliness ? ambientFor(choices.liveliness)?.behaviour : undefined),
+    ambient: choices?.exact?.ambient?.behaviour ?? (choices?.liveliness ? ambientFor(choices.liveliness).behaviour : undefined),
+    ambientDensity: choices?.exact?.ambient?.density ?? (choices?.liveliness ? ambientFor(choices.liveliness).density : undefined),
+    ambientMoves: choices?.exact?.ambient?.moves ?? (choices?.liveliness ? ambientFor(choices.liveliness).moves : undefined),
   } };
 }
 

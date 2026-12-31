@@ -4,6 +4,8 @@ import type { z } from 'zod';
 import * as D from '../../../shared/contracts/themeDesigns.ts';
 import { picturesAvailable, type TeacherBuild, type ThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
 import { LookPreview } from './LookPreview.tsx';
+import { EditLook } from './EditLook.tsx';
+import { StartChoices } from './StartChoices.tsx';
 import { pickText } from '../../../shared/i18n/index.ts';
 import { call } from '../../lib/api.ts';
 import { reasonOf } from '../../lib/errors.ts';
@@ -44,6 +46,8 @@ export function DesignPanel({ role, onCancel, onStarted, onOpenBuild, more, rede
   const [excluded, setExcluded] = useState<string | null>(null);
   const [ignoreLatest, setIgnoreLatest] = useState(Boolean(redesignOf));
   const [error, setError] = useState('');
+  const [choiceError, setChoiceError] = useState<unknown>(null);
+  const [lookPending, setLookPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
   const payment = useRef<{ id: string; maker: string; opId: string } | null>(null);
@@ -67,6 +71,8 @@ export function DesignPanel({ role, onCancel, onStarted, onOpenBuild, more, rede
     setSelected(null);
     setIgnoreLatest(true);
     setError('');
+    setChoiceError(null);
+    setLookPending(false);
   };
   const problem = (err: unknown) => {
     if (reasonOf(err) === 'NAME_IN_PROMPT' && err && typeof err === 'object' && 'details' in err) {
@@ -78,10 +84,11 @@ export function DesignPanel({ role, onCancel, onStarted, onOpenBuild, more, rede
     return buildError(t, err, role === 'teacher');
   };
   const submit = async (job?: Extract<Job, { state: 'ready' }>) => {
-    if (locked.current || (job ? !job.maker || job.blocked || result.isError : availability.data?.picturesReady === false)) return;
+    if (locked.current || (job ? lookPending || !job.maker || job.blocked || result.isError : availability.data?.picturesReady === false)) return;
     locked.current = true;
     setBusy(true);
     setError('');
+    setChoiceError(null);
     const currentAvailability = () => qc.getQueryCache().find({ queryKey: availabilityKey(role), exact: true });
     const before = currentAvailability();
     try {
@@ -89,16 +96,19 @@ export function DesignPanel({ role, onCancel, onStarted, onOpenBuild, more, rede
         const previous = payment.current;
         const opId = previous?.id === job.id && previous.maker === job.maker ? previous.opId : crypto.randomUUID();
         payment.current = { id: job.id, maker: job.maker, opId };
-        const input = { id: job.id, maker: job.maker, count: 1 as const, opId };
+        const input = { id: job.id, version: job.version, maker: job.maker, count: 1 as const, opId };
         const build = role === 'admin' ? await call(D.adminStartDesign, input) : await call(D.teacherStartDesign, input);
         if (currentAvailability() !== before) return;
         void qc.invalidateQueries({ queryKey: availabilityKey(role) });
         onStarted(build);
       } else {
         const input: Words = { description: words.description.trim(), scheme: words.scheme,
+          ...(words.choices ? { choices: words.choices } : {}),
           ...(words.mascotHint?.trim() ? { mascotHint: words.mascotHint.trim() } : {}),
           ...(words.sceneHint?.trim() ? { sceneHint: words.sceneHint.trim() } : {}) };
-        const next = role === 'admin' ? await call(D.adminDesign, input) : await call(D.teacherDesign, input);
+        const parsed = D.DesignWords.safeParse(input);
+        if (!parsed.success) { setError(t('lookEditor.checkChoices')); return; }
+        const next = role === 'admin' ? await call(D.adminDesign, parsed.data) : await call(D.teacherDesign, parsed.data);
         // PIN lock or sign-out purges the sensitive queries. Don't restore the words afterward.
         if (currentAvailability() !== before) return;
         // Design IDs become build IDs; never use another design's words for a returned build.
@@ -109,7 +119,8 @@ export function DesignPanel({ role, onCancel, onStarted, onOpenBuild, more, rede
         void qc.invalidateQueries({ queryKey: availabilityKey(role) });
       }
     } catch (err) {
-      setError(problem(err));
+      if (!job && reasonOf(err) === 'THEME_LOOK_PALETTE') setChoiceError(err);
+      else setError(problem(err));
       if (job) void result.refetch();
     } finally {
       locked.current = false;
@@ -139,12 +150,14 @@ export function DesignPanel({ role, onCancel, onStarted, onOpenBuild, more, rede
       <PreviewHeading className="cc-h3">{pickText(data.preview.name, locale)}</PreviewHeading>
       <p>{pickText(data.preview.mascot, locale)}</p>
       <p>{data.preview.adaptation ? pickText(data.preview.adaptation, locale) : t('themeDesign.originalIdeas')}</p>
-      <LookPreview look={data.preview} />
+      <EditLook key={data.id} role={role} kind="design" id={data.id} refreshToken={data.version}
+        closedPreview={<LookPreview look={data.preview} />}
+        onSaved={() => result.refetch()} onPending={setLookPending} />
       <PictureAllowance left={data.left} />
       <p>{t('themeDesign.needsPictures', { count: data.needed })}</p>
       {data.blocked ? <p role="status"><PictureBlock reason={data.blocked} teacher={role === 'teacher'} /></p> : null}
       <div className="cc-row">
-        <Button variant="primary" isPending={busy} isDisabled={!data.maker || Boolean(data.blocked) || picturesAvailable(data.left) < (data.needed ?? 1) || result.isError}
+        <Button variant="primary" isPending={busy} isDisabled={!data.maker || Boolean(data.blocked) || picturesAvailable(data.left) < (data.needed ?? 1) || result.isError || lookPending}
           onPress={() => void submit(data)}>{t('themeDesign.buyMascot')}</Button>
         <Button isDisabled={busy} onPress={reset}>{t('themeDesign.tryDifferent')}</Button>
         <Button isDisabled={busy} onPress={onCancel}>{t('common.cancel')}</Button>
@@ -163,6 +176,8 @@ export function DesignPanel({ role, onCancel, onStarted, onOpenBuild, more, rede
       <form className="cc-stack" onSubmit={(event) => { event.preventDefault(); if (words.description.trim()) void submit(); }}>
         <TextArea label={t('themeDesign.description')} value={words.description} onChange={(description) => set({ description })}
           description={t('themeDesign.noNames')} isRequired rows={5} maxLength={1600} />
+        <StartChoices choices={words.choices} problem={choiceError} onChange={(choices) => { set({ choices }); setChoiceError(null); }} />
+        {availability.data?.open ? <p>{t('lookEditor.wordsAllowance', { count: availability.data.messagesLeft ?? t('lookEditor.noDailyLimit') })}</p> : null}
         <div className="cc-row">
           {(['garden', 'workshop', 'night'] as const).map((sample) => <Button key={sample} onPress={() => set({ description: t(`themeDesign.example.${sample}`) })}>
             {t(`themeDesign.exampleName.${sample}`)}

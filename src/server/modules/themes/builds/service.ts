@@ -335,6 +335,7 @@ export function resumeThemeBuild(ctx: RequestContext, input: In<typeof C.resumeT
   const { assetHashes: _hashes, revision: _revision, ...manifest } = selected.package as Record<string, unknown>;
   const parsed = ThemePackage.safeParse(manifest);
   const owned = parsed.success ? bundlePictures(parsed.data.pictures) : [];
+  if (!parsed.success && input.lookOnly) throw invalid('This older theme cannot be changed here', { reason: 'BUILD_OLDER_THEME' });
   if (!parsed.success || (!owned.length && !input.lookOnly)) throw invalid('This theme has no saved pictures to restore', { reason: 'BUILD_NO_SAVED_PICTURES' });
   const pkg = parsed.data;
   const contents = assetBytes(ctx, input.key, input.revision);

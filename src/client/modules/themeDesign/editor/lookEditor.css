@@ -1,0 +1,174 @@
+/* Controls retain the staff theme; only the classroom sample is themed. */
+.cc-look-layout {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+}
+
+.cc-look-sample {
+  position: sticky;
+  inset-block-start: 0.75rem;
+  min-inline-size: 0;
+  max-block-size: calc(100dvh - 2rem);
+  overflow: auto;
+  background: var(--cc-surface);
+}
+
+.cc-look-editor :is(summary, input, select, textarea, button) {
+  min-block-size: var(--cc-touch);
+}
+
+.cc-look-editor summary {
+  align-content: center;
+}
+
+.cc-look-controls,
+.cc-look-fields > *,
+.cc-look-field,
+.cc-look-editor fieldset {
+  min-inline-size: 0;
+}
+
+.cc-look-editor fieldset {
+  border: 1px solid var(--cc-border);
+  border-radius: var(--cc-radius-sm);
+  margin: 0;
+  padding: 0.65rem;
+}
+
+.cc-look-editor legend {
+  padding-inline: 0.3rem;
+  font-weight: var(--cc-weight-strong);
+  max-inline-size: 100%;
+}
+
+.cc-look-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.cc-look-editor label,
+.cc-look-field label,
+.cc-look-sprite label {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.3rem;
+  overflow-wrap: anywhere;
+}
+
+.cc-look-editor :is(input:not([type='checkbox']), select, textarea),
+.cc-look-field input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 0.45rem;
+  min-block-size: var(--cc-touch);
+  border: 1px solid var(--cc-border);
+  border-radius: var(--cc-radius-sm);
+  background: var(--cc-surface);
+  color: var(--cc-text);
+  font: inherit;
+}
+
+.cc-look-editor input[type='color'],
+.cc-look-field input[type='color'] {
+  min-inline-size: var(--cc-touch);
+  padding: 0.2rem;
+}
+
+.cc-look-color {
+  display: grid;
+  grid-template-columns: minmax(var(--cc-touch), 1fr) minmax(0, 2fr);
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.cc-look-editor .cc-look-check {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--cc-touch);
+  gap: 0.5rem;
+}
+
+.cc-look-check input[type='checkbox'] {
+  min-inline-size: 1.25rem;
+  margin: 0;
+}
+
+.cc-look-sprite {
+  display: flex;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.cc-look-sprite img {
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  object-fit: contain;
+}
+
+.cc-look-sounds {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.cc-look-sounds li,
+.cc-look-array {
+  padding-block: 0.35rem;
+  border-block-end: 1px solid var(--cc-border);
+}
+
+.cc-look-words > div {
+  margin-block-start: 0.5rem;
+}
+
+.cc-look-tone {
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border: 1px solid var(--cc-border-strong);
+  border-radius: 50%;
+  forced-color-adjust: none;
+}
+
+.cc-look-editor input[type='range'] {
+  accent-color: var(--cc-accent);
+}
+
+.cc-look-swatch {
+  display: inline-block;
+  inline-size: 1rem;
+  block-size: 1rem;
+  border: 1px solid var(--cc-border-strong);
+  border-radius: var(--cc-radius-sm);
+}
+
+.cc-look-offers .cc-btn {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 68rem) {
+  .cc-look-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cc-look-sample {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    max-block-size: 32dvh;
+  }
+
+  .cc-look-controls :is(input, textarea, select, button, summary, legend) {
+    scroll-margin-block-start: 34dvh;
+  }
+
+  .cc-look-sample > .cc-theme-preview-area {
+    padding: 0.35rem;
+  }
+}

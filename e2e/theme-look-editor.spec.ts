@@ -1,0 +1,398 @@
+/** S61 / THM-15 — look edits pay for nothing; the picture-completion race uses one explicit loopback fake. */
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { eq, count } from 'drizzle-orm';
+import sharp from 'sharp';
+import { openDatabase } from '../src/server/db/client.ts';
+import { themeBuilds, themeBuildJobs, themeBuildPictures } from '../src/server/db/schema.ts';
+import { ThemePackage } from '../src/shared/themePackage/schema.ts';
+import { BUILD_PICTURES } from '../src/shared/contracts/themeBuilds.ts';
+import type { AiConnectionSettings } from '../src/shared/contracts/aiConnections.ts';
+import type { SavedLook } from '../src/client/modules/themeDesign/editor/draft.ts';
+import { en, tr } from '../tests/messages.ts';
+import { FAKE_KEYS, FakeProvider } from '../tests/ai-fake.ts';
+import { api, ensurePin, login, markThemeDecisionsRead, PIN } from './helpers.ts';
+import { testClockFile } from './run-files.ts';
+
+const model = 'fake-look-editor';
+const connections = '/api/admin/ai-connections';
+const settings = '/api/admin/ai-connection-settings';
+const builds = '/api/teacher/theme-builds';
+const art = { mascot: 'a paper telescope', scene: 'an observatory with cut paper stars', style: 'soft ink and paper' };
+const example = ThemePackage.parse(JSON.parse(readFileSync(new URL('../docs/examples/harbour.theme.json', import.meta.url), 'utf8')));
+const btn = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+async function ok<T = unknown>(page: Page, method: string, path: string, payload?: unknown): Promise<T> {
+  const response = await api(page, method, path, payload);
+  expect(response.status, `${method} ${path}`).toBe(200);
+  return response.body as T;
+}
+
+test('THM-15: design, customise without picture work, resolve another tab and publish @mobile', async ({ page: admin, browser, baseURL }, info) => {
+  test.setTimeout(150_000);
+  const width = info.project.name === 'mobile' ? 375 : 1536;
+  const height = width === 375 ? 812 : 703;
+  const context = await browser.newContext({ baseURL, viewport: { width, height }, reducedMotion: 'reduce' });
+  const teacher = await context.newPage();
+  await login(admin, 'admin');
+  await login(teacher, 'english');
+  const me = await ok<{ id: string; locale: 'en' | 'tr'; hasPin: boolean }>(teacher, 'GET', '/api/auth/me');
+  const adminMe = await ok<{ locale: 'en' | 'tr' }>(admin, 'GET', '/api/auth/me');
+  const before = (await ok<{ settings: AiConnectionSettings }>(admin, 'GET', connections)).settings;
+  const db = openDatabase(join(dirname(testClockFile()), 'data', 'class-compass.db'));
+  const initialJobs = db.select({ total: count() }).from(themeBuildJobs).get()?.total;
+  const build = randomUUID();
+  const finishing = randomUUID();
+  const releasePicture = Promise.withResolvers<void>();
+  const key = 'paper-observatory';
+  const theme = '/api/admin/themes/' + key;
+  const ownedKey = 'paper-moon-workshop';
+  const ownedTheme = '/api/admin/themes/' + ownedKey;
+  const work = '/teacher/themes?build=' + build;
+  const lookUrl = `${builds}/${build}/look`;
+  const draftPackage = { ...example, key, name: { en: 'Paper Observatory', tr: 'Kâğıt Gözlemevi' },
+    description: { en: 'A quiet workshop looking at stars.', tr: 'Yıldızlara bakan sakin bir atölye.' } };
+  const fake = new FakeProvider();
+  const fixture = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="600" fill="#fbf7ee"/><circle cx="175" cy="175" r="18" fill="#ebdfc8"/><circle cx="420" cy="400" r="18" fill="#ebdfc8"/></svg>')).png().toBuffer();
+  fake.override = (request, response) => {
+    if (/\/images\/(generations|edits)$/u.test(request.path)) {
+      void releasePicture.promise.then(() => {
+        if (response.destroyed) return;
+        fake.picture = fixture;
+        fake.answer(request, response);
+      });
+      return true;
+    }
+    if (!request.path.endsWith('/chat/completions')) return false;
+    const content = JSON.stringify(request.body);
+    const reply = content.includes('currentLook') && content.includes('paths.you.changed')
+      ? { fields: ['typography.trackingBody'], patch: { typography: { trackingBody: 0.03 } } }
+      : { package: draftPackage, texts: art, mascot: { en: 'A paper telescope.', tr: 'Kâğıttan bir teleskop.' }, adaptation: null };
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end([
+      { choices: [{ index: 0, delta: { content: JSON.stringify(reply) }, finish_reason: null }] },
+      { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+      { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 2000 } },
+    ].map((part) => 'data: ' + JSON.stringify(part) + '\n\n').join('') + 'data: [DONE]\n\n');
+    return true;
+  };
+  const fakeUrl = await fake.start();
+  let connection: string | undefined;
+  let ownedCreated = false;
+  let classId: string | undefined, originalTheme: string | undefined;
+  let lesson: { lessonId: string; contextId: string } | undefined;
+  try {
+    await ok(admin, 'PATCH', '/api/auth/preferences', { locale: 'en' });
+    await ok(teacher, 'PATCH', '/api/auth/preferences', { locale: 'en' });
+    connection = (await ok<{ id: string }>(admin, 'POST', connections, {
+      name: 'Fake paper telescope', type: 'openaiCompatible', models: [model],
+      localNetwork: true, baseUrl: fakeUrl + '/v1', apiKey: FAKE_KEYS.compatible, kvkkConfirmed: true, dailyMessageLimit: 12,
+    })).id;
+    // Mark only this new fixture model ready instead of running an image test.
+    // All provider traffic still goes to the loopback fake and is asserted below.
+    db.$client.prepare("update ai_connections set models_json = ? where id = ?").run(JSON.stringify([{ name: model, testedAt: Date.now(), text: true, tools: false, imageTestedAt: Date.now(), image: true }]), connection);
+    await ok(admin, 'PUT', settings, { teacherPicturesAllowed: true, defaultConnectionId: connection, defaultModel: model,
+      pictureConnectionId: connection, pictureModel: model, pictureDailyLimit: 100, pictureMonthlyLimit: 100, pictureBuildLimit: 100 });
+    await teacher.goto('/teacher/themes?design=1');
+    if (await btn(teacher, en['themeDesign.tryDifferent']).count()) await btn(teacher, en['themeDesign.tryDifferent']).click();
+    await teacher.getByRole('textbox', { name: en['themeDesign.description'] }).fill('A quiet workshop with paper telescopes and stars');
+    await teacher.getByText(en['lookEditor.startChoices'], { exact: true }).click();
+    await teacher.getByLabel(en['lookEditor.field.letters'], { exact: true }).selectOption('book');
+    await teacher.getByLabel(en['lookEditor.field.edge'], { exact: true }).selectOption('straight');
+    await btn(teacher, en['themeDesign.design']).click();
+    await expect(teacher.getByTestId('theme-look-preview')).toBeVisible({ timeout: 20_000 });
+    await btn(teacher, en['lookEditor.heading']).click();
+    await expect(teacher.getByTestId('theme-editor-preview')).toBeVisible();
+    expect(fake.requests.some((request) => {
+      const messages = request.body?.messages as Array<{ role: string; content: string }> | undefined;
+      const input = messages?.find((message) => message.role === 'user')?.content;
+      return input ? JSON.parse(input).choices?.letters === 'book' && JSON.parse(input).choices?.edge === 'straight' : false;
+    })).toBe(true);
+
+    // Hold the last fake picture while the teacher opens and edits this separate build.
+    db.transaction((tx) => {
+      const now = Date.now();
+      const heldKey = 'paper-pattern-workshop';
+      tx.insert(themeBuilds).values({ id: finishing, key: heldKey, ownerUserId: me.id, packageJson: { ...draftPackage, key: heldKey },
+        textsJson: art, createdAt: now, updatedAt: now }).run();
+      tx.insert(themeBuildPictures).values(BUILD_PICTURES.map((picture) => ({
+        buildId: finishing, picture, choice: picture === 'pattern' ? null : 'none' as const,
+      }))).run();
+    });
+    const heldUrl = builds + '/' + finishing;
+    const quote = await ok<{ maker: string; version: number }>(teacher, 'GET', heldUrl);
+    await ok(teacher, 'POST', heldUrl + '/make', { version: quote.version, maker: quote.maker, opId: randomUUID(), pictures: ['pattern'] });
+    await teacher.goto('/teacher/themes?build=' + finishing);
+    await btn(teacher, en['lookEditor.heading']).click();
+    await expect(teacher.getByTestId('theme-editor-preview')).toBeVisible();
+    await teacher.getByRole('textbox', { name: en['lookEditor.color.deco-1'], exact: true }).fill('#2aa36b');
+    releasePicture.resolve();
+    await expect.poll(async () => (await ok<{ working: number }>(teacher, 'GET', heldUrl)).working).toBe(0);
+    await expect.poll(async () => (await ok<SavedLook>(teacher, 'GET', heldUrl + '/look')).look.colors['deco-1']).toBe('#2aa36b');
+    await expect(btn(teacher, en['themeDesign.send'])).toBeEnabled();
+    await btn(teacher, en['lookEditor.close']).click();
+    await expect(btn(teacher, en['themeDesign.send'])).toBeEnabled();
+    expect((await ok<{ review: { state: string }; pictures: { id: string; sha: string | null }[] }>(teacher, 'GET', heldUrl)).review.state).toBe('making');
+    expect(db.select().from(themeBuildPictures).where(eq(themeBuildPictures.buildId, finishing)).all().find((p) => p.picture === 'pattern')?.sha).toBeTruthy();
+
+    // Start the ordinary look walk-through from borrowed pictures; these changes never queue a picture.
+    db.transaction((tx) => {
+      const now = Date.now();
+      tx.insert(themeBuilds).values({ id: build, key, ownerUserId: me.id, packageJson: draftPackage, textsJson: art,
+        createdAt: now, updatedAt: now }).run();
+      tx.insert(themeBuildPictures).values(BUILD_PICTURES.map((picture) => ({ buildId: build, picture, choice: 'base' as const }))).run();
+    });
+
+    const open = async (page: Page) => {
+      await page.goto(work);
+      await expect(page.getByTestId('theme-look-entry')).toBeVisible();
+      if (await btn(page, en['lookEditor.heading']).count()) await btn(page, en['lookEditor.heading']).click();
+      await expect(page.getByTestId('theme-editor-preview')).toBeVisible();
+    };
+    const load = () => ok<SavedLook>(teacher, 'GET', lookUrl);
+    const editor = teacher.getByTestId('theme-look-editor');
+    await open(teacher);
+    await btn(teacher, en['lookEditor.group.name']).click();
+    const name = teacher.getByLabel(en['lookEditor.field.name.en'], { exact: true });
+    await name.fill('');
+    await name.pressSequentially('Paper ');
+    await expect.poll(async () => (await load()).look.name.en).toBe('Paper');
+    await open(teacher);
+    await btn(teacher, en['lookEditor.group.name']).click();
+    await expect(name).toHaveValue('Paper ');
+    await name.press('End');
+    await name.pressSequentially('Observatory');
+    await expect.poll(async () => (await load()).look.name.en).toBe('Paper Observatory');
+    await name.fill('');
+    await btn(teacher, en['lookEditor.group.colors']).click();
+    await editor.getByRole('textbox', { name: en['lookEditor.color.deco-1'], exact: true }).fill('#2aa36b');
+    await open(teacher);
+    await expect.poll(async () => (await load()).look.colors['deco-1']).toBe('#2aa36b');
+    await btn(teacher, en['lookEditor.discardDraft']).click();
+
+    await btn(teacher, en['lookEditor.group.sounds']).click();
+    await editor.getByText(en['lookEditor.all'], { exact: true }).click();
+    await editor.getByRole('spinbutton', { name: en['lookEditor.field.gain'], exact: true }).fill('0.2');
+    await btn(teacher, en['lookEditor.group.letters']).click();
+    await editor.getByLabel(en['lookEditor.field.body'], { exact: true }).selectOption('book');
+    await open(teacher);
+    await expect.poll(async () => (await load()).look.typography.body).toBe('book');
+    await expect(btn(teacher, `${en['lookEditor.group.sounds']} — ${en['lookEditor.groupProblem']}`)).toBeVisible();
+    await btn(teacher, en['lookEditor.discardDraft']).click();
+    const original = await load();
+    // An unpinned page does not prevent a new ink colour. Pin a page colour first so
+    // deliberately asking for identical ink and paper requires a genuine alternative.
+    const pageColor = editor.getByRole('textbox', { name: en['lookEditor.color.bg'], exact: true });
+    const pinnedPage = '#cfe8ff';
+    await pageColor.fill(pinnedPage);
+    await expect.poll(async () => (await load()).pins).toContain('colors.bg');
+    const pinned = await load();
+    const text = editor.getByRole('textbox', { name: en['lookEditor.color.text'], exact: true });
+    await text.fill(pinnedPage);
+    await expect(text).toHaveValue(pinnedPage);
+    await expect(editor.getByTestId('theme-look-status')).toHaveText(en['lookEditor.fixFirst']);
+    await editor.getByRole('button', { name: /^Use .+#[0-9A-F]{6}/iu }).first().click();
+    await expect.poll(async () => (await load()).version).toBeGreaterThan(pinned.version);
+
+    await btn(teacher, en['lookEditor.group.sounds']).click();
+    const instrument = editor.getByLabel(en['lookEditor.field.sounds.style'], { exact: true });
+    await instrument.selectOption('bells');
+    await expect(editor.getByRole('slider', { name: en['lookEditor.simple.sounds.root'], exact: true })).toBeVisible();
+    await btn(teacher, en['lookEditor.listenSample']).click();
+    await expect.poll(async () => (await load()).look.sounds?.style).toBe('bells');
+    await btn(teacher, en['lookEditor.group.movement']).click();
+    await editor.getByLabel(en['lookEditor.floatNumber'].replace('{number}', '1')).selectOption('sway');
+    await editor.getByLabel(en['lookEditor.field.motion.celebrate.preset']).selectOption('dance');
+    await expect.poll(async () => (await load()).look.motion.celebrate.preset).toBe('dance');
+    await btn(teacher, en['lookEditor.undo']).click();
+    await expect.poll(async () => (await load()).look.motion.celebrate.preset).toBe(original.look.motion.celebrate.preset);
+    await btn(teacher, en['lookEditor.redo']).click();
+    await expect.poll(async () => (await load()).look.ambient?.moves?.[0]).toBe('sway');
+    await expect.poll(async () => (await load()).look.motion.celebrate.preset).toBe('dance');
+    await btn(teacher, en['themes.preview.playCelebration']).click();
+    await expect(editor.getByText(en['lookEditor.motionOff'])).toBeVisible();
+
+    await ok(admin, 'PUT', settings, { teacherPicturesAllowed: false });
+    await teacher.goto('/teacher');
+    await teacher.getByTestId('teacher-menu').getByRole('link', { name: en['themeDesign.title'], exact: true }).click();
+    await expect(teacher.getByText(en['themeDesign.closed.teacherPicturesOff'], { exact: true })).toBeVisible();
+    await expect(btn(teacher, en['themeDesign.start'])).toHaveCount(0);
+    await expect(teacher.getByRole('button', { name: /^Open /u }).first()).toBeVisible();
+    await open(teacher);
+    await editor.getByText(en['lookEditor.words'], { exact: true }).click();
+    await editor.getByRole('textbox', { name: en['lookEditor.wordsLabel'] }).fill('Give normal text a little more space between letters');
+    await btn(teacher, en['lookEditor.ask']).click();
+    await expect(btn(teacher, en['lookEditor.useProposal'])).toBeVisible({ timeout: 20_000 });
+    expect((await load()).look.typography.trackingBody).not.toBe(0.03);
+    await open(teacher);
+    await expect(btn(teacher, en['lookEditor.useProposal'])).toBeVisible();
+    await btn(teacher, en['lookEditor.showAfter']).click();
+    await btn(teacher, en['lookEditor.useProposal']).click();
+    await expect.poll(async () => (await load()).look.typography.trackingBody).toBe(0.03);
+
+    const second = await context.newPage();
+    await open(second);
+    await btn(teacher, en['lookEditor.group.name']).click();
+    await teacher.getByLabel(en['lookEditor.field.name.en'], { exact: true }).fill('Paper Telescope Workshop');
+    await expect.poll(async () => (await load()).look.name.en).toBe('Paper Telescope Workshop');
+    await btn(second, en['lookEditor.group.name']).click();
+    const stale = await load();
+    // Use the second tab's old version even if its browser immediately refreshes on focus.
+    const rejectFirstSave = async (route: Route) => {
+      if (route.request().method() !== 'PATCH') return route.continue();
+      await second.unroute('**' + lookUrl, rejectFirstSave);
+      await route.continue({ postData: { ...route.request().postDataJSON(), version: stale.version - 1 } });
+    };
+    await second.route('**' + lookUrl, rejectFirstSave);
+    await second.getByLabel(en['lookEditor.field.description.en'], { exact: true }).fill('A telescope workshop with paper stars.');
+    await expect(second.getByText(en['lookEditor.conflict'], { exact: true })).toBeVisible();
+    await btn(second, en['lookEditor.reapply']).click();
+    await expect.poll(async () => (await load()).look.description.en).toBe('A telescope workshop with paper stars.');
+    expect((await load()).look.name.en).toBe('Paper Telescope Workshop');
+    await second.close();
+
+    // Keep a valid edit in the debounce buffer while the PIN wall removes the private page.
+    if (!me.hasPin) await ensurePin(teacher);
+    await ok(teacher, 'POST', '/api/classroom/enter', {});
+    await ok(teacher, 'POST', '/api/auth/pin/unlock', { pin: PIN });
+    await open(teacher);
+    await btn(teacher, en['lookEditor.group.name']).click();
+    await teacher.route('**' + lookUrl, (route) => route.request().method() === 'PATCH' ? route.abort() : route.continue());
+    await teacher.getByLabel(en['lookEditor.field.name.tr'], { exact: true }).fill('Kâğıt Teleskop Atölyesi');
+    await ok(teacher, 'POST', '/api/auth/lock', {});
+    await teacher.reload();
+    await expect(teacher.getByTestId('theme-look-editor')).toHaveCount(0);
+    await teacher.unroute('**' + lookUrl);
+    await ok(teacher, 'POST', '/api/auth/pin/unlock', { pin: PIN });
+    await open(teacher);
+    await expect.poll(async () => (await load()).look.name.tr).toBe('Kâğıt Teleskop Atölyesi');
+    const checkWidth = async () => expect(await teacher.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await checkWidth();
+    const groups = ['colors', 'letters', 'boxes', 'sounds', 'movement', 'name'] as const;
+    const scan = () => new AxeBuilder({ page: teacher }).include('[data-testid="theme-look-editor"]').analyze();
+    for (const group of groups) {
+      const tab = btn(teacher, en[`lookEditor.group.${group}`]);
+      await tab.focus();
+      await teacher.keyboard.press('Enter');
+      await expect(tab).toHaveAttribute('aria-pressed', 'true');
+      await checkWidth();
+      expect((await scan()).violations).toEqual([]);
+    }
+    await teacher.emulateMedia({ forcedColors: 'active' });
+    await teacher.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    try {
+      for (const group of groups) {
+        await btn(teacher, en[`lookEditor.group.${group}`]).click();
+        await checkWidth();
+        const smallest = await editor.locator('button:visible, input:visible, select:visible, textarea:visible, summary:visible')
+          .evaluateAll((controls) => Math.min(...controls.map((control) => control.getBoundingClientRect().height)));
+        expect(smallest).toBeGreaterThanOrEqual(44);
+      }
+    } finally {
+      await teacher.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
+      await teacher.emulateMedia({ forcedColors: 'none' });
+    }
+
+    await admin.goto('/admin/themes?build=' + build);
+    await btn(admin, en['lookEditor.view']).click();
+    await expect(admin.getByText(en['lookEditor.teacherOwned'], { exact: true })).toBeVisible();
+    await expect(admin.getByRole('textbox', { name: en['lookEditor.color.text'], exact: true })).toBeDisabled();
+    await btn(teacher, en['lookEditor.sendVersion']).click();
+    await btn(teacher, en['lookEditor.sendVersion']).click();
+    await expect(teacher.getByText(en['lookEditor.waiting'], { exact: true })).toBeVisible();
+    const pending = await ok<{ selectedRevision: number; reviewDigest: string }>(admin, 'GET', theme);
+    await ok(admin, 'POST', theme + '/publish', { revision: pending.selectedRevision, reviewed: true, reviewDigest: pending.reviewDigest });
+
+    const classes = await ok<{ contexts: { id: string; classId: string; theme: string; className: string; subjectName: { en: string }; chosenTheme: string }[] }>(
+      teacher, 'GET', '/api/teacher/contexts');
+    const entry = classes.contexts.find((item) => item.className === '3-A' && item.subjectName.en === 'English')!;
+    classId = entry.classId;
+    originalTheme = entry.chosenTheme;
+    await ok(admin, 'PATCH', '/api/admin/classes/' + classId, { theme: key });
+    const active = await ok<{ lessons: { contextId: string }[] }>(teacher, 'GET', '/api/classroom/lessons/active');
+    if (!active.lessons.some((item) => item.contextId === entry.id)) {
+      const started = await ok<{ results: { result: { lessonId: string } }[] }>(teacher, 'POST', '/api/commands', {
+        commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: entry.id, payload: { contextId: entry.id, othersPresent: true, attendance: [] } }],
+      });
+      lesson = { lessonId: started.results[0]!.result.lessonId, contextId: entry.id };
+    }
+    await teacher.goto('/classroom');
+    const switcher = teacher.getByRole('button', { name: /^3-A · English/u });
+    if (!await teacher.getByTestId('lesson-dashboard').isVisible() && await switcher.count()) await switcher.click();
+    await expect(teacher.getByTestId('lesson-dashboard')).toBeVisible();
+    await expect(teacher.locator('html')).toHaveAttribute('data-theme', key);
+    expect(await teacher.locator('html').evaluate((root) => getComputedStyle(root).getPropertyValue('--cc-tracking-body').trim())).toBe('0.03em');
+    // The saved-theme entry opens the same editable component for an administrator's own theme.
+    await ok(admin, 'POST', '/api/admin/themes', { source: JSON.stringify({ ...example, key: ownedKey,
+      name: { en: 'Paper Moon Workshop', tr: 'Kâğıt Ay Atölyesi' } }) });
+    ownedCreated = true;
+    await admin.goto('/admin/themes');
+    await admin.getByRole('row').filter({ hasText: ownedKey }).getByRole('button', {
+      name: en['themes.build.changeSaved'], exact: true,
+    }).click();
+    await expect(admin.getByTestId('theme-editor-preview')).toBeVisible();
+    await btn(admin, en['lookEditor.group.name']).click();
+    await admin.getByLabel(en['lookEditor.field.name.en'], { exact: true }).fill('Paper Moon Studio');
+    const adminBuild = new URL(admin.url()).searchParams.get('build');
+    expect(adminBuild).toBeTruthy();
+    await expect.poll(async () => (await ok<SavedLook>(admin, 'GET', `/api/admin/theme-builds/${adminBuild}/look`)).look.name.en)
+      .toBe('Paper Moon Studio');
+    await btn(admin, en['themes.import.saveDraft']).click();
+    await expect.poll(async () => (await ok<{ summary: { name: { en: string } } }>(admin, 'GET', ownedTheme)).summary.name.en)
+      .toBe('Paper Moon Studio');
+    expect(db.select({ total: count() }).from(themeBuildJobs).get()?.total).toBe(initialJobs! + 1);
+    expect(db.select().from(themeBuildJobs).where(eq(themeBuildJobs.buildId, build)).all()).toEqual([]);
+    expect(fake.requests.filter((request) => /\/images\/(generations|edits)$/u.test(request.path))).toHaveLength(1);
+
+    const shots = process.env.CC_THEME_EDITOR_SHOTS;
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      await admin.setViewportSize({ width, height });
+      for (const [locale, words] of [['en', en], ['tr', tr]] as const) {
+        await ok(teacher, 'PATCH', '/api/auth/preferences', { locale });
+        for (const scheme of ['light', 'dark'] as const) {
+          await teacher.goto(work);
+          await btn(teacher, words['lookEditor.heading']).click();
+          await teacher.getByLabel(words['lookEditor.field.scheme'], { exact: true }).selectOption(scheme);
+          const offered = editor.getByRole('button', { name: /#[0-9a-f]{6}/iu });
+          if (await offered.count()) await offered.first().click();
+          await expect.poll(async () => (await load()).look.scheme ?? 'light').toBe(scheme);
+          for (const group of ['colors', 'letters', 'boxes', 'sounds', 'movement', 'name'] as const) {
+            await btn(teacher, words[`lookEditor.group.${group}`]).click();
+            await teacher.getByText(words['lookEditor.preview'], { exact: true }).scrollIntoViewIfNeeded();
+            await teacher.screenshot({ path: join(shots, `${locale}-${width}x${height}-${scheme}-${group}.png`), scale: 'css' });
+          }
+        }
+      }
+    }
+  } finally {
+    releasePicture.resolve();
+    try {
+      if (lesson) await ok(teacher, 'POST', '/api/commands', {
+        commands: [{ opId: randomUUID(), type: 'lesson.cancel', contextId: lesson.contextId, payload: lesson }],
+      });
+      if (classId && originalTheme) await ok(admin, 'PATCH', '/api/admin/classes/' + classId, { theme: originalTheme });
+      if ((await api(admin, 'GET', theme)).status === 200) await ok(admin, 'DELETE', theme, { confirm: key });
+      db.delete(themeBuilds).where(eq(themeBuilds.id, build)).run();
+      db.delete(themeBuilds).where(eq(themeBuilds.id, finishing)).run();
+      if (ownedCreated) {
+        await ok(admin, 'DELETE', ownedTheme, { confirm: ownedKey });
+        db.delete(themeBuilds).where(eq(themeBuilds.key, ownedKey)).run();
+      }
+      await ok(teacher, 'PATCH', '/api/auth/preferences', { locale: me.locale });
+      await markThemeDecisionsRead(teacher);
+      if (!me.hasPin && (await ok<{ hasPin: boolean }>(teacher, 'GET', '/api/auth/me')).hasPin)
+        await ok(admin, 'POST', '/api/admin/users/' + me.id + '/clear-pin', {});
+      await ok(admin, 'PATCH', '/api/auth/preferences', { locale: adminMe.locale });
+      if (connection) {
+        const { defaultConnectionId, defaultModel, teacherPicturesAllowed, pictureConnectionId, pictureModel,
+          pictureDailyLimit, pictureMonthlyLimit, pictureBuildLimit } = before;
+        await ok(admin, 'PUT', settings, { defaultConnectionId, defaultModel, teacherPicturesAllowed, pictureConnectionId, pictureModel,
+          pictureDailyLimit, pictureMonthlyLimit, pictureBuildLimit });
+        await ok(admin, 'DELETE', connections + '/' + connection);
+      }
+    } finally { db.$client.close(); await fake.close(); await context.close(); }
+  }
+});

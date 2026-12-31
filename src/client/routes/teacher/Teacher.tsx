@@ -149,7 +149,7 @@ function TeacherNav() {
   const path = useRouterState({ select: (s) => s.location.pathname }).replace(/\/+$/u, '');
   const shown = useMediaFilter();
   const designs = useDesignAvailability('teacher');
-  const today = todayPages(contexts).filter((p) => shown(p) && (p.key !== 'themeDesign' || designs.data && designs.data.reason !== 'teacherPicturesOff'));
+  const today = todayPages(contexts).filter((p) => shown(p) && (p.key !== 'themeDesign' || designs.data && (designs.data.reason !== 'teacherPicturesOff' || designs.data.hasOwnBuild)));
   const setup = setupPages(contexts).filter(shown);
   const onMenu = path === '/teacher';
   const current = path.startsWith('/teacher/') ? path.slice('/teacher/'.length).split('/')[0]! : '';
@@ -290,7 +290,7 @@ export function TeacherMenu() {
         </h2>
         <div className="cc-menu-grid" data-testid="menu-today">
           {todayPages(contexts)
-            .filter((p) => shown(p) && (p.key !== 'themeDesign' || designs.data && designs.data.reason !== 'teacherPicturesOff'))
+            .filter((p) => shown(p) && (p.key !== 'themeDesign' || designs.data && (designs.data.reason !== 'teacherPicturesOff' || designs.data.hasOwnBuild)))
             .map((p) =>
               p.key === NOTIFICATIONS_PAGE ? (
                 <Bell key={p.key} tile />

@@ -144,8 +144,11 @@ it('THM-15: Assistant edits keep native v2 ambient settings and do not replace a
   const user = env.db.select().from(users).where(eq(users.id, school.adminUser.id)).get()!;
   const ctx = { ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } as const };
   const tool = assistantTools('admin').find(({ name }) => name === 'theme_build_change')!;
-  const appearance = { ...BASE, ambient: { behaviour: 'rise' } };
-  expect(validateThemePackage(appearance).pkg?.ambient).toBeUndefined(); // Standalone import keeps its legacy meaning.
+  const appearance = { ...BASE, ambient: { behaviour: 'rise', density: 'many', moves: ['sway'] } };
+  expect(validateThemePackage(appearance).pkg?.ambient).toEqual(appearance.ambient);
+  const oldDrawing = validateThemePackage({ ...BASE, version: 1, ambient: { preset: 'legacy' } });
+  expect(oldDrawing.pkg?.ambient).toBeUndefined();
+  expect(oldDrawing.report.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'AMBIENT_DROPPED' })]));
   const result = await runAssistantTool({ app: env.app, ctx }, tool, { id: b.id, package: appearance, lookVersion: pinned.version }, assistantPrivacy(env.db, user, 0));
   expect(result.isError, result.content).toBe(false);
   expect(await ok(school.admin.get(url))).toMatchObject({ version: pinned.version + 1, pins: ['patternOpacity'],
@@ -264,8 +267,10 @@ it('THM-15: open directions are spread, carry only enum values and numbers, and 
     .toMatchObject({ edge: 'straight', instrument: 'bells' });
   const calm = designDirection(env.db, { liveliness: 'calm' }, () => 0).suggest;
   const lively = designDirection(env.db, { liveliness: 'lively' }, () => 0).suggest;
-  expect(calm.ambient).toBe('drift');
-  expect(lively.ambient).toBe('fall');
+  expect(calm).toMatchObject({ ambient: 'drift', ambientDensity: 'few', ambientMoves: ['drift', 'sway', 'twinkle', 'drift'] });
+  expect(lively).toMatchObject({ ambient: 'fall', ambientDensity: 'many', ambientMoves: ['automatic', 'bob', 'spin', 'pulse'] });
+  expect(designDirection(env.db, { liveliness: 'balanced' }, () => 0).suggest)
+    .toMatchObject({ ambientDensity: 'normal', ambientMoves: ['automatic'] });
   expect(calm.celebrate).not.toBe(lively.celebrate);
 });
 
@@ -377,6 +382,61 @@ it('THM-15: words are a private proposal; exact scope and hand-set values win, a
     expect(accepted.look.typography).toMatchObject({ body: 'book', weightBody: 550 });
     expect((await school.teacherA.post(`${words}/${stale}/accept`, {})).status).toBe(409);
     expect((await ok(school.teacherA.get(url))).look).toEqual(accepted.look);
+    expect(hooks.picture).not.toHaveBeenCalled();
+  } finally { await switchPictures(false); }
+});
+
+it('THM-15: the pictures switch blocks paid work and new designs, not restyling or submitting owned work', async () => {
+  await enableChat();
+  await switchPictures(true);
+  try {
+    const build = await seedBuild('paper-orchard');
+    const previous = await get(build.id);
+    hooks.chat.mockImplementationOnce(modelReply(design));
+    const started = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
+    const unbought = await finishDesign(started.id);
+    expect(unbought).toMatchObject({ state: 'ready', maker: expect.any(String) });
+    await switchPictures(false);
+    const url = workLook(build.id);
+    expect(await ok(school.teacherA.get(TEACHER + '/design'))).toMatchObject({
+      open: false, reason: 'teacherPicturesOff', hasOwnBuild: true, wordsOpen: true, wordsReason: null,
+    });
+    expect(await ok(school.teacherA.get(TEACHER))).toMatchObject({ picturesAllowed: false, builds: [{ id: build.id }] });
+    expect(await ok(school.teacherB.get(TEACHER + '/design'))).toMatchObject({ hasOwnBuild: false });
+    expect((await school.teacherB.get(url)).status).toBe(404);
+    expect((await school.teacherA.post(TEACHER + '/design', WORDS)).body)
+      .toMatchObject({ error: { details: { reason: 'AI_PICTURES_TEACHERS_OFF' } } });
+    expect((await school.teacherA.post(`${TEACHER}/${build.id}/make`, {
+      version: previous.version, maker: previous.maker, opId: randomUUID(), pictures: ['mascot.idle'],
+    })).body).toMatchObject({ error: { details: { reason: 'AI_PICTURES_TEACHERS_OFF' } } });
+    expect((await school.teacherA.post(`${TEACHER}/design/${started.id}/start`, {
+      count: 1, maker: unbought.maker, version: unbought.version, opId: randomUUID(),
+    })).body).toMatchObject({ error: { details: { reason: 'BUILD_LIMIT_CHANGED' } } });
+    const original = await ok(school.teacherA.get(url));
+    const edited = await handEdit(build.id);
+    expect(edited.look.patternOpacity).toBe(0);
+    const undone = await ok(school.teacherA.patch(url, { version: edited.version, edit: { kind: 'undo' } }));
+    expect(undone.look).toEqual(original.look);
+    const changedAgain = await handEdit(build.id);
+    const reset = await ok(school.teacherA.patch(url, { version: changedAgain.version, edit: { kind: 'reset' } }));
+    expect(reset.look).toEqual(original.look);
+    hooks.chat.mockImplementation(modelReply({ fields: ['typography.trackingBody'], patch: { typography: { trackingBody: 0.03 } } }));
+    const proposal = await readyWords({ kind: 'build', id: build.id, version: reset.version }, 'Give the letters more room');
+    expect(proposal).toMatchObject({ state: 'ready' });
+    const accepted = await ok(school.teacherA.post(`${TEACHER}/design/words/${proposal.id}/accept`, {}));
+    expect(accepted.look.typography.trackingBody).toBe(0.03);
+    const current = await get(build.id);
+    expect(await ok(school.teacherA.post(`${TEACHER}/${build.id}/save`, { version: current.version }))).toMatchObject({ saved: true });
+    expect(await ok(school.teacherA.get(url))).toMatchObject({ editable: false });
+    expect(await ok(school.admin.get(`${ADMIN}/${build.id}/look`))).toMatchObject({ editable: false });
+    const themeUrl = '/api/admin/themes/paper-orchard';
+    const first = await ok(school.admin.get(themeUrl));
+    await ok(school.admin.post(themeUrl + '/publish', { revision: first.selectedRevision, reviewed: true, reviewDigest: first.reviewDigest }));
+    await handEdit(build.id);
+    expect(await ok(school.teacherA.post(`${TEACHER}/${build.id}/save`, { version: (await get(build.id)).version }))).toMatchObject({ saved: true });
+    expect(await ok(school.admin.get(themeUrl))).toMatchObject({ selectedRevision: first.selectedRevision + 1 });
+    expect(env.db.select().from(themeBuildJobs).all()).toEqual([]);
+    expect(paid()).toBe(0);
     expect(hooks.picture).not.toHaveBeenCalled();
   } finally { await switchPictures(false); }
 });
@@ -1274,6 +1334,19 @@ it('THM-15: a published look gets a new candidate; a waiting one cannot be edite
   expect(second.selectedRevision).toBeGreaterThan(first.selectedRevision);
   expect(second.summary.publishedRevision).toBe(first.selectedRevision);
   expect(hooks.picture).not.toHaveBeenCalled();
+});
+
+it('THM-15: an earlier recolour gets the older-theme message rather than a missing-picture message', async () => {
+  const key = 'earlier-paper-theme';
+  const row = await ok(school.admin.post('/api/admin/themes', { source: JSON.stringify({ ...BASE, key }) }));
+  const old = { ...BASE, key, colors: { ...BASE.colors } };
+  Reflect.deleteProperty(old.colors, 'counter-leaf');
+  env.db.update(customThemes).set({ packageJson: old }).where(eq(customThemes.key, key)).run();
+  const current = await ok(school.admin.get('/api/admin/themes/' + key));
+  expect(current.summary.key).toBe(row.key);
+  expect(current.package.colors).not.toHaveProperty('counter-leaf');
+  expect((await school.admin.post(ADMIN + '/resume', { key, revision: current.selectedRevision, lookOnly: true })).body)
+    .toMatchObject({ error: { details: { reason: 'BUILD_OLDER_THEME' } } });
 });
 
 it('THM-15: an admin resumes a live recolour just for its look and saves a separate draft', async () => {

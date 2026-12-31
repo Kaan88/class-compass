@@ -206,7 +206,7 @@ export const THEME_GUIDE_CHAT =
 const themeSchema = handTool({
   name: 'theme_schema',
   description:
-    'The JSON Schema of a Class Compass theme package. A package recolours one of the built-in picture themes (base). Recolour drafts keep the base pictures; administrators use the theme build tools to make their own pictures separately. The package sets the key slug, names in English and Turkish, every colour token, typography, shape and motion presets, and a complete set of sounds: parameters (root, scale, gain, tempo), an instrument (sounds.style: tones, the default, bells, marimba, chimes or musicBox) and hand-made cues for single events (sounds.overrides: lists of notes with frequency, start, length, type and gain; made by the app, never sound files). Optional: level (calm, balanced or full: how much of the pictures is drawn), outline (a frame for the big boxes from presets and colour token names), sets (achievement frame, avatar families first), and ambient (density and a move by sprite index). The schema holds the ranges; contrast, cue length and loudness are checked by validate_theme. Holds no school data. ' + THEME_GUIDE,
+    'The JSON Schema of a Class Compass theme package. A package recolours one of the built-in picture themes (base). Recolour drafts keep the base pictures; administrators use the theme build tools to make their own pictures separately. The package sets the key slug, names in English and Turkish, every colour token, typography, shape and motion presets, and a complete set of sounds: parameters (root, scale, gain, tempo), an instrument (sounds.style: tones, the default, bells, marimba, chimes or musicBox) and hand-made cues for single events (sounds.overrides: lists of notes with frequency, start, length, type and gain; made by the app, never sound files). Optional: level (calm, balanced or full: how much of the pictures is drawn), outline (a frame for the big boxes from presets and colour token names), sets (achievement frame, avatar families first), and ambient (few, normal or many floating pictures and a move by sprite index; use automatic for unknown art). Celebration motion includes doubleJump, dance and wiggle. sounds.muted can turn off individual events without changing their checked cues. The schema holds the ranges; contrast, cue length and loudness are checked by validate_theme. Holds no school data. ' + THEME_GUIDE,
   scope: null,
   role: 'any',
   readOnly: true,
@@ -229,8 +229,8 @@ const validateTheme = handTool({
 });
 
 /** The validator's first errors in a line the model can act on, or null when the package can be saved (S27d). */
-function packageErrors(input: { package: z.infer<typeof PackageInput> }, tool = 'import_theme_draft', nativeLook = false): string | null {
-  const { report } = validateThemePackage(packageText(input.package), { nativeLook });
+function packageErrors(input: { package: z.infer<typeof PackageInput> }, tool = 'import_theme_draft'): string | null {
+  const { report } = validateThemePackage(packageText(input.package));
   if (report.ok) return null;
   const list = report.errors.slice(0, 10).map((e) => `${e.path || '(package)'}: ${e.message}`).join('; ');
   return `Not done: the theme package has ${report.errors.length} validation error(s). Fix them (validate_theme shows the full report) and call ${tool} again: ${list}`;
@@ -702,14 +702,14 @@ const themeBuildChange = handTool({
   input: ChangeRequest,
   output: buildSummary.extend({ keptPins: z.array(LookPath.meta(pii('none'))).optional(),
     changed: z.array(LookPath.meta(pii('none'))).optional(), note: explanation.optional() }),
-  precheck: (input) => 'package' in input && input.package ? packageErrors({ package: input.package }, 'theme_build_change', true) : null,
+  precheck: (input) => 'package' in input && input.package ? packageErrors({ package: input.package }, 'theme_build_change') : null,
   run: async (env, input) => {
     if ('picture' in input) return summarizeBuild(await buildEndpoint(env, B.updateBuildPicture, input));
     const { id, texts, package: appearance, lookVersion, remove } = input;
     if (appearance === undefined && !remove) return summarizeBuild(await buildEndpoint(env, B.updateThemeBuild, { id, texts }));
     let appearancePatch;
     if (appearance !== undefined) {
-      const { pkg } = validateThemePackage(packageText(appearance), { nativeLook: true });
+      const { pkg } = validateThemePackage(packageText(appearance));
       if (!pkg) throw new AppError('VALIDATION', 'The look did not pass validation. Check it with validate_theme.');
       appearancePatch = B.updateThemeBuild.input.shape.appearance.parse(Object.fromEntries(
         BUILD_APPEARANCE.filter((key) => pkg[key] !== undefined).map((key) => [key, pkg[key]])));

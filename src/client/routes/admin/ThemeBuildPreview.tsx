@@ -9,7 +9,7 @@ import { removeCustomTheme, setCustomTheme } from '../../themes/registry.ts';
 import type { ThemeDefinition } from '../../themes/types.ts';
 import { ThemePackagePreview } from './Themes.tsx';
 
-export function ownPicture(id: string, picture: BuildPicture): string | undefined {
+export function ownPicture(id: string, picture: Pick<BuildPicture, 'id' | 'sha'>): string | undefined {
   // Only an ID path segment, a known picture and a verified digest can reach img or CSS.
   if (!id || id.length > 64 || id === '.' || id === '..' || !id.isWellFormed() ||
       !BUILD_PICTURES.includes(picture.id) || picture.sha?.length !== 64 || !SHA256.test(picture.sha)) return undefined;
@@ -30,14 +30,15 @@ export function borrowedPicture(base: ThemeDefinition | null, id: string, fallba
   return (typeof source === 'string' ? source : source?.[info.index]) ?? (typeof other === 'string' ? other : other?.[info.index]);
 }
 
-export function buildPreview(base: ThemeDefinition, id: string, work: BuildPicture[], bandColor: string | null,
-  fallback?: ThemeDefinition | null): ThemeDefinition {
+type PreviewPicture = Pick<BuildPicture, 'id' | 'choice' | 'sha' | 'autoFlap'>;
+export function buildPreview(base: ThemeDefinition, id: string, work: PreviewPicture[], bandColor: string | null,
+  fallback?: ThemeDefinition | null, resolve = ownPicture, fillUnmade = false): ThemeDefinition {
   const chosen = new Map(work.map((picture) => [picture.id, picture]));
   const own = new Set<string>();
   const pictures: ThemePictures = {};
   const isOwn = (key: string) => {
     const picture = chosen.get(key);
-    return picture?.choice === 'own' && Boolean(ownPicture(id, picture));
+    return picture?.choice === 'own' && Boolean(resolve(id, picture));
   };
   const mascot = buildMascotPlan(isOwn);
   const choose = (key: string) => {
@@ -45,11 +46,11 @@ export function buildPreview(base: ThemeDefinition, id: string, work: BuildPictu
     if (source === null) return borrowedPicture(fallback ?? base, key);
     const picture = chosen.get(source);
     if (picture?.choice === 'own') {
-      const url = ownPicture(id, picture);
+      const url = resolve(id, picture);
       if (url) own.add(url);
-      return url;
+      if (url || !fillUnmade) return url;
     }
-    return picture?.choice === 'base' ? borrowedPicture(base, key, fallback) : undefined;
+    return picture?.choice === 'base' || fillUnmade && picture?.choice !== 'none' ? borrowedPicture(base, key, fallback) : undefined;
   };
   const ambientPaths: NonNullable<ThemeDefinition['ambientPaths']>[number][] = [];
   const ambientArt: NonNullable<ThemeDefinition['ambientArt']>[number][] = [];

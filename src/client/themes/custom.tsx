@@ -26,7 +26,7 @@ import { StoredThemePackage, THEME_PACKAGE_FORMAT, THEME_PACKAGE_VERSION, type T
 import { SHA256, type PictureRef } from '../../shared/themePackage/bundle.ts';
 import { PICTURE_SLOTS, type ThemePictures } from '../../shared/themePackage/slots.ts';
 import { PATTERN_LIMITS } from '../../shared/themePackage/limits.ts';
-import { makeSoundPack } from '../../shared/themePackage/sound.ts';
+import { makeSoundPack, muteCues } from '../../shared/themePackage/sound.ts';
 import { PACKAGE_COLOR_TOKENS, type ThemeColors } from '../../shared/themePackage/tokens.ts';
 import { derivedColors, FIXED_COLORS } from '../../shared/themePackage/art.ts';
 import type { ThemeOutline } from '../../shared/themePackage/frame.ts';
@@ -102,7 +102,7 @@ export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: 
     icons: { ...pkg.icons },
     patternOpacity: pkg.patternOpacity,
     motion: { celebrate: presetMotion('celebrate', pkg.motion.celebrate), threshold: presetMotion('threshold', pkg.motion.threshold) },
-    sounds: sounds === null ? null : makeSoundPack(sounds, sounds.overrides ?? {}),
+    sounds: sounds === null ? null : muteCues(makeSoundPack(sounds, sounds.overrides ?? {}), sounds.muted),
     soundParams: sounds,
     celebration: { colors: [...pkg.celebration.colors], ...(pkg.celebration.style ? { style: pkg.celebration.style } : {}) },
     ...(pkg.scheme ? { scheme: pkg.scheme } : {}),

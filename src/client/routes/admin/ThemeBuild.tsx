@@ -23,6 +23,7 @@ import { IconAlert, IconCheck, IconUpload } from '../../ui/icons.tsx';
 import { BuildTextFields, ThemeBuildFileOptions, completeBuildTexts, trimBuildTexts } from './ThemeBuildFields.tsx';
 import { buildError } from '../../modules/themeDesign/buildError.ts';
 import { DesignPanel } from '../../modules/themeDesign/DesignPanel.tsx';
+import { EditLook } from '../../modules/themeDesign/EditLook.tsx';
 import { PictureBlock } from '../../modules/themeDesign/ThemeStages.tsx';
 import { PictureSteps } from '../../modules/themeDesign/PictureSteps.tsx';
 import { BuildPreview, borrowedPicture, buildBase, buildPreview, ownPicture, pictureSlot } from './ThemeBuildPreview.tsx';
@@ -67,13 +68,13 @@ function ReadinessNotice({ reason }: { reason: Readiness }) {
   );
 }
 
-export default function ThemeBuild({ id, onSaved, guided = false, showDesign = false }: { id: string | undefined; onSaved: Saved; guided?: boolean; showDesign?: boolean }) {
+export default function ThemeBuild({ id, onSaved, guided = false, showDesign = false, openLook = false }: { id: string | undefined; onSaved: Saved; guided?: boolean; showDesign?: boolean; openLook?: boolean }) {
   const { t } = useI18n();
   const list = useQuery({ queryKey: LIST, queryFn: listBuilds, retry: false });
   const reason = list.data?.notReady;
   return (
     <section className="cc-theme-build cc-stack" aria-labelledby="theme-build-heading">
-      {id ? <BuildDetail id={id} guided={guided} onSaved={onSaved} reason={reason ?? null} canMake={list.isSuccess && reason === null}>
+      {id ? <BuildDetail id={id} guided={guided} openLook={openLook} onSaved={onSaved} reason={reason ?? null} canMake={list.isSuccess && reason === null}>
         {list.isError ? <Alert>{buildError(t, list.error)}</Alert> : null}
       </BuildDetail> : <BuildList showDesign={showDesign} list={list.data?.builds} reason={reason ?? null}
         error={list.isError ? buildError(t, list.error) : ''} />}
@@ -165,8 +166,9 @@ function BuildList({ list, reason, error, showDesign }: { showDesign: boolean; l
   );
 }
 
-function BuildDetail({ id, reason, canMake, onSaved, children, guided }: {
+function BuildDetail({ id, reason, canMake, onSaved, children, guided, openLook }: {
   id: string;
+  openLook: boolean;
   guided: boolean;
   reason: Readiness | null;
   canMake: boolean;
@@ -181,6 +183,8 @@ function BuildDetail({ id, reason, canMake, onSaved, children, guided }: {
     void navigate({ to: '/admin/themes', search: {} });
   };
   const key = buildKey(id);
+  const [lookPending, setLookPending] = useState(false);
+  const [lookOpen, setLookOpen] = useState(openLook);
   const account = adminOf(qc);
   const query = useQuery({
     queryKey: key, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
@@ -191,6 +195,10 @@ function BuildDetail({ id, reason, canMake, onSaved, children, guided }: {
     },
   });
   const { refetch } = query;
+  const editor = query.data ? <EditLook role="admin" kind="build" id={id} startOpen={openLook}
+    art={{ pictures: query.data.pictures, bandColor: query.data.bandColor }} refreshToken={query.data.version}
+    onSaved={() => refetch({ cancelRefetch: false })} onPending={setLookPending} onOpen={setLookOpen}
+    readOnlyReason={query.data.teacherOwned ? query.data.teacherReview === 'waiting' ? 'waiting' : 'teacherOwned' : undefined} /> : null;
   const working = (query.data?.working ?? 0) > 0;
   useEffect(() => {
     if (!working && !query.isError) return;
@@ -219,23 +227,25 @@ function BuildDetail({ id, reason, canMake, onSaved, children, guided }: {
         <h1 id="theme-build-heading" className="cc-h1">{pickText(query.data.name, locale)}</h1>
         <p>{t(query.data.teacherReview === 'waiting' ? 'themeDesign.teacherOwnedWaiting' : 'themeDesign.teacherOwned', { name: query.data.ownerName ?? t('themeDesign.teacherUnknown') })}</p>
         <p role="status">{t(`themeDesign.state.${query.data.teacherReview ?? 'making'}`)}</p>
+        {editor}
         <div><Button onPress={back}>{t('common.back')}</Button></div>
       </div> : query.data && guided ? <div className="cc-card cc-stack">
         <div><Button onPress={back}>{t('common.back')}</Button></div>
         <h1 id="theme-build-heading" className="cc-h1">{t('themes.build.heading')}</h1>
-        <PictureSteps data={{ ...query.data, scheme: query.data.package.scheme === 'dark' ? 'dark' : 'light',
+        {editor}
+        <PictureSteps lookPending={lookPending} editorOpen={lookOpen} data={{ ...query.data, scheme: query.data.package.scheme === 'dark' ? 'dark' : 'light',
           review: query.data.savedRevision === null ? 'making' : 'waiting' }}
           canEdit={!query.isError}
           pictureUrl={(picture, sha) => urlFor(Build.themeBuildPicture, { id, picture, sha })}
           queue={async (input) => { qc.setQueryData(key, await call(Build.makeBuildPictures, input)); }}
-          save={async () => {
-            const { theme, report } = await call(Build.saveThemeBuild, { id });
+          save={async (version) => {
+            const { theme, report } = await call(Build.saveThemeBuild, { id, version });
             if (theme) onSaved(theme.key, report);
             return Boolean(theme);
           }}
           refresh={() => query.refetch()} />
         <div><Button onPress={() => void navigate({ to: '/admin/themes', search: { build: id } })}>{t('themeDesign.editPictures')}</Button></div>
-      </div> : query.data ? <BuildEditor build={query.data} reason={reason} canMake={canMake} onSaved={onSaved} onBack={back}
+      </div> : query.data ? <BuildEditor build={query.data} reason={reason} canMake={canMake} onSaved={onSaved} onBack={back} lookEditor={editor} lookPending={lookPending}
         setBuild={(next) => {
           if (canContinueEditing(qc, account)) {
             qc.setQueryData<Build.ThemeBuild>(key, (previous) => previous && previous.version > next.version ? previous : next);
@@ -317,8 +327,10 @@ function ActionFeedback({ feedback }: { feedback?: Feedback | undefined }) {
   </div>;
 }
 
-function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
+function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEditor, lookPending }: {
   build: Build.ThemeBuild;
+  lookEditor: ReactNode;
+  lookPending: boolean;
   setBuild: (build: Build.ThemeBuild) => void;
   canMake: boolean;
   reason: Readiness | null;
@@ -406,7 +418,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
 
   const makeBlock = (source: string, candidates: Build.BuildPicture[]) => {
     if (busy) return 'busy';
-    if (dirty) return 'unsaved';
+    if (dirty || lookPending) return 'unsaved';
     if (!makerReady) return 'connection';
     if (retry) return retry.source === source ? null : 'retry';
     if (!available) return 'limit';
@@ -438,7 +450,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
       version: build.version, maker: build.maker, left: build.left, limitBlock: Build.pictureLimitBlock(build.left, pictures.length) });
   };
   const confirm = () => {
-    if (locked.current || !plan || !makerReady || dirty) return;
+    if (locked.current || !plan || !makerReady || dirty || lookPending) return;
     let request = plan;
     const send = (current: MakePlan) => call(Build.makeBuildPictures, {
       id, pictures: current.pictures.map((p) => p.id), opId: current.opId, version: current.version, maker: current.maker,
@@ -475,10 +487,10 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
     }).finally(() => setPlan(null));
   };
   const saveDraft = (revision?: number) => {
-    if (dirty || build.working > 0) return;
+    if (dirty || lookPending || build.working > 0) return;
     void run('draft', async () => {
       setReport(null);
-      const result = await call(Build.saveThemeBuild, { id, ...(revision === undefined ? {} : { replace: revision }) });
+      const result = await call(Build.saveThemeBuild, { id, version: build.version, ...(revision === undefined ? {} : { replace: revision }) });
       setReplace(null);
       if (result.theme) onSaved(result.theme.key, result.report);
       else setReport(result.report);
@@ -505,6 +517,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
       {build.olderThanDraft ? <Alert kind="warning">{t('themes.build.olderThanDraft')}</Alert> : null}
       {build.package.pictures ? <p>{t('themes.build.resumed')}</p> : null}
       {reason ? <ReadinessNotice reason={reason} /> : null}
+      {lookEditor}
       <div className="cc-card cc-stack">
         <div role="status">
           <p>{t('themes.build.count', { ready: build.ready, total: build.total })}</p>
@@ -518,7 +531,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack }: {
             if (build.working) void run('all', async () => { setBuild(await call(Build.cancelBuildPictures, { id })); });
           }}>{t('themes.build.stop')}</Button>
           <a href="#theme-build-preview" className={buttonClass()}>{t('themes.build.preview')}</a>
-          <Button variant="primary" aria-disabled={busy || build.working > 0 || dirty} onPress={({ target }) => {
+          <Button variant="primary" aria-disabled={busy || build.working > 0 || dirty || lookPending} onPress={({ target }) => {
             if (target instanceof HTMLElement) target.focus();
             saveDraft();
           }}>{t('themes.import.saveDraft')}</Button>

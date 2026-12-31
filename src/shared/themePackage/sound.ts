@@ -261,6 +261,14 @@ export function makeSoundPack(opts: SoundPackOptions, overrides: Partial<ThemeSo
   return Object.fromEntries(SOUND_EVENTS.map((e) => [e, voiced(all[e])])) as Record<SoundEvent, SoundSpec>;
 }
 
+/** Mutes affect playback only: validators always inspect the complete unmuted pack. */
+export function muteCues(pack: ThemeSoundPack, muted: readonly SoundEvent[] = []): ThemeSoundPack {
+  if (!muted.length) return pack;
+  const playable = { ...pack };
+  for (const event of muted) playable[event] = [];
+  return playable;
+}
+
 /** Total length of a cue in ms. */
 export const soundLength = (s: SoundSpec) => Math.max(0, ...s.map((x) => x.at + x.dur));
 

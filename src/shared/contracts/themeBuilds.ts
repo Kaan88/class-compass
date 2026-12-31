@@ -243,7 +243,7 @@ export const themeBuildPicture = endpoint({
  * stored draft's `revision`; `replace` is that number, so only the draft the person was asked about is replaced.
  */
 export const saveThemeBuild = endpoint({
-  method: 'POST', path: '/api/admin/theme-builds/:id/save', access: 'admin', input: Id.extend({ replace: z.number().int().optional() }),
+  method: 'POST', path: '/api/admin/theme-builds/:id/save', access: 'admin', input: Id.extend({ replace: z.number().int().optional(), version: z.number().int().optional() }),
   output: z.object({ theme: CustomThemeSummary.nullable(), report: ThemeReport }),
 });
 export const deleteThemeBuild = endpoint({ method: 'DELETE', path: '/api/admin/theme-builds/:id', access: 'admin', input: Id, output: z.object({ ok: z.literal(true) }) });

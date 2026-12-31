@@ -2,7 +2,7 @@ import { useId, useState, type CSSProperties } from 'react';
 import type { ThemeLook } from '../../../shared/contracts/themeBuilds.ts';
 import type { z } from 'zod';
 import { FONT_PRESETS } from '../../../shared/themePackage/presets.ts';
-import { makeSoundPack } from '../../../shared/themePackage/sound.ts';
+import { makeSoundPack, muteCues } from '../../../shared/themePackage/sound.ts';
 import { getDisplay } from '../../lib/display.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { sounds, syncSoundSwitches } from '../../themes/index.tsx';
@@ -44,7 +44,7 @@ export function LookPreview({ look, hasPictures = false }: { look: z.infer<typeo
         if (!look.sounds) return;
         const { overrides, ...sound } = look.sounds;
         syncSoundSwitches(getDisplay());
-        setAudioOff(!sounds.play(makeSoundPack(sound, overrides)[event]));
+        setAudioOff(!sounds.play(muteCues(makeSoundPack(sound, overrides), sound.muted)[event]));
       }}>{t(`sound.${event}`)}</Button>)}</div> : null}
     {audioOff ? <p role="status">{t('themeDesign.soundOff')}</p> : null}
   </div>;

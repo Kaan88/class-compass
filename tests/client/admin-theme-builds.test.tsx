@@ -550,17 +550,17 @@ describe('Admin theme builds', () => {
     click(screen.getByRole('button', { name: label('themes.import.saveDraft') }));
     const confirm = await dialog();
     expect(confirm.getByText(label('themes.build.error.THEME_REVISION_CHANGED'))).toBeTruthy();
-    expect(uses(Build.saveThemeBuild)[0]?.[1]).toEqual({ id });
+    expect(uses(Build.saveThemeBuild)[0]?.[1]).toEqual({ id, version: build.version });
     expect(uses(Build.saveThemeBuild)).toHaveLength(1);
     expect(confirm.getByText('Replace draft revision 6?')).toBeTruthy();
     const replace = confirm.getByRole('button', { name: label('themes.build.replace') });
     click(replace);
     expect(await confirm.findByText('Replace draft revision 8?')).toBeTruthy();
-    expect(uses(Build.saveThemeBuild)[1]?.[1]).toEqual({ id, replace: 6 });
+    expect(uses(Build.saveThemeBuild)[1]?.[1]).toEqual({ id, version: build.version, replace: 6 });
     expect(saved).not.toHaveBeenCalled();
     click(replace);
     await waitFor(() => expect(saved).toHaveBeenCalledWith(key, ok));
-    expect(uses(Build.saveThemeBuild)[2]?.[1]).toEqual({ id, replace: 8 });
+    expect(uses(Build.saveThemeBuild)[2]?.[1]).toEqual({ id, version: build.version, replace: 8 });
   });
 
   it('polls every three seconds only while visible and working, then stops', async () => {

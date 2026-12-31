@@ -104,8 +104,8 @@ export function normaliseLegacyRecolour(pkg: Record<string, unknown>): { value: 
 }
 
 /** Standalone recolour JSON and the pre-bundle AI tools never accept picture references. */
-export function validateThemePackage(input: unknown, { nativeLook = false } = {}): { report: ThemeReport; pkg: ThemePackage | null } {
-  const result = validateThemeManifest(input, true, nativeLook);
+export function validateThemePackage(input: unknown): { report: ThemeReport; pkg: ThemePackage | null } {
+  const result = validateThemeManifest(input, true);
   const { pkg } = result;
   if (!pkg || BUNDLE_ONLY_FIELDS.every((field) => pkg[field] === undefined)) return result;
   return { pkg: null, report: { ...result.report, ok: false, errors: [{
@@ -118,7 +118,7 @@ export function validateThemePackage(input: unknown, { nativeLook = false } = {}
  * or as an already parsed value. Returns the report and, when there are no errors, the package (without the
  * old fields the warnings name).
  */
-export function validateThemeManifest(input: unknown, legacyRecolour = false, nativeLook = false): { report: ThemeReport; pkg: ThemePackage | null } {
+export function validateThemeManifest(input: unknown, legacyRecolour = false): { report: ThemeReport; pkg: ThemePackage | null } {
   const errors: ThemeIssue[] = [];
   const warnings: ThemeIssue[] = [];
   const done = (key: string | null, bytes: number, pkg: ThemePackage | null) => ({
@@ -164,10 +164,7 @@ export function validateThemeManifest(input: unknown, legacyRecolour = false, na
       const issue = OLD_FIELDS.find(({ field }) => field === 'ambient')!;
       old.warnings.push({ code: issue.code, path: issue.field, message: issue.message });
     }
-    // A native v2 look edit can carry ambient settings but still cannot supply bundle assets.
-    const keepAmbient = legacyRecolour && nativeLook && value.version === 2 && Object.hasOwn(value, 'ambient') && !legacyAmbient(value.ambient);
-    if (keepAmbient) old.value.ambient = value.ambient;
-    warnings.push(...old.warnings.filter(({ code }) => !keepAmbient || code !== 'AMBIENT_DROPPED'));
+    warnings.push(...old.warnings);
     const { base } = old.value;
     knownBase = typeof base !== 'string' || isThemeKey(base);
     if (!knownBase) {

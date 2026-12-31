@@ -118,6 +118,8 @@ export const Sounds = z
     scale: z.enum(SOUND_SCALES),
     gain: range(...SOUND_PARAM_LIMITS.gain).describe('Peak gain of the main voice; the tap must still peak between -12 and -6 dBFS at volume 80.'),
     tempo: range(...SOUND_PARAM_LIMITS.tempo).describe('Speed: above 1 is snappier, below 1 calmer.'),
+    muted: z.array(z.enum(SOUND_EVENTS)).max(SOUND_EVENTS.length).optional()
+      .describe('Events that play no sound. Their underlying cues still have to pass every sound limit.'),
     // The note count is capped here, before the loudness checks run (audit: an uncapped cue made the
     // overlap check block the server).
     overrides: z

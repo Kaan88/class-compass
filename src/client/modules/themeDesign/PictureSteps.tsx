@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { z } from 'zod';
 import * as B from '../../../shared/contracts/themeBuilds.ts';
+import { readLookTab, writeLookTab } from '../../lib/lookTab.ts';
 import { buildError } from './buildError.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { Button } from '../../ui/Button.tsx';
@@ -15,7 +16,7 @@ export type PictureStepsData = {
 };
 
 const IDLE = 'mascot.idle';
-export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, refresh, stop, preview, canEdit = true, notePending = false, pictureBusy = false }: {
+export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, refresh, stop, preview, canEdit = true, notePending = false, lookPending = false, editorOpen = false, pictureBusy = false }: {
   data: PictureStepsData; teacher?: boolean; canEdit?: boolean;
   pictureUrl: (picture: string, sha: string) => string;
   queue: (input: z.infer<typeof B.makeBuildPictures.input>) => Promise<unknown>;
@@ -24,6 +25,8 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   stop?: () => Promise<unknown>;
   preview?: ReactNode;
   notePending?: boolean;
+  lookPending?: boolean;
+  editorOpen?: boolean;
   pictureBusy?: boolean;
 }) {
   const { t } = useI18n();
@@ -37,10 +40,19 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   const mascot = data.pictures.find((p) => p.id === IDLE);
   const { mascotDone, other, confirmed } = B.guidedPictures(data.pictures, data);
   const review = data.review;
+  const holdKey = `manual.${teacher ? 'teacher' : 'admin'}.${data.id}`;
+  const [manual, setManual] = useState(() => readLookTab(holdKey) === '1');
+  const picturesStarted = data.working > 0 || data.pictures.some((picture) => picture.attempts > 0 || picture.sha);
+  useLayoutEffect(() => {
+    if ((editorOpen || lookPending) && picturesStarted && review === 'making' && !manual) {
+      writeLookTab(holdKey, '1');
+      setManual(true);
+    }
+  }, [editorOpen, lookPending, picturesStarted, review, holdKey, manual]);
   const completed = mascotDone && other.length === 0 && !data.working;
   const notSaved = t(teacher ? 'themeDesign.notSent' : 'assistantChat.flow.notSaved');
   const afterPictures = t(teacher ? 'themeDesign.teacherAutoSend' : 'themeDesign.adminAutoSave');
-  const autoSave = canEdit && !notePending && !pictureBusy && !busy && review === 'making' && completed && confirmed ? data.version : null;
+  const autoSave = canEdit && !manual && !editorOpen && !lookPending && !notePending && !pictureBusy && !busy && review === 'making' && completed && confirmed ? data.version : null;
 
   useEffect(() => {
     if (autoSave === null || saved.current !== null || locked.current) return;
@@ -65,7 +77,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
     }
   };
   const buy = (pictures: string[]) => {
-    if (!canEdit || notePending || pictureBusy || !data.maker || !pictures.length || pictures.length > B.picturesAvailable(data.left)) return;
+    if (!canEdit || notePending || lookPending || pictureBusy || !data.maker || !pictures.length || pictures.length > B.picturesAvailable(data.left)) return;
     const maker = data.maker;
     const quote = JSON.stringify([data.version, maker, pictures]);
     const opId = payment.current?.quote === quote ? payment.current.opId : crypto.randomUUID();
@@ -79,12 +91,12 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   const showAction = !data.working && !settled && action.length > 0;
   const block = B.pictureLimitBlock(data.left, action.length);
   const retryBlock = B.pictureLimitBlock(data.left, other.length + 1);
-  const canBuy = canEdit && !notePending && !pictureBusy && Boolean(data.maker) && !block;
+  const canBuy = canEdit && !notePending && !lookPending && !pictureBusy && Boolean(data.maker) && !block;
   const failures = data.pictures.filter((p) => p.state === 'failed' && p.choice !== 'none');
   const uncertain = failures.filter((p) => p.failure === 'uncertain').map((p) => pictureLabel(t, p.id));
 
   return <section className="cc-stack" data-testid="theme-picture-steps">
-    <ThemeStepHeading step={step} focus teacher={teacher} level={teacher ? 3 : 2} />
+    <ThemeStepHeading step={step} focus={!editorOpen} teacher={teacher} level={teacher ? 3 : 2} />
     {review !== 'making' ? <p role="status">{t(`themeDesign.state.${review}`)}</p> : null}
     {preview}
     {!settled ? <>
@@ -92,32 +104,35 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
         state={mascot?.sha ? 'ready' : mascot?.state === 'making' || mascot?.state === 'queued' ? 'working' : mascot?.state ?? 'empty'}
         ready={data.ready} total={data.total} />
       {data.working ? <><p role="status">{t('themeDesign.pictureWork')}</p>
-        {mascotDone && review === 'making' ? <p>{afterPictures}</p> : null}
+        {mascotDone && review === 'making' ? <p>{manual || editorOpen ? t('themeDesign.manualAfterLook') : afterPictures}</p> : null}
       </> : null}
       {failures.length ? <ul>{failures.map((p) => <li key={p.id}>
         <strong>{pictureLabel(t, p.id)}</strong>{p.failure && p.failure !== 'uncertain' ? `: ${t(teacher ? `themeDesign.failure.${p.failure}` : `themes.build.failure.${p.failure}`)}` : null}
       </li>)}</ul> : null}
       {uncertain.length ? <p role="status">{t('assistantChat.flow.uncertain', { pictures: uncertain.join(', ') })}</p> : null}
     </> : null}
-    {notePending && !settled && (showAction || completed) ? <p role="status">{t('themeDesign.saveWordsFirst')}</p> : null}
+    {(notePending || lookPending) && !settled && (showAction || completed) ? <p role="status">
+      {t(lookPending ? 'themeDesign.fixLookFirst' : 'themeDesign.saveWordsFirst')}
+    </p> : null}
+    {completed && !settled && manual ? <p>{t('themeDesign.manualAfterLook')}</p> : null}
     {showAction ? <>
       <PictureAllowance left={data.left} />
       {!data.maker || block ? <p role="status"><PictureBlock reason={!data.maker ? 'pictures' : block!} teacher={teacher} /></p> : null}
-      {mascotDone && review === 'making' ? <p>{afterPictures}</p> : null}
+      {mascotDone && review === 'making' ? <p>{manual || editorOpen ? t('themeDesign.manualAfterLook') : afterPictures}</p> : null}
       <div className="cc-row"><Button variant="primary" isPending={busy} isDisabled={!canBuy} onPress={() => buy(action)}>
         {t(retry ? action.length === 1 ? 'themeDesign.retryOne' : 'themeDesign.retryPictures' :
           mascotDone ? action.length === 1 ? 'themeDesign.buyOtherOne' : 'themeDesign.buyOther' : 'themeDesign.buyMascot', { count: action.length })}
       </Button>
       {mascot?.sha && mascot.choice === 'own' ? <div className="cc-stack">
-        <div><Button size="small" isDisabled={!canEdit || notePending || pictureBusy || busy || !data.maker || Boolean(retryBlock)}
+        <div><Button size="small" isDisabled={!canEdit || notePending || lookPending || pictureBusy || busy || !data.maker || Boolean(retryBlock)}
           onPress={() => buy([IDLE])}>{t('themeDesign.retryMascot')}</Button></div>
         {data.maker && retryBlock && !block ? <p>{t('themeDesign.remakeNeedsRoom')} <PictureBlock reason={retryBlock} teacher={teacher} /></p> : null}
       </div> : null}</div>
     </> : null}
     {data.pictures.some((p) => p.state === 'queued') && !settled && stop ? <div><Button isPending={busy} isDisabled={!canEdit}
       onPress={() => void perform(stop)}>{t('themeDesign.stop')}</Button></div> : null}
-    {completed && !settled && (review !== 'making' || !confirmed || error || saved.current !== null && !busy) ? <div>
-      <Button variant="primary" isPending={busy} isDisabled={!canEdit || notePending || pictureBusy} onPress={() => void perform(async () => {
+    {completed && !settled && (review !== 'making' || manual || editorOpen || !confirmed || error || saved.current !== null && !busy) ? <div>
+      <Button variant="primary" isPending={busy} isDisabled={!canEdit || notePending || lookPending || pictureBusy} onPress={() => void perform(async () => {
         if (!await save(data.version)) setError(notSaved);
       })}>{t(teacher ? 'themeDesign.send' : 'themes.import.saveDraft')}</Button>
     </div> : null}
