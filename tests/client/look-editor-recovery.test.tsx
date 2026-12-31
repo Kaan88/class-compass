@@ -49,7 +49,7 @@ async function mount() {
   await screen.findByTestId('theme-editor-preview');
   return result;
 }
-const button = (name: string) => screen.getByRole('button', { name, exact: true });
+const button = (name: string) => screen.getByRole('button', { name });
 const enter = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } });
 const savedField = (path: string, value: unknown) => waitFor(() => expect(atPath(saved.look, path)).toEqual(value), { timeout: 2200 });
 const advanced = () => {
@@ -235,7 +235,7 @@ describe('Look editor review walk-throughs', () => {
     await mount();
     fireEvent.click(button('Name'));
     enter(en['lookEditor.field.name.en'], '');
-    fireEvent.click(await screen.findByRole('button', { name: en['lookEditor.useProposal'], exact: true }));
+    fireEvent.click(await screen.findByRole('button', { name: en['lookEditor.useProposal'] }));
     await savedField('typography.body', proposed.typography.body);
     await waitFor(() => expect(document.activeElement?.tagName).toBe('SUMMARY'));
     expect(screen.getByRole('button', { name: 'Name — Needs attention' })).toBeTruthy();
@@ -320,7 +320,7 @@ it('9,10,14,16,21,22: edits nested values with focus, picture-slot identity and 
 
   const sample = container.querySelector<HTMLDetailsElement>('.cc-look-sample')!;
   vi.spyOn(sample, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 150));
-  const movement = screen.getByRole('button', { name: 'Movement', exact: true });
+  const movement = screen.getByRole('button', { name: 'Movement' });
   vi.spyOn(movement, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 60, 150, 44));
   movement.focus();
   await waitFor(() => expect(sample.open).toBe(false));

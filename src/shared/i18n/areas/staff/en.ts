@@ -95,7 +95,7 @@ export const en = {
   'lookEditor.fixFirst': "Not saved yet. Check the marked settings first.",
   'lookEditor.storageFailed': "This browser could not keep your unsaved changes. Wait for Saved before leaving.",
   'lookEditor.oldPictures_one': "One picture was made with the old colours.",
-  'lookEditor.oldPictures_other': "{count} pictures were made with the old colours.",
+  'lookEditor.oldPictures': "{count} pictures were made with the old colours.",
   'lookEditor.whichPictures': "Which pictures?",
   'lookEditor.darkWarn': "The card texture waiting to be made will be skipped if it starts while this look is dark. It won’t be charged. Switch to dark?",
   'lookEditor.noSounds': "No sounds",

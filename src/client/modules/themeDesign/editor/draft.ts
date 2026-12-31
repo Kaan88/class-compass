@@ -18,7 +18,7 @@ export function atPath(value: unknown, path: string): unknown {
 export function setAtPath<T>(source: T, path: string, value: unknown): T {
   const [key, ...tail] = path.split('.');
   if (!key || ['__proto__', 'prototype', 'constructor'].includes(key)) return source;
-  const copy: Record<string, unknown> = { ...source };
+  const copy: Record<string, unknown> = { ...(source as Record<string, unknown>) };
   if (tail.length) copy[key] = setAtPath(copy[key], tail.join('.'), value);
   else if (value === undefined) delete copy[key];
   else copy[key] = value;

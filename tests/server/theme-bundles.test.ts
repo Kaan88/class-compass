@@ -41,8 +41,12 @@ const legacyDisplay = StoredThemePackage.extend({
     celebrate: ThemePackage.shape.motion.shape.celebrate.extend({ preset: z.enum(['hop', 'squash', 'pop', 'sway', 'grow']) }),
   }),
 });
-const legacyManifest = ({ assetHashes: _assets, revision: _revision, ...manifest }: Record<string, unknown>) =>
-  legacyDisplay.parse(manifest);
+const legacyManifest = (answer: Record<string, unknown>) => {
+  const manifest = { ...answer };
+  delete manifest.assetHashes;
+  delete manifest.revision;
+  return legacyDisplay.parse(manifest);
+};
 
 const base = JSON.parse(fs.readFileSync(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8')) as Record<string, unknown>;
 const key = 'bundle-harbour';
@@ -135,7 +139,8 @@ describe('S59 theme bundles', () => {
   it('S61 the public manifest authorizes idle poses only while the published picture sizes are known', async () => {
     const content = await entries();
     const manifest = JSON.parse(content.get('theme.json')!.toString());
-    manifest.sounds.muted = ['lessonStart'];
+    const legacySounds = manifest.sounds;
+    manifest.sounds = { ...legacySounds, muted: ['lessonStart'] };
     manifest.motion.celebrate.preset = 'dance';
     manifest.ambient = { behaviour: 'drift', density: 'many', moves: ['flap'] };
     const wings = 'assets/ambient.sprites.0.webp';
@@ -153,7 +158,6 @@ describe('S59 theme bundles', () => {
     expect(idleCelebrationPair).toBe(true);
     expect(oldShape.sounds.muted).toEqual(['lessonStart']);
     expect(() => legacyManifest(oldShape)).toThrow();
-    const { muted: _muted, ...legacySounds } = manifest.sounds;
     const legacy = await anon.req('GET', plain, undefined, { 'if-none-match': initial.headers.etag! });
     expect(legacy.status).toBe(200);
     expect(legacy.body).toEqual({

@@ -105,7 +105,7 @@ describe('THM-15: editor working copy', () => {
   it('renders every checked repair for a conflicting pin and applies the explicitly chosen palette', async () => {
     const pins = ['colors.bg'];
     mountEditor({ ...initial, pins });
-    const field = await screen.findByRole('textbox', { name: 'Text', exact: true });
+    const field = await screen.findByRole('textbox', { name: 'Text' });
     fireEvent.change(field, { target: { value: look.colors.bg } });
     expect((field as HTMLInputElement).value).toBe(look.colors.bg);
     const result = editColor(look, pins, 'text', look.colors.bg);
@@ -150,7 +150,7 @@ describe('THM-15: editor working copy', () => {
     const fields = { look, defaults: look, pins: [], set, release: vi.fn(), issue: () => null };
     const { container, rerender } = render(<SoundControls {...fields} />);
     for (const label of ['Pitch', 'Speed', 'Loudness']) {
-      expect(screen.getByRole('slider', { name: label, exact: true }).getAttribute('aria-valuetext')).toMatch(/^[a-z]+$/iu);
+      expect(screen.getByRole('slider', { name: label }).getAttribute('aria-valuetext')).toMatch(/^[a-z]+$/iu);
     }
     expect(screen.getByRole('button', { name: 'Listen to a sample' })).toBeTruthy();
     fireEvent.change(screen.getByRole('slider', { name: 'Pitch' }), { target: { value: '650' } });
@@ -163,7 +163,7 @@ describe('THM-15: editor working copy', () => {
     expect((within(extra).getByLabelText('Pitch (Hz)') as HTMLInputElement).type).toBe('number');
     rerender(<BoxControls {...fields} />);
     for (const label of ['Box corners', 'Border thickness']) {
-      expect(screen.getByRole('slider', { name: label, exact: true }).getAttribute('aria-valuetext')).toBeTruthy();
+      expect(screen.getByRole('slider', { name: label }).getAttribute('aria-valuetext')).toBeTruthy();
     }
     expect(container.querySelector('details input[type="number"]')).toBeTruthy();
   });
@@ -171,10 +171,10 @@ describe('THM-15: editor working copy', () => {
   it('explains an empty name and gives the exact accepted range for a pitch', async () => {
     mountEditor();
     await screen.findByTestId('theme-editor-preview');
-    fireEvent.click(screen.getByRole('button', { name: 'Name', exact: true }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Name in English', exact: true }), { target: { value: '' } });
-    expect(within(screen.getByRole('group', { name: 'Name', exact: true })).getByText('Enter a value for Name in English.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Sounds', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Name' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name in English' }), { target: { value: '' } });
+    expect(within(screen.getByRole('group', { name: 'Name' })).getByText('Enter a value for Name in English.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sounds' }));
     const advanced = screen.getByText('All settings', { exact: true }).closest('details')!;
     advanced.open = true;
     fireEvent.change(within(advanced).getByLabelText('Pitch (Hz)'), { target: { value: '1200' } });
@@ -295,7 +295,7 @@ describe('THM-15: editor working copy', () => {
     </I18nProvider></QueryClientProvider>);
     expect(await screen.findByTestId('theme-editor-preview')).toBeTruthy();
     expect(screen.getByText('Bu sürüm incelendikten sonra görünümü yeniden değiştirebilirsiniz.')).toBeTruthy();
-    const textColors = screen.getAllByRole('textbox', { name: 'Yazı rengi', exact: true });
+    const textColors = screen.getAllByRole('textbox', { name: 'Yazı rengi' });
     expect(textColors.length).toBeGreaterThan(0);
     for (const field of textColors) expect(field.matches(':disabled')).toBe(true);
     expect(fetch.mock.calls.some(([ep]) => ep === D.adminWords)).toBe(false);
@@ -321,23 +321,23 @@ describe('THM-15: editor working copy', () => {
         accept={accept} proposal={null} onPreview={onPreview} onName={onName} onLag={vi.fn()} />
     </I18nProvider></QueryClientProvider>;
     const { rerender } = render(view(initial.version));
-    await screen.findByRole('button', { name: 'Use it', exact: true });
+    await screen.findByRole('button', { name: 'Use it' });
     expect(screen.getByText(/Messages left today: 3/u)).toBeTruthy();
     expect(screen.getByPlaceholderText('Warmer colours, and Bells instead of Chimes')).toBeTruthy();
     expect(screen.getByText('Re-enter your request to try again with these settings open to change.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Allow these to change', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Allow these to change' }));
     expect(fetch.mock.calls.some(([ep]) => ep === D.teacherWords)).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Show after', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show after' }));
     expect(onPreview).toHaveBeenLastCalledWith(proposed);
-    fireEvent.click(screen.getByRole('button', { name: 'Use it', exact: true }));
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use it' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
     expect(accept).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
-    fireEvent.click(screen.getByRole('button', { name: 'Use it', exact: true }));
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Use it', exact: true })));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use it' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Use it' })));
     expect(fetch.mock.calls.filter(([ep]) => ep === D.teacherAcceptWords)).toEqual([[D.teacherAcceptWords, { id: jobId }]]);
     rerender(view(initial.version + 1));
-    const stale = screen.getByRole('button', { name: 'Use it', exact: true });
+    const stale = screen.getByRole('button', { name: 'Use it' });
     expect(stale.getAttribute('aria-disabled') === 'true' || stale.matches(':disabled')).toBe(true);
   });
 
@@ -367,7 +367,7 @@ describe('THM-15: editor working copy', () => {
     const set = vi.fn();
     render(<SoundControls look={{ ...look, sounds: { ...look.sounds!, muted: ['lessonStart'] } }} defaults={look}
       set={set} pins={[]} release={vi.fn()} issue={() => null} />);
-    fireEvent.click(screen.getByRole('checkbox', { name: en['sound.lessonStart'], exact: true }));
+    fireEvent.click(screen.getByRole('checkbox', { name: en['sound.lessonStart'] }));
     expect(set).toHaveBeenCalledWith('sounds.muted', undefined);
   });
 

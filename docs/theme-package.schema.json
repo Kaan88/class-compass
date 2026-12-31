@@ -2142,6 +2142,36 @@
               "maximum": 2,
               "description": "Speed: above 1 is snappier, below 1 calmer."
             },
+            "muted": {
+              "description": "Events that play no sound. Their underlying cues still have to pass every sound limit.",
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "tap",
+                  "undo",
+                  "stageChange",
+                  "timeUp",
+                  "thresholdReached",
+                  "assistantCheck",
+                  "groupShuffle",
+                  "secretDrumroll",
+                  "secretReveal",
+                  "fanfare",
+                  "clapping",
+                  "fireworks",
+                  "pointAwarded",
+                  "softChime",
+                  "lessonStart",
+                  "lessonEnd",
+                  "timerStart",
+                  "groupMove",
+                  "achievementGiven",
+                  "soundTest"
+                ]
+              }
+            },
             "overrides": {
               "description": "Hand-made cues for single events (at most 64 notes each); every limit still applies.",
               "type": "object",

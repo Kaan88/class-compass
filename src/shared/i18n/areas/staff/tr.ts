@@ -92,7 +92,7 @@ export const tr = {
   'lookEditor.fixFirst': "Henüz kaydedilmedi. Önce işaretli ayarları kontrol edin.",
   'lookEditor.storageFailed': "Tarayıcı kaydedilmemiş değişiklikleri saklayamadı. Ayrılmadan önce “Kaydedildi” yazısını bekleyin.",
   'lookEditor.oldPictures_one': "Bir resim önceki renklerle hazırlandı.",
-  'lookEditor.oldPictures_other': "{count} resim önceki renklerle hazırlandı.",
+  'lookEditor.oldPictures': "{count} resim önceki renklerle hazırlandı.",
   'lookEditor.whichPictures': "Hangi resimler?",
   'lookEditor.darkWarn': "Koyu görünümde, sıradaki kart dokusu hazırlanmaz ve ücret alınmaz. Koyu görünüme geçilsin mi?",
   'lookEditor.noSounds': "Sesleri kapat",

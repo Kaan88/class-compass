@@ -236,6 +236,10 @@ export async function getThemeBuild(ctx: RequestContext, { id }: In<typeof C.get
 }
 
 
+export function hasOwnedThemeBuild(db: Db, userId: string): boolean {
+  return Boolean(db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.ownerUserId, userId)).get());
+}
+
 export function listTeacherThemeBuilds(ctx: RequestContext) {
   const user = buildActor(ctx);
   const builds = ctx.db.select().from(themeBuilds).where(eq(themeBuilds.ownerUserId, user.id))

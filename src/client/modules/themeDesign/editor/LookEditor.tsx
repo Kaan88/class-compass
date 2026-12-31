@@ -19,7 +19,7 @@ import { ColorField } from './ColorField.tsx';
 import { LookField, numberBounds, Pin, type FieldProps } from './LookFields.tsx';
 import { BoxControls, MoveControls, SoundControls } from './SoundAndMotion.tsx';
 import { colorName, fieldName, fieldProblem, issueText, lookDetails, lookError, PaletteOffers, qualifiedFieldName } from './feedback.tsx';
-import { atPath, setAtPath, type SavedLook, type Snapshot } from './draft.ts';
+import { atPath, setAtPath, type SavedLook } from './draft.ts';
 import { getLook, LOOK_EDIT_PAUSE_MS, useLookDraft, type Target } from './useLookDraft.ts';
 import { WordsPanel } from './WordsPanel.tsx';
 import { editColor, keptColors } from './editColor.ts';

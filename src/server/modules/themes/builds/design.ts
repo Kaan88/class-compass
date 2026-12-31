@@ -10,7 +10,7 @@ import { CELEBRATION_SCRIM, DERIVED_PACKAGE_TOKENS } from '../../../../shared/th
 import { BUNDLE_ONLY_FIELDS, ThemePackage } from '../../../../shared/themePackage/schema.ts';
 import { normaliseLegacyRecolour, validateThemeManifest, validateThemePackage } from '../../../../shared/themePackage/validate.ts';
 import { tx, type Db } from '../../../db/client.ts';
-import { themeBuilds, themeDesigns, users } from '../../../db/schema.ts';
+import { themeDesigns, users } from '../../../db/schema.ts';
 import type { AppDeps, RequestContext } from '../../../lib/context.ts';
 import { newId } from '../../../lib/crypto.ts';
 import { AppError, conflict, notFound } from '../../../lib/errors.ts';
@@ -26,7 +26,7 @@ import { assertMayGenerate, beginAssistantMessage, connectionForUse, connectionS
 import { DRAWING_STYLE, OWN_THEME } from './designRules.ts';
 import { promptGuard } from './privacy.ts';
 import { ADAPTATION_TYPE, isObject, readDesignObject, recoverShape, replyFault, summariseDesignFaults, type Fault } from './designFeedback.ts';
-import { buildActor, buildLook, changeBuildLook, freeThemeKey, insertThemeBuild, makerTag, queueBuildPictures, themeLook } from './service.ts';
+import { buildActor, buildLook, changeBuildLook, freeThemeKey, hasOwnedThemeBuild, insertThemeBuild, makerTag, queueBuildPictures, themeLook } from './service.ts';
 import { applyDesignChoices, designDirection, initialPalette } from './designChoices.ts';
 import { lookChanges, lookSettings, LookSettings, overlaps, validateLook, withLook } from '../../../../shared/themePackage/customLook.ts';
 import type { LookState } from '../../../../shared/contracts/themeLooks.ts';
@@ -115,8 +115,7 @@ export function designAvailability(ctx: RequestContext) {
   const user = buildActor(ctx);
   const reason = designAvailable(ctx);
   const wordsReason = reason === 'teacherPicturesOff' ? designAvailable(ctx, true) : reason;
-  const hasOwnBuild = user.role === 'teacher' && Boolean(ctx.db.select({ id: themeBuilds.id }).from(themeBuilds)
-    .where(eq(themeBuilds.ownerUserId, user.id)).get());
+  const hasOwnBuild = user.role === 'teacher' && hasOwnedThemeBuild(ctx.db, user.id);
   const latest = ctx.db.select({ id: themeDesigns.id, state: themeDesigns.state }).from(themeDesigns)
     .where(and(eq(themeDesigns.userId, user.id), designOnly)).orderBy(desc(themeDesigns.createdAt), desc(themeDesigns.id)).get();
   // Once purchased, resume from the build list. The build may also have been deleted since.
