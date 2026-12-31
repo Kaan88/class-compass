@@ -5,7 +5,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { BEAT_ROOMS, findFreeSpot, fitMoment, scaleMascotRoom, SPRITE_CLEAR, type Rect } from '../../src/domain/themePlacement.ts';
+import { BEAT_ROOMS, findFreeSpot, fitMoment, fitPlace, scaleMascotRoom, SPRITE_CLEAR, type Rect, type WordsStyle } from '../../src/domain/themePlacement.ts';
 import { THEME_KEYS, type BuiltinThemeKey } from '../../src/shared/themes.ts';
 import type { ThemeAcceptance } from '../../src/client/themes/acceptance.ts';
 import { SOLID_SELECTOR } from '../../src/client/themes/solid.ts';
@@ -37,9 +37,9 @@ async function sampleGeometry(page: Page) {
 /** Sample loaded art on the real board, not the planned rectangles. Check the visible clip as well as opacity.
  * The art-box samples approximate coverage (transparent pixels are not counted separately).
  */
-async function liveVisibility(page: Page) {
-  return page.evaluate(async () => {
-    const start = performance.now(), windowMs = 120_000, intervalMs = 100;
+async function liveVisibility(page: Page, windowMs = 120_000) {
+  return page.evaluate(async (windowMs) => {
+    const start = performance.now(), intervalMs = 100;
     const counts = [0, 0, 0, 0, 0];
     const sizes: Record<number, number> = {}, moves: Record<string, number> = {};
     const points = [0.25, 0.5, 0.75];
@@ -88,7 +88,7 @@ async function liveVisibility(page: Page) {
     } while (performance.now() - start < windowMs);
     return { samples, elapsedMs: performance.now() - start, intervalMs, counts, sizes, moves,
       percentages: counts.map((n) => 100 * n / samples) };
-  });
+  }, windowMs);
 }
 
 async function sampleFrames(page: Page, selector: string, at: readonly number[], target: Buffer[], label: string) {
@@ -196,22 +196,50 @@ async function mascotNumbers(page: Page, solids: Rect[], beat: keyof typeof BEAT
   await celebrateOn(page);
   const layer = page.getByTestId('celebration');
   await expect(layer).toHaveAttribute('data-layout', /placed|moment/u);
-  return layer.evaluate((root) => {
+  const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+  const region = await layer.evaluate((root) => ({ w: root.clientWidth, h: root.clientHeight }));
+  const placeInput = { region, solids, mascot: true, font: 1.5 * rem, minFont: 1.2 * rem, lineWidths: [22 * rem, 40 * rem] };
+  const styles: WordsStyle[] = [];
+  // Collect the exact candidates, including fitPlace's width clamp on a phone.
+  fitPlace({ ...placeInput, measure: (style) => { styles.push(style); return { w: 0, h: 0, broken: true }; } });
+  return layer.evaluate((root, styles) => {
     const banner = root.querySelector<HTMLElement>('.cc-celebration__message')!;
     const mascot = root.querySelector<HTMLElement>('.cc-celebration__group > .cc-mascot');
     const group = banner.parentElement as HTMLElement;
     const rect = (el: HTMLElement) => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
     const font = parseFloat(getComputedStyle(banner).fontSize);
     const maxWidth = parseFloat(getComputedStyle(banner).maxWidth);
+    // The old app measured a placed banner first, even if today's layout is a moment.
+    const measured = banner.cloneNode(true) as HTMLElement;
+    measured.style.cssText = 'position:absolute;visibility:hidden;overflow-wrap:normal';
+    group.append(measured);
+    const words = [];
+    for (const { font, maxWidth } of styles) {
+      measured.style.fontSize = `${font}px`;
+      measured.style.maxWidth = `${maxWidth}px`;
+      measured.style.width = '';
+      const w = Math.min(measured.offsetWidth + 1, maxWidth), h = measured.offsetHeight + 1;
+      measured.style.width = 'min-content';
+      measured.style.maxWidth = 'none';
+      words.push({ font, maxWidth, w, h, broken: measured.offsetWidth > maxWidth });
+    }
+    measured.remove();
     return { mode: root.getAttribute('data-layout'), size: mascot?.offsetWidth ?? 0,
       beat: mascot?.classList.contains('cc-mascot--beat') ?? false,
       amplitude: Number(mascot?.style.getPropertyValue('--cc-beat-amplitude') || 1),
       pair: mascot?.hasAttribute('data-beat-pair') ?? false,
-      group: rect(group), banner: { w: Math.min(banner.offsetWidth + 1, maxWidth), h: banner.offsetHeight + 1 }, font, maxWidth,
+      group: rect(group), banner: { w: Math.min(banner.offsetWidth + 1, maxWidth), h: banner.offsetHeight + 1 }, font, maxWidth, words,
       region: { w: root.clientWidth, h: root.clientHeight } };
-  }).then((modern) => {
-    // Compare the same measured banner, on the same board, with the old motion room.
-    const legacy = findFreeSpot({ region: modern.region, solids, banner: modern.banner, mascot: true });
+  }, styles).then((modern) => {
+    const legacy = fitPlace({
+      ...placeInput,
+      measure: ({ font, maxWidth }) => {
+        const words = modern.words.find((w) => w.font === font && w.maxWidth === maxWidth);
+        if (!words) throw new Error(`Missing placed banner sample for ${font}px / ${maxWidth}px`);
+        return words;
+      },
+    })?.place;
+    if (legacy) expect(modern.mode, 'the old hop fits, so do not darken the board').toBe('placed');
     const oldMoment = fitMoment({ region: modern.region, font: modern.font, lineWidth: modern.maxWidth,
       measure: () => ({ ...modern.banner, broken: false }), mascot: true });
     const area = findFreeSpot({ region: modern.region, solids, banner: modern.banner, mascot: true,
@@ -301,7 +329,8 @@ test('S61 floating pictures and celebration recordings', async ({ browser }) => 
   }
   mkdirSync(output, { recursive: true });
   // A second look at a changed picture may re-record just those themes, leaving the full run's numbers intact.
-  const selection = process.env.CC_FLOATS_THEMES?.split(',');
+  const round3 = process.env.CC_FLOATS_ROUND3 === '1';
+  const selection = round3 ? undefined : process.env.CC_FLOATS_THEMES?.split(',');
   const recordingKeys = THEME_KEYS.filter((key) => !selection || selection.includes(key));
   if (selection && recordingKeys.length !== selection.length) throw new Error('CC_FLOATS_THEMES must list distinct built-in keys');
   const admin = await browser.newPage();
@@ -319,7 +348,15 @@ test('S61 floating pictures and celebration recordings', async ({ browser }) => 
     await api(teacher, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.end', contextId: l.contextId, lessonId: l.lessonId, payload: { contextId: l.contextId, lessonId: l.lessonId, steps: {} } }] });
   const begun = await api(teacher, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId, payload: { contextId, othersPresent: true } }] });
   expect(begun.body.results[0].ok).toBe(true);
+  const lessonId: string = begun.body.results[0].result.lessonId;
+  const timerCommand = async (type: string, payload: Record<string, unknown> = {}) => {
+    const response = await api(teacher, 'POST', '/api/commands', { commands: [{
+      opId: randomUUID(), type, lessonId, contextId, payload: { contextId, lessonId, ...payload },
+    }] });
+    expect(response.body.results[0].ok).toBe(true);
+  };
   const numbers = [];
+  const fits = [], finished = [];
   try {
     // Collect all static geometry first. Stats are based on a five-minute virtual clock, sampled every 50 ms.
     for (const key of selection ? [] : THEME_KEYS) {
@@ -332,23 +369,54 @@ test('S61 floating pictures and celebration recordings', async ({ browser }) => 
         if (beat !== 'doubleJump' && beat !== 'dance' && beat !== 'wiggle') throw Error(`Missing celebration beat for ${key}`);
         numbers.push({ ...visibilityNumbers(key, rules, { w: size.width, h: size.height }, solids), mascot: await mascotNumbers(p, solids, beat) });
         await p.context().close();
+        if (round3 && size.width >= 1536) {
+          const h = await board(browser, size);
+          try {
+            await h.getByRole('button', { name: 'Hide students', exact: true }).click();
+            await expect(h.locator('.cc-student-card')).toHaveCount(0);
+            fits.push({ key, size, students: 'hidden', ...await mascotNumbers(h, await sampleGeometry(h), beat) });
+            fits.push({ key, size, students: 'shown', ...numbers.at(-1)!.mascot });
+          } finally { await h.context().close(); }
+        }
       }
     }
+    if (round3) writeFileSync(join(output, 'mascot-fits.json'), JSON.stringify(fits, null, 2) + '\n');
     if (!selection) writeFileSync(join(output, 'visibility.json'), JSON.stringify(numbers, null, 2) + '\n');
     const live = [];
     for (const key of recordingKeys) {
       await putClassTheme(admin, cls.id, key);
       if (!selection) {
-        for (const viewport of SIZES.slice(0, 2)) {
-          for (const students of ['shown', 'hidden'] as const) {
+        for (const viewport of SIZES.slice(0, round3 ? 1 : 2)) {
+          for (const students of (round3 ? ['shown'] as const : ['shown', 'hidden'] as const)) {
             const page = await board(browser, viewport);
             try {
               if (students === 'hidden') {
                 await page.getByRole('button', { name: 'Hide students', exact: true }).click();
                 await expect(page.locator('.cc-student-card')).toHaveCount(0);
               }
-              live.push({ key, viewport, students, ...await liveVisibility(page) });
+              await expect(page.locator('.cc-timer[data-finished]')).toHaveCount(0);
+              const overflow = await page.locator('[data-box="core.students"] .cc-lesson-box__body').evaluate((el) => el.scrollHeight - el.clientHeight);
+              live.push({ key, viewport, students, overflow, ...await liveVisibility(page) });
               writeFileSync(join(output, 'live-visibility.json'), JSON.stringify(live, null, 2) + '\n');
+              if (round3) {
+                const roster = page.locator('[data-box="core.students"] .cc-lesson-box__body');
+                const rects = () => roster.evaluate((el) => ({
+                  port: el.clientHeight, content: el.scrollHeight, y: el.getBoundingClientRect().y,
+                  timer: document.querySelector('[data-box="core.timer"]')?.getBoundingClientRect().height,
+                }));
+                const before = await rects();
+                const state = await api(teacher, 'GET', `/api/classroom/contexts/${contextId}/lesson`);
+                try {
+                  await timerCommand('lesson.timer.set', { durationMs: 1000 });
+                  await timerCommand('lesson.timer.start');
+                  await expect(page.locator('.cc-timer[data-finished]')).toBeVisible({ timeout: 20_000 });
+                  const sample = await liveVisibility(page, 4000);
+                  finished.push({ key, before, after: await rects(), sample });
+                  writeFileSync(join(output, 'finished-timer.json'), JSON.stringify(finished, null, 2) + '\n');
+                } finally {
+                  await timerCommand('lesson.timer.set', { durationMs: state.body.lesson.timer.durationMs });
+                }
+              }
             } finally {
               await page.context().close();
             }
@@ -399,12 +467,20 @@ test('S61 floating pictures and celebration recordings', async ({ browser }) => 
         const throttled = await watcherCost(float, false);
         await expect(digits).not.toHaveText(initialDigits ?? '');
         await expect(timer.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
-        await timer.getByRole('button', { name: 'Pause', exact: true }).click();
+        const reset = float.waitForResponse((r) => r.url().endsWith('/api/commands') && r.ok() &&
+          (r.request().postData() ?? '').includes('lesson.timer.reset'));
+        await timer.getByRole('button', { name: 'Reset', exact: true }).click();
+        const response = await reset;
+        const opId = response.request().postDataJSON().commands.find((op: { type: string }) => op.type === 'lesson.timer.reset').opId;
+        expect((await response.json()).results).toEqual(expect.arrayContaining([expect.objectContaining({ opId, ok: true })]));
+        const state = await api(teacher, 'GET', `/api/classroom/contexts/${contextId}/lesson`);
+        expect(state.body.lesson.timer).toEqual({ durationMs: 600_000, remainingMs: 600_000, running: false, startedAt: null });
         writeFileSync(join(output, 'cost.json'), JSON.stringify({
           windowMs: COST_WINDOW_MS, oldScheduledRects: 1200, liveReads, tab: delta, unthrottled, throttled,
         }, null, 2) + '\n');
         await float.context().close();
       }
+      if (round3 && !['popstage', 'strawberry-milk'].includes(key)) continue;
       const float = await board(browser, SIZES[1], output);
       const video = float.video()!;
       await float.getByRole('button', { name: 'Hide students', exact: true }).click();
@@ -424,6 +500,20 @@ test('S61 floating pictures and celebration recordings', async ({ browser }) => 
         await crops.context().close();
       }
 
+      if (round3) {
+        if ((await acceptance(key)).ambientArt?.some((art) => art?.priority)) {
+          const contrast = await board(browser, SIZES[1]);
+          try {
+            await contrast.getByRole('button', { name: 'Hide students', exact: true }).click();
+            await expect.poll(() => contrast.locator('.cc-ambient__sprite').evaluateAll((sprites) => sprites.some((s) =>
+              Number(getComputedStyle(s).opacity) >= 0.75 && Boolean(s.querySelector('img')?.naturalWidth)))).toBe(true);
+            const result = await sceneContrast(contrast, join(output, `float-scene-${key}.png`));
+            expect(result?.changed).toBeGreaterThan(0);
+            writeFileSync(join(output, `float-scene-${key}.json`), JSON.stringify(result, null, 2) + '\n');
+          } finally { await contrast.context().close(); }
+        }
+        continue;
+      }
       const zoom = await board(browser, SIZES[1], output);
       const celebrationVideo = zoom.video()!;
       await expect(zoom.locator('.cc-student-card').first()).toBeVisible();

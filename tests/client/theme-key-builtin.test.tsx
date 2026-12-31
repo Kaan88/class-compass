@@ -119,7 +119,7 @@ describe('a built-in theme wins over a stored package of its key (S56g, D-321)',
   it('pickers offer the built-in once, also when an older server still offers the package', async () => {
     packages = [PACKAGE];
     wrap(<ThemePicker label="Theme" value={KEY} onChange={() => undefined} />);
-    await vi.waitFor(() => expect(asked).toContain('/api/themes/available'));
+    await vi.waitFor(() => expect(asked).toContain('/api/themes/available?motion=1'));
     await settle();
     expect(screen.getAllByTestId(`theme-option-${KEY}`)).toHaveLength(1);
     expect(screen.getByTestId(`theme-option-${KEY}`).textContent).toContain(en['theme.strawberry-milk']);

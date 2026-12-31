@@ -4,7 +4,7 @@
  * sprite spots and the free space of the ambient layer. Boxes are made up; the real screens are in `e2e/theme-placement.spec.ts`.
  */
 import { describe, expect, it } from 'vitest';
-import { BAND_CLEAR, BAND_FADE, BAND_MIN_GAP, bandGap, burstSpots, findFreeSpot, fitMoment, fitPlace, fontSteps, freeRects, freeSpots, GROUP_GAP, intersects, MASCOT_MAX, MASCOT_MIN, MOMENT_EDGE, MOMENT_MASCOT_MIN, SOLID_CLEAR, WORDS_MIN_FONT, type MeasureWords, type Rect, type Size, SPRITE_CLEAR, spriteIsClear } from '../../src/domain/themePlacement.ts';
+import { BEAT_ROOMS, MASCOT_ROOM, pickBeatPlace, BAND_CLEAR, BAND_FADE, BAND_MIN_GAP, bandGap, burstSpots, findFreeSpot, fitMoment, fitPlace, fontSteps, freeRects, freeSpots, GROUP_GAP, intersects, MASCOT_MAX, MASCOT_MIN, MOMENT_EDGE, MOMENT_MASCOT_MIN, SOLID_CLEAR, WORDS_MIN_FONT, type MascotRoom, type MeasureWords, type Rect, type Size, SPRITE_CLEAR, spriteIsClear } from '../../src/domain/themePlacement.ts';
 
 const BOARD: Size = { w: 1536, h: 703 };
 const PHONE: Size = { w: 390, h: 844 };
@@ -12,6 +12,30 @@ const BANNER: Size = { w: 230, h: 72 };
 const inside = (a: Rect, b: Rect) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
 const spot = (region: Size, solids: Rect[], mascot = true, banner = BANNER) => findFreeSpot({ region, solids, banner, mascot });
 const clear = (r: Rect, solids: readonly Rect[]) => solids.every((s) => !intersects(r, s));
+
+describe('S61 room for a celebration beat (THM-8)', () => {
+  const region = { w: 1920, h: 1080 };
+  const banner = { w: 151, h: 42 };
+  const opening = (left: number) => [{ x: 0, y: 0, w: region.w, h: 842 }, { x: 0, y: 0, w: left - 6, h: region.h }];
+
+  it('keeps a paired dance in the same 160px corner that fit the old hop', () => {
+    const solids = opening(1752);
+    const fit = (mascotRoom: MascotRoom) =>
+      findFreeSpot({ region, solids, banner, mascot: true, mascotRoom });
+    expect(fit(MASCOT_ROOM)?.area.w).toBe(160);
+    expect(pickBeatPlace(fit, BEAT_ROOMS.dance)).toMatchObject({ amplitude: 0.35, placed: { mascot: 140 } });
+  });
+
+  it('uses the old hop in the narrowest place, and does only two searches when even the hop cannot fit', () => {
+    const fit = (mascotRoom: MascotRoom) =>
+      findFreeSpot({ region, solids: opening(1759), banner, mascot: true, mascotRoom });
+    // A 156px opening is possible off-grid with another layout; isolate the fallback decision as well.
+    expect(pickBeatPlace((room) => room.side <= 0.05 ? 'placed' : null, BEAT_ROOMS.dance)).toEqual({ placed: 'placed', amplitude: 1, hop: true });
+    const calls: number[] = [];
+    expect(pickBeatPlace((room) => { calls.push(room.side); return fit(room); }, BEAT_ROOMS.dance)).toBeNull();
+    expect(calls).toEqual([0.19 * 0.35, 0.05]);
+  });
+});
 
 describe('bandGap (THM-8: the band only in a free zone of the top bar)', () => {
   it('takes the widest gap between the boxes, clear of both neighbours', () => {

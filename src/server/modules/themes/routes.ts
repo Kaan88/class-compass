@@ -23,7 +23,7 @@ export function registerThemeRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, C.enableCustomTheme, (ctx, input) => setThemeStatus(ctx, input.key, 'enabled'));
   route(app, deps, C.disableCustomTheme, (ctx, input) => setThemeStatus(ctx, input.key, 'disabled'));
   route(app, deps, C.deleteCustomTheme, (ctx, input) => deleteTheme(ctx, input));
-  route(app, deps, C.availableThemes, (ctx) => availableThemes(ctx));
+  route(app, deps, C.availableThemes, (ctx, input) => availableThemes(ctx, input.motion === '1'));
   rawRoute(app, deps, C.importThemeBundle, async (ctx, input, { req }) => {
     let bytes: Buffer | undefined;
     const badBundle = (report: C.ThemeReportDto) => invalid('The theme bundle has errors', { reason: 'THEME_BUNDLE_INVALID', report });

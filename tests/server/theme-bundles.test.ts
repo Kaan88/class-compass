@@ -19,7 +19,8 @@ import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { pruneThemeRevisions } from '../../src/server/modules/themes/assets.ts';
 import { hashThemeAsset } from '../../src/server/modules/files/themePicture.ts';
 import { BUNDLE_LIMITS } from '../../src/shared/themePackage/bundle.ts';
-import { SLOTS } from '../../src/shared/themePackage/slots.ts';
+import { PICTURE_BUDGETS, SLOTS } from '../../src/shared/themePackage/slots.ts';
+import { idlePairFits } from '../../src/server/modules/themes/idleCelebration.ts';
 import { THEME_KEYS } from '../../src/shared/themes.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
@@ -117,21 +118,49 @@ describe('S59 theme bundles', () => {
   it('S61 the public manifest authorizes idle poses only while the published picture sizes are known', async () => {
     const content = await entries();
     const manifest = JSON.parse(content.get('theme.json')!.toString());
+    manifest.motion.celebrate.preset = 'dance';
+    manifest.ambient = { behaviour: 'drift', density: 'many', moves: ['flap'] };
+    const wings = 'assets/ambient.sprites.0.webp';
+    manifest.pictures['ambient.sprites'] = [{ file: wings, autoMove: 'flap' }];
+    content.set(wings, await cornerPicture().webp().toBuffer());
     manifest.pictures['mascot.cheer'] = { from: 'explorer' };
     manifest.pictures['mascot.celebrate'] = { from: 'explorer' };
     content.set('theme.json', Buffer.from(JSON.stringify(manifest)));
     await ok(importZip(writeBundleZip(content)));
     await ok(publish(1));
     const anon = new Client(env);
-    const url = `/api/themes/custom/${key}`;
+    const plain = `/api/themes/custom/${key}`, url = `${plain}?pair=1`;
     const initial = await anon.get(url);
-    expect(initial.body.idleCelebrationPair).toBe(true);
-    const [row] = hashes();
-    env.db.update(files).set({ size: 0 }).where(eq(files.id, row!.fileId)).run();
+    const { idleCelebrationPair, ...oldShape } = initial.body;
+    expect(idleCelebrationPair).toBe(true);
+    const legacy = await anon.req('GET', plain, undefined, { 'if-none-match': initial.headers.etag! });
+    expect(legacy.status).toBe(200);
+    expect(legacy.body).toEqual({
+      ...oldShape, motion: { ...manifest.motion, celebrate: { ...manifest.motion.celebrate, preset: 'hop' } },
+      ambient: { behaviour: 'drift' },
+      pictures: { ...manifest.pictures, 'ambient.sprites': [{ file: wings }] },
+    });
+    expect((await anon.req('GET', url, undefined, { 'if-none-match': legacy.headers.etag! })).status).toBe(200);
+    expect((await anon.req('GET', plain, undefined, { 'if-none-match': legacy.headers.etag! })).status).toBe(304);
+    expect((await anon.req('GET', url, undefined, { 'if-none-match': initial.headers.etag! })).status).toBe(304);
+    const oldList = await ok(school.admin.get('/api/themes/available'));
+    const newList = await ok(school.admin.get('/api/themes/available?motion=1'));
+    expect(oldList.themes.find((p: { key: string }) => p.key === key)).toEqual(legacy.body);
+    expect(newList.themes.find((p: { key: string }) => p.key === key)).toEqual(oldShape);
+    const row = hashes().find((row) => row.slot === 'scene.strip')!;
+    env.db.update(files).set({ size: 0 }).where(eq(files.id, row.fileId)).run();
     const missing = await anon.req('GET', url, undefined, { 'if-none-match': initial.headers.etag! });
     expect(missing.status).toBe(200);
     expect(missing.body.idleCelebrationPair).toBe(false);
     expect(missing.headers.etag).not.toBe(initial.headers.etag);
+  });
+
+  it('S61 refuses a pair one byte over the student home budget even when each file fits its slot', () => {
+    const size = (extra: number) => (_source: string, slot: string) => ({
+      identity: slot, bytes: slot === 'scene.strip' ? PICTURE_BUDGETS.studentHome - 160_000 + extra : 40_000,
+    });
+    expect(idlePairFits('explorer', undefined, size(0))).toBe(true);
+    expect(idlePairFits('explorer', undefined, size(1))).toBe(false);
   });
 
   it('D4 rejects an approval and conditional GET for different content at the same revision after restore', async () => {

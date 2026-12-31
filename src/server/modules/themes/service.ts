@@ -28,6 +28,7 @@ import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/themes.ts';
 import { THEME_DRAFTS_PER_SCHOOL, THEME_DRAFTS_PER_TEACHER, type CustomThemeStatus, type CustomThemeSummary, type ThemeReportDto } from '../../../shared/contracts/themes.ts';
 import { DEFAULT_THEME, isThemeKey, type ThemeKey } from '../../../shared/themes.ts';
+import { CELEBRATION_BEATS } from '../../../shared/themePackage/motion.ts';
 import { PACKAGE_LIMITS } from '../../../shared/themePackage/limits.ts';
 import { StoredThemePackage, type ThemePackage } from '../../../shared/themePackage/schema.ts';
 import { validateThemeManifest, validateThemePackage } from '../../../shared/themePackage/validate.ts';
@@ -368,27 +369,59 @@ export function deleteTheme(ctx: RequestContext, input: In<typeof C.deleteCustom
   });
 }
 
+/** The strict pre-S61 renderer can still draw the same colours and pictures during a rolling update. */
+function legacyDisplayPackage(pkg: ReturnType<typeof activePackage>): typeof pkg {
+  const parsed = StoredThemePackage.safeParse(pkg);
+  if (!parsed.success) return pkg;
+  const { ambient, pictures, motion } = parsed.data;
+  const sprites = pictures?.['ambient.sprites'];
+  return {
+    ...pkg,
+    ...(ambient && { ambient: ambient.behaviour ? { behaviour: ambient.behaviour } : undefined }),
+    ...(Array.isArray(sprites) && {
+      pictures: { ...pictures, 'ambient.sprites': sprites.map((ref) => {
+        if (!('file' in ref)) return ref;
+        const { autoMove: _autoMove, ...compatible } = ref;
+        return compatible;
+      }) },
+    }),
+    ...(Object.hasOwn(CELEBRATION_BEATS, motion.celebrate.preset) && {
+      motion: { ...motion, celebrate: { ...motion.celebrate, preset: 'hop' } },
+    }),
+  };
+}
+
 /** Enabled packages for the pickers (never one whose key a built-in wins, S56g). */
-export function availableThemes(ctx: RequestContext) {
+export function availableThemes(ctx: RequestContext, motion: boolean) {
   const rows = ctx.db.select().from(customThemes).where(eq(customThemes.status, 'enabled')).all().filter((r) => !isThemeKey(r.key));
   rows.sort((a, b) => a.key.localeCompare(b.key));
-  return { themes: rows.map((r) => withAssets(activePackage(r), ctx.db, r.key, r.publishedRevision ?? r.revision)) };
+  return { themes: rows.map((r) => withAssets(motion ? activePackage(r) : legacyDisplayPackage(activePackage(r)), ctx.db, r.key, r.publishedRevision ?? r.revision)) };
 }
 
 /**
  * One enabled package (public; drafts, disabled and unknown keys are 404) with its ETag, which changes
  * whenever the package is replaced: open screens re-check it and pick up a replaced package (D-158).
  */
-export function publicTheme(ctx: RequestContext, input: In<typeof C.publicCustomTheme>) {
+function enabledTheme(ctx: RequestContext, key: string) {
   // A key a built-in wins is 404 like an unknown one (S56g, D-321).
-  const r = isThemeKey(input.key) ? undefined : ctx.db.select().from(customThemes).where(and(eq(customThemes.key, input.key), eq(customThemes.status, 'enabled'))).get();
-  if (!r) throw new AppError('NOT_FOUND', 'Theme not found');
+  const row = isThemeKey(key) ? undefined : ctx.db.select().from(customThemes).where(and(eq(customThemes.key, key), eq(customThemes.status, 'enabled'))).get();
+  if (!row) throw new AppError('NOT_FOUND', 'Theme not found');
+  return row;
+}
+
+/** Package data, not a negotiated display representation. The caller applies its export allow-list. */
+export function publishedThemeForExport(ctx: RequestContext, key: string) {
+  return activePackage(enabledTheme(ctx, key));
+}
+
+export function publicTheme(ctx: RequestContext, input: In<typeof C.publicCustomTheme>) {
+  const r = enabledTheme(ctx, input.key);
   const rev = r.publishedRevision ?? r.revision;
   const pkg = activePackage(r);
-  const parsed = StoredThemePackage.safeParse(pkg);
+  const parsed = input.pair ? StoredThemePackage.safeParse(pkg) : null;
   const body = {
-    ...withAssets(pkg, ctx.db, r.key, rev),
-    idleCelebrationPair: parsed.success && publishedIdlePair(ctx, r.key, rev, parsed.data.base, parsed.data.pictures),
+    ...withAssets(input.pair ? pkg : legacyDisplayPackage(pkg), ctx.db, r.key, rev),
+    ...(parsed && { idleCelebrationPair: parsed.success && publishedIdlePair(ctx, r.key, rev, parsed.data.base, parsed.data.pictures) }),
   };
   // Hash the whole representation, including picture hashes, not a revision counter a restore can repeat.
   const digest = hashManifest(body);

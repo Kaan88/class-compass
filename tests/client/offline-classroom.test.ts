@@ -203,6 +203,24 @@ describe('the store (D-190)', () => {
     expect((await store.load())?.queries).toHaveLength(2);
   });
 
+  it('S61 keeps pre-update and motion-aware theme snapshots in separate offline keys', async () => {
+    const legacy = ['themes', 'available'];
+    const modern = [...legacy, 'motion'];
+    const plain = { themes: [{ format: 'class-compass-theme', version: 2, key: 'quiet-bay' }] };
+    const motion = { themes: [{ ...plain.themes[0], ambient: { density: 'many', moves: ['flap'] } }] };
+    await store.saveSession(teacher);
+    await store.saveQuery(teacher.id, modern, motion);
+    // A tab still open on the previous release writes to its old key.
+    await store.saveQuery(teacher.id, legacy, plain);
+    const copies = (await store.load())?.queries;
+    expect(copies?.find((q) => q.queryKey.length === 2)?.data).toEqual(plain);
+    expect(copies?.find((q) => q.queryKey.length === 3)?.data).toEqual(motion);
+    const qc = new QueryClient();
+    await restoreOfflineClassroom(qc);
+    expect(qc.getQueryData(modern)).toEqual(motion);
+    expect(qc.getQueryData(legacy)).toBeUndefined();
+  });
+
   it('keeps nothing for a query without a saved account, or of another account', async () => {
     await store.saveQuery(teacher.id, ['classroom', 'contexts'], { contexts: [] });
     expect(await store.load()).toBeNull();

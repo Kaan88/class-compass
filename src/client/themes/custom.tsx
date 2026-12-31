@@ -203,12 +203,12 @@ export function registerThemePackage(raw: unknown, status: CustomStatus, key?: s
   return def;
 }
 
-export const AVAILABLE_THEMES_KEY = ['themes', 'available'] as const;
+export const AVAILABLE_THEMES_KEY = ['themes', 'available', 'motion'] as const;
 
 /** Publicly visible manifests only; this result is also allow-listed in the classroom's offline store. */
 export function useThemeManifestList(enabled = true, watch = false) {
   return useQuery({ queryKey: AVAILABLE_THEMES_KEY, queryFn: async () => {
-    const data = await call(availableThemes, {});
+    const data = await call(availableThemes, { motion: '1' });
     pruneUnavailableThemePictures(data.themes.map(({ key }) => key));
     return data;
   }, enabled, staleTime: 60_000, refetchInterval: watch ? 60_000 : false });
