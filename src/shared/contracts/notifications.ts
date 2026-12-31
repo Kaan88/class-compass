@@ -51,7 +51,7 @@ export const NotificationItem = z.object({
    * theme's name as it was then (from the decision's audit record); null for every other row and when the
    * record cannot be read.
    */
-  theme: z.object({ key: z.string(), name: LocalizedText, decision: z.enum(['approved', 'declined']) }).nullable(),
+  theme: z.object({ key: z.string(), name: LocalizedText, decision: z.enum(['approved', 'declined', 'returned']), buildId: z.uuid().optional() }).nullable(),
 });
 export type NotificationItem = z.infer<typeof NotificationItem>;
 

@@ -15,6 +15,7 @@ import * as R from '../../../shared/contracts/reports.ts';
 import * as S from '../../../shared/contracts/school.ts';
 import * as T from '../../../shared/contracts/themes.ts';
 import * as B from '../../../shared/contracts/themeBuilds.ts';
+import { DRAWING_STYLE, NO_BUILD_NAMES } from '../themes/builds/designRules.ts';
 import { DEFAULT_THEME, isThemeKey, THEME_KEYS, type BuiltinThemeKey } from '../../../shared/themes.ts';
 import { AA, AA_LARGE, AVATAR_BODY_TOKENS, AVATAR_FEATURE_INK, AVATAR_FEATURE_MIN, AVATAR_FEATURE_RIM, CONTRAST_PAIRS, contrast as contrastRatio, hslToRgb, isOpaqueHex, pairContrast } from '../../../shared/themePackage/contrast.ts';
 import { compressedPeakDb, SOUND_LIMITS } from '../../../shared/themePackage/limits.ts';
@@ -501,9 +502,9 @@ export function themeBuildCardPath(result: unknown): string | undefined {
   const parsed = buildLink.safeParse(result);
   if (parsed.success && parsed.data.path === B.themeBuildPath(parsed.data.id)) return parsed.data.path;
 }
-const noNames = 'Never put names of children, staff, classes or the school (or student pseudonyms) in build texts. NAME_IN_PROMPT means a name or stand-in was found: remove it and use a fictional, generic description. If an ordinary word is also somebody’s name, write it in lowercase.';
+const noNames = NO_BUILD_NAMES;
 const textLimits = `Use at most ${B.BUILD_TEXT_LIMITS.mascot} characters for the mascot, ${B.BUILD_TEXT_LIMITS.scene} for the scene, ${B.BUILD_TEXT_LIMITS.style} for style and ${B.BUILD_TEXT_LIMITS.note} for a picture note.`;
-export const DRAWING_STYLE = 'In the style text describe the drawing itself only: no paper, glow, haze, shadow or ground. Put special counter or sprite instructions on their own pictures, not in the style text.';
+
 const buildWorkflow = 'In the Assistant, theme_build_start shows one paid card: its Yes starts the build and queues the resting mascot. Do not ask for approval in the text. The chat displays picture status and the image to the person (not to you), who can use the paid buttons to retry or make the rest without sending a message. The app saves a private draft when all pictures are ready. Do not call additional picture or save tools for this guided flow. Outside the Assistant, the administrator confirms paid pictures on the build page. Publishing is always a person’s click.';
 const buildErrors = {
   NAME_IN_PROMPT: noNames,

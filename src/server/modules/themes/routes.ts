@@ -8,7 +8,8 @@ import { BundleFault, bundleFailure } from './bundleReport.ts';
 import * as C from '../../../shared/contracts/themes.ts';
 import type { AppDeps } from '../../lib/context.ts';
 import { rawRoute, route } from '../../lib/http.ts';
-import { availableThemes, createTheme, deleteTheme, getTheme, listThemes, proposeTheme, publicTheme, replaceTheme, setThemeStatus, validateTheme, exportBundle, publishRevision, saveBundleDraft } from './service.ts';
+import { markTeacherBuildReturned } from './builds/service.ts';
+import { availableThemes, createTheme, deleteTheme, getTheme, listThemes, proposeTheme, publicTheme, replaceTheme, setThemeStatus, validateTheme, exportBundle, publishRevision, saveBundleDraft, sendBackThemeRevision } from './service.ts';
 
 export function registerThemeRoutes(app: FastifyInstance, deps: AppDeps) {
   registerThemeBuildRoutes(app, deps);
@@ -50,6 +51,7 @@ export function registerThemeRoutes(app: FastifyInstance, deps: AppDeps) {
     return {};
   });
   route(app, deps, C.publishThemeRevision, (ctx, input) => publishRevision(ctx, input.key, input.revision, { digest: input.reviewDigest }));
+  route(app, deps, C.sendBackThemeRevision, (ctx, input) => sendBackThemeRevision(ctx, input, markTeacherBuildReturned));
   route(app, deps, C.rollbackThemeRevision, (ctx, input) => publishRevision(ctx, input.key, input.revision, { rollback: true }));
 
   for (const [access, ep] of [['public', C.themePicture], ['admin', C.adminThemePicture], ['teacher', C.teacherThemePicture]] as const) {

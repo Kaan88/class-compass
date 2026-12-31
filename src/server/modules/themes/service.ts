@@ -35,7 +35,7 @@ import { tx, type Db } from '../../db/client.ts';
 import { auditEvents, classes, customThemes, superSpeakersSettings, themeRevisions, users } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
 import { actorUserId, requireUser, type RequestContext } from '../../lib/context.ts';
-import { AppError, conflict, invalid, notFound } from '../../lib/errors.ts';
+import { AppError, conflict, forbidden, invalid, notFound } from '../../lib/errors.ts';
 import { notifyThemeApproval, notifyThemeDecision, resolveThemeApproval } from '../notifications/themeEmails.ts';
 import { notifyBoardChange } from '../superSpeakers/events.ts';
 import { bundlePictures } from '../../../shared/themePackage/bundle.ts';
@@ -105,7 +105,7 @@ function usage(db: Db, key: string) {
 
 /** The teacher who proposed a draft (S27d, D-196): the creator when that account is a teacher's. */
 function proposerOf(db: Db, r: Row): CustomThemeSummary['proposedBy'] {
-  if (r.status !== 'draft' || !r.createdBy) return null;
+  if (!r.createdBy || (r.status !== 'draft' && pendingRevision(db, r) === null)) return null;
   const u = db.select({ id: users.id, name: users.displayName, role: users.role }).from(users).where(eq(users.id, r.createdBy)).get();
   return u && u.role === 'teacher' ? { id: u.id, name: u.name } : null;
 }
@@ -115,8 +115,20 @@ function revisionRow(db: Db, key: string, revision: number) {
 }
 
 function pendingRevision(db: Db, r: Row): number | null {
-  if (r.formatVersion !== 2 || r.revision === r.publishedRevision || revisionRow(db, r.key, r.revision)?.retiredAt != null) return null;
+  const stored = revisionRow(db, r.key, r.revision);
+  if (r.formatVersion !== 2 || r.revision === r.publishedRevision || stored?.retiredAt != null || stored?.returnedNote != null) return null;
   return r.revision;
+}
+
+/** A build's own saved revision, without the key or other revisions in the teacher response. */
+export function proposalReview(db: Db, key: string, revision: number | null) {
+  if (revision === null) return { state: 'making' } as const;
+  const theme = db.select().from(customThemes).where(eq(customThemes.key, key)).get();
+  if (!theme) return { state: 'making' } as const;
+  const saved = revisionRow(db, key, revision);
+  if (saved?.returnedNote) return { state: 'returned', note: saved.returnedNote } as const;
+  if (theme.publishedRevision === revision) return { state: 'published' } as const;
+  return { state: pendingRevision(db, theme) === revision ? 'waiting' : 'making' } as const;
 }
 
 function summary(db: Db, r: Row): CustomThemeSummary {
@@ -191,6 +203,26 @@ export function createTheme(ctx: RequestContext, input: In<typeof C.createCustom
   return saveDraft(ctx, input.source, 'theme.create');
 }
 
+function waitingTeacherDrafts(db: Db, userId?: string, except?: string): number {
+  return db.select({ n: sql<number>`count(*)` }).from(customThemes)
+    .innerJoin(users, eq(users.id, customThemes.createdBy))
+    .leftJoin(themeRevisions, and(eq(themeRevisions.themeKey, customThemes.key), eq(themeRevisions.revision, customThemes.revision)))
+    .where(and(eq(users.role, 'teacher'), userId ? eq(users.id, userId) : undefined,
+      except ? sql`${customThemes.key} <> ${except}` : undefined,
+      sql`${themeRevisions.returnedNote} is null and ( ${customThemes.status} = 'draft' or
+        (${customThemes.formatVersion} = 2 and ${customThemes.publishedRevision} <> ${customThemes.revision} and ${themeRevisions.retiredAt} is null))`))
+    .get()!.n;
+}
+
+function assertProposalRoom(db: Db, userId: string, replacing?: string) {
+  if (waitingTeacherDrafts(db, userId, replacing) >= THEME_DRAFTS_PER_TEACHER) {
+    throw conflict('Too many theme drafts are waiting', { reason: 'THEME_DRAFT_LIMIT', limit: THEME_DRAFTS_PER_TEACHER });
+  }
+  if (waitingTeacherDrafts(db, undefined, replacing) >= THEME_DRAFTS_PER_SCHOOL) {
+    throw conflict('Too many theme drafts from teachers are waiting', { reason: 'THEME_DRAFTS_SCHOOL_LIMIT', limit: THEME_DRAFTS_PER_SCHOOL });
+  }
+}
+
 /**
  * A teacher's proposal (S27d, D-196): the same validation and limits as an import, saved as a draft
  * that records the teacher (`created_by`, shown as "Proposed by" on Admin → Themes), at most
@@ -216,9 +248,7 @@ function saveDraft(ctx: RequestContext, source: string, action: 'theme.create' |
         .where(and(eq(customThemes.status, 'draft'), eq(users.role, 'teacher')))
         .get()?.n ?? 0;
     if (action === 'theme.propose') {
-      const open = ctx.db.select({ n: sql<number>`count(*)` }).from(customThemes).where(and(eq(customThemes.createdBy, user.id), eq(customThemes.status, 'draft'))).get()?.n ?? 0;
-      if (open >= THEME_DRAFTS_PER_TEACHER) throw conflict('Too many theme drafts are waiting', { reason: 'THEME_DRAFT_LIMIT', limit: THEME_DRAFTS_PER_TEACHER });
-      if (teacherDrafts >= THEME_DRAFTS_PER_SCHOOL) throw conflict('Too many theme drafts from teachers are waiting', { reason: 'THEME_DRAFTS_SCHOOL_LIMIT', limit: THEME_DRAFTS_PER_SCHOOL });
+      assertProposalRoom(ctx.db, user.id);
     } else {
       const count = ctx.db.select({ n: sql<number>`count(*)` }).from(customThemes).get()?.n ?? 0;
       if (count - teacherDrafts >= PACKAGE_LIMITS.maxCustomThemes) throw conflict('Too many imported themes', { reason: 'THEME_LIMIT', limit: PACKAGE_LIMITS.maxCustomThemes });
@@ -372,13 +402,17 @@ export function saveBundleDraft(ctx: RequestContext, pkg: ThemePackage, report: 
   assertPackageKey(pkg.key);
   const before = db.select().from(customThemes).where(eq(customThemes.key, pkg.key)).get();
   assertExpectedRevision(before, expected);
-  if (!before && listThemes(ctx).themes.filter((r) => !(r.status === 'draft' && r.proposedBy)).length >= PACKAGE_LIMITS.maxCustomThemes) {
+  if (user.role === 'admin' && !before && listThemes(ctx).themes.filter((r) => !(r.status === 'draft' && r.proposedBy)).length >= PACKAGE_LIMITS.maxCustomThemes) {
     throw conflict('Too many imported themes', { reason: 'THEME_LIMIT' });
   }
   const bytes = report.stats.bytes + assets.reduce((n, a) => n + a.bytes.length, 0);
   return withThemeFiles(ctx, assets, (ids) => {
     const before = db.select().from(customThemes).where(eq(customThemes.key, pkg.key)).get();
     assertExpectedRevision(before, expected);
+    if (user.role === 'teacher') {
+      if (before && before.createdBy !== user.id) throw notFound('Theme');
+      assertProposalRoom(db, user.id, pkg.key);
+    }
     const now = ctx.now(), revision = before ? before.revision + 1 : firstRevision(db, pkg.key);
     const publishedRevision = before?.publishedRevision ?? (before?.status === 'enabled' ? before.revision : null);
     const row = {
@@ -399,21 +433,44 @@ export function saveBundleDraft(ctx: RequestContext, pkg: ThemePackage, report: 
       if (prior && prior.retiredAt === null) discardThemeRevision(db, pkg.key, before.revision, now);
     }
     // Carry the proposal of the current wait, not the first proposal of the theme.
-    const prior = before && (before.status === 'draft' || (before.formatVersion === 2 && before.revision !== before.publishedRevision))
+    const prior = before && (before.formatVersion === 1 ? before.status === 'draft' : revisionRow(db, pkg.key, before.revision)?.returnedNote == null && before.revision !== before.publishedRevision)
       ? db.select({ id: auditEvents.id, at: auditEvents.at, proposalId: sql<string | null>`json_extract(${auditEvents.afterJson}, '$.proposalId')` })
         .from(auditEvents).where(and(eq(auditEvents.entity, 'custom_theme'), eq(auditEvents.entityId, pkg.key),
           inArray(auditEvents.action, ['theme.propose', 'theme.bundleDraft']),
           sql`json_extract(${auditEvents.afterJson}, '$.revision') = ${before.revision}`,
-          sql`rowid > coalesce((select max(rowid) from audit_events where entity = 'custom_theme' and entity_id = ${pkg.key} and action in ('theme.enable', 'theme.rollback', 'theme.delete')), 0)`))
+          sql`rowid > coalesce((select max(rowid) from audit_events where entity = 'custom_theme' and entity_id = ${pkg.key} and action in ('theme.enable', 'theme.rollback', 'theme.delete', 'theme.return')), 0)`))
         .get()
       : undefined;
     const proposalId = prior?.proposalId ?? prior?.id;
-    const eventId = audit(db, ctx.actor, { action: 'theme.bundleDraft', entity: 'custom_theme', entityId: pkg.key,
+    const eventId = audit(db, ctx.actor, { action: user.role === 'teacher' ? 'theme.propose' : 'theme.bundleDraft', entity: 'custom_theme', entityId: pkg.key,
       after: { revision, bytes, publishedRevision, name: pkg.name, proposalId } }, now);
     notifyThemeApproval(ctx, { themeKey: pkg.key, waitingSince: prior?.at ?? now, actorUserId: user.id, proposalId: proposalId ?? eventId });
     const saved = summary(db, rowOf(db, pkg.key));
     onSaved?.(saved);
     return saved;
+  });
+}
+
+/** Send the exact waiting revision of a teacher build back without touching the public pointer. */
+export function sendBackThemeRevision(ctx: RequestContext, { key, revision, note }: In<typeof C.sendBackThemeRevision>,
+  returnBuild: (ctx: RequestContext, key: string, revision: number) => { id: string; owner: string } | null) {
+  const user = requireUser(ctx);
+  if (user.role !== 'admin') throw forbidden();
+  assertPackageKey(key);
+  return tx(ctx.db, () => {
+    const db = ctx.db;
+    const before = rowOf(db, key);
+    if (before.revision !== revision || pendingRevision(db, before) !== revision) {
+      throw conflict('This revision is no longer waiting for review', { reason: 'THEME_REVIEW_CHANGED' });
+    }
+    const build = returnBuild(ctx, key, revision);
+    if (!build || before.createdBy !== build.owner) throw notFound('Teacher theme');
+    const pkg = packageAt(db, before, revision);
+    db.update(themeRevisions).set({ returnedNote: note }).where(and(eq(themeRevisions.themeKey, key), eq(themeRevisions.revision, revision))).run();
+    const decisionId = audit(db, ctx.actor, { action: 'theme.return', entity: 'custom_theme', entityId: key,
+      after: { name: pkg.name, revision, buildId: build.id, note } }, ctx.now());
+    notifyThemeDecision(ctx, { themeKey: key, proposerId: build.owner, actorUserId: user.id, decisionId });
+    return summary(db, before);
   });
 }
 
@@ -425,6 +482,7 @@ export function publishRevision(ctx: RequestContext, key: string, revision: numb
     const rollback = 'rollback' in review;
     if (!rollback && revision !== before.revision) throw conflict('This revision has changed', { reason: 'THEME_REVISION_CHANGED' });
     const stored = revisionRow(db, key, revision);
+    if (stored?.returnedNote) throw conflict('This revision was sent back', { reason: 'THEME_REVIEW_CHANGED' });
     if (rollback && (!stored || stored.retiredAt === null || before.publishedRevision === null)) throw notFound('Theme revision');
     const pkgToPublish = packageAt(db, before, revision);
     if ('digest' in review && hashManifest(withAssets(pkgToPublish, db, key, revision)) !== review.digest) {
@@ -443,7 +501,7 @@ export function publishRevision(ctx: RequestContext, key: string, revision: numb
       before: { status: before.status, revision: before.publishedRevision },
       after: { status: 'enabled', name: pkg.name, revision, reviewed: true, hashes: assetHashes(db, key, revision) },
     }, now);
-    if (before.status === 'draft') notifyThemeDecision(ctx, { themeKey: key, proposerId: before.createdBy, actorUserId: user.id, decisionId });
+    if (before.status === 'draft' || (!rollback && proposerOf(db, before))) notifyThemeDecision(ctx, { themeKey: key, proposerId: before.createdBy, actorUserId: user.id, decisionId });
     else resolveThemeApproval(ctx, key);
     return summary(db, rowOf(db, key));
   });

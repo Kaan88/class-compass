@@ -206,7 +206,7 @@ function details(deps: Pick<AppDeps, 'db' | 'now'>, rows: readonly NotificationR
 /** `themeDecided` (S56h, D-351): the decision and the theme's name, from the decision's audit record. */
 function themeOf(ctx: RequestContext, decisionId: string): NotificationItem['theme'] {
   const d = readThemeDecision(ctx, decisionId);
-  return d ? { key: d.key, name: d.name, decision: d.decision } : null;
+  return d ? { key: d.decision === 'returned' ? '' : d.key, name: d.name, decision: d.decision, ...(d.buildId ? { buildId: d.buildId } : {}) } : null;
 }
 
 /** A lesson that ended by itself whose End Lesson can still be filled in now (S37, D-218), or null. */

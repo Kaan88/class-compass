@@ -150,6 +150,10 @@ export const publishThemeRevision = endpoint({
   method: 'POST', path: '/api/admin/themes/:key/publish', access: 'admin',
   input: ExactRevision.extend({ reviewed: z.literal(true), reviewDigest: z.string().regex(SHA256) }), output: CustomThemeSummary,
 });
+export const sendBackThemeRevision = endpoint({
+  method: 'POST', path: '/api/admin/themes/:key/send-back', access: 'admin',
+  input: ExactRevision.extend({ note: z.string().trim().min(1).max(500).regex(/^[^\p{Cc}\p{Cf}]*$/u) }), output: CustomThemeSummary,
+});
 export const rollbackThemeRevision = endpoint({
   method: 'POST', path: '/api/admin/themes/:key/rollback', access: 'admin',
   input: ExactRevision.extend({ reviewed: z.literal(true) }), output: CustomThemeSummary,

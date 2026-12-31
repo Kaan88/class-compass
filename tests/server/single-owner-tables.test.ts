@@ -31,6 +31,7 @@ const OWNERS: Record<string, string[]> = {
   themeBuilds: ['modules/themes/builds/service.ts'],
   themeBuildPictures: ['modules/themes/builds/service.ts'],
   themeBuildJobs: ['modules/themes/builds/service.ts'],
+  themeDesigns: ['modules/themes/builds/design.ts'],
   themeRevisions: ['modules/themes/assets.ts', 'modules/themes/service.ts'],
 };
 

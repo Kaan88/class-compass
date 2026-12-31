@@ -1,4 +1,4 @@
-/** Admin-only theme builds (S61, THM-10). No request or provider error text is written to the audit log. */
+/** Theme builds (S61, THM-10). No request or provider error text is written to the audit log. */
 import { and, desc, eq, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import sharp from 'sharp';
@@ -19,11 +19,11 @@ import { isGptImageModel } from '../../aiConnections/adapters/images.ts';
 import { imageMimeOf, type ImageInput } from '../../aiConnections/adapters/types.ts';
 import { AiCallError } from '../../aiConnections/http.ts';
 import { generateImage } from '../../aiConnections/provider.ts';
-import { connectionSettings, mayHaveCharged, pictureAllowance, pictureReadiness, recordTokens, refundPictures, reservePictures } from '../../aiConnections/service.ts';
+import { assertMayGenerate, connectionSettings, mayHaveCharged, pictureAllowance, pictureReadiness, recordTokens, refundPictures, reservePictures } from '../../aiConnections/service.ts';
 import { hashThemeAsset } from '../../files/themePicture.ts';
 import { assetBytes, assetHashes, hasStoredThemePicture } from '../assets.ts';
 import { validateThemeBundle } from '../bundle.ts';
-import { currentThemeRevision, getTheme, isStored, saveBundleDraft, validOrThrow } from '../service.ts';
+import { currentThemeRevision, getTheme, isStored, proposalReview, saveBundleDraft, validOrThrow } from '../service.ts';
 import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, PictureInputFault, refusedThumbnail, UnusablePicture } from './pictures.ts';
 import { promptGuard } from './privacy.ts';
 import { pictureExists, readWorkPicture, removeBuildDir, removeOrphanPictures, removePicture, storedPicture, workDirs, writePicture } from './storage.ts';
@@ -52,7 +52,7 @@ function onePictureAtATime<T>(work: () => Promise<T>): Promise<T> {
 }
 
 const referencePicture = (picture: string) => C.needsIdleMascot(picture) ? 'mascot.idle' : picture === 'counter.filled' ? 'counter.empty' : null;
-type PictureMaker = Extract<ReturnType<typeof pictureReadiness>, { ready: true }>;
+type PictureMaker = ReturnType<typeof assertMayGenerate>;
 const canSendReference = ({ row, model }: PictureMaker) => row.modelsJson.some((m) => m.name === model && m.imageReference === true);
 const identityOf = (row: PictureMaker['row']) => hashThemeAsset(Buffer.from(JSON.stringify([
   row.id, row.type, row.baseUrl, row.localNetwork, row.secretSetAt,
@@ -88,10 +88,22 @@ const hasReference = (plan: { referenceSeq?: number | null; referenceSha?: strin
 const referenceKey = (plan: { referenceSeq?: number | null; referenceSha?: string | null; afterSeq?: number | null }) =>
   plan.referenceSeq != null ? `job:${plan.referenceSeq}` : plan.afterSeq != null ? `after:${plan.afterSeq}` : plan.referenceSha ?? undefined;
 
-function admin(ctx: RequestContext): string {
+export function buildActor(ctx: RequestContext, access: 'staff' | 'admin' = 'staff') {
   const id = actorUserId(ctx.actor);
-  if (!id || ctx.user?.id !== id || ctx.user.role !== 'admin' || ctx.user.disabledAt !== null) throw forbidden();
-  return id;
+  const user = ctx.user;
+  if (!id || user?.id !== id || user.disabledAt !== null || (access === 'admin' && user.role !== 'admin')) throw forbidden();
+  return user;
+}
+
+function accessBuild(ctx: RequestContext, id: string, access: 'staff' | 'admin' = 'staff'): Build {
+  const user = buildActor(ctx);
+  const row = load(ctx, id);
+  if (user.role !== 'admin' && (row.ownerUserId !== user.id || access === 'admin')) throw notFound('Theme build');
+  return row;
+}
+
+function buildOwnerName(db: Db, row: Build): string | null {
+  return row.ownerUserId === null ? null : db.select({ name: users.displayName }).from(users).where(eq(users.id, row.ownerUserId)).get()?.name ?? null;
 }
 
 function load(ctx: Pick<AppDeps, 'db'>, id: string): Build {
@@ -127,6 +139,7 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
     });
   }
   const ready = pictureReadiness(ctx);
+  const canMake = ctx.user?.role === 'admin' || connectionSettings(ctx.db).teacherPicturesAllowed;
   const supportsReference = ready.ready && canSendReference(ready);
   const queued = new Map([...latest].flatMap(([id, { job }]) => job.state === 'making' || job.state === 'queued' ? [[id, job.seq] as const] : []));
   const slots: C.BuildPicture[] = C.BUILD_PICTURES.map((picture) => {
@@ -168,7 +181,7 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
     working: slots.filter((p) => p.state === 'queued' || p.state === 'making').length,
     total: slots.filter((p) => C.pictureOffered(p.id, look) && p.choice !== 'none').length, package: pkg, texts, pictures: slots, used,
     limit: connectionSettings(ctx.db).pictureBuildLimit, left: pictureAllowance(ctx, used),
-    maker: ready.ready ? makerTag(ready) : null,
+    maker: ready.ready && canMake ? makerTag(ready) : null,
   };
 }
 
@@ -177,23 +190,41 @@ export const themeBuildName = (db: Db, id: string) =>
   db.select({ pkg: themeBuilds.packageJson }).from(themeBuilds).where(eq(themeBuilds.id, id)).get()?.pkg.name;
 
 export function listThemeBuilds(ctx: RequestContext) {
-  admin(ctx);
+  buildActor(ctx, 'admin');
   const readiness = pictureReadiness(ctx);
   const builds = ctx.db.select().from(themeBuilds).orderBy(desc(themeBuilds.updatedAt), themeBuilds.id).all().map((row) => {
     const { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt } = view(ctx, row, false);
-    return { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt };
+    return { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt, ownerName: buildOwnerName(ctx.db, row) };
   });
   return { builds, notReady: readiness.ready ? null : readiness.reason };
 }
 
 export async function getThemeBuild(ctx: RequestContext, { id }: In<typeof C.getThemeBuild>): Promise<C.ThemeBuild> {
-  admin(ctx);
-  const build = view(ctx, load(ctx, id), true);
-  const row = picturesOf(ctx.db, id).get('topBand')!;
-  const band = storedPicture(ctx.config, id, row);
+  const row = accessBuild(ctx, id);
+  const build = view(ctx, row, ctx.user?.role === 'admin');
+  const band = storedPicture(ctx.config, id, picturesOf(ctx.db, id).get('topBand')!);
   const current = currentThemeRevision(ctx.db, build.key);
-  return { ...build, ...(current !== undefined && current !== build.savedRevision ? { olderThanDraft: true as const } : {}),
+  return { ...build, ...(ctx.user?.role === 'admin' ? { ownerName: buildOwnerName(ctx.db, row) } : {}), ...(current !== undefined && current !== build.savedRevision ? { olderThanDraft: true as const } : {}),
     bandColor: band ? await bandGround(band) : null };
+}
+
+
+export function listTeacherThemeBuilds(ctx: RequestContext) {
+  const user = buildActor(ctx);
+  const builds = ctx.db.select().from(themeBuilds).where(eq(themeBuilds.ownerUserId, user.id))
+    .orderBy(desc(themeBuilds.updatedAt), themeBuilds.id).all()
+    .map((row) => C.TeacherBuildSummary.parse({ ...view(ctx, row, false), review: proposalReview(ctx.db, row.key, row.savedRevision) }));
+  return { builds, picturesAllowed: connectionSettings(ctx.db).teacherPicturesAllowed };
+}
+
+export function themeLook(pkg: ThemePackage): z.infer<typeof C.ThemeLook> {
+  return { palette: [pkg.colors.accent, pkg.colors['accent-soft'], pkg.colors.surface, pkg.colors.text],
+    letters: pkg.typography, frame: pkg.outline ?? null, sounds: pkg.sounds, scheme: pkg.scheme ?? 'light' };
+}
+
+export function getTeacherThemeBuild(ctx: RequestContext, { id }: In<typeof C.teacherBuild>) {
+  const row = accessBuild(ctx, id);
+  return C.TeacherBuild.parse({ ...view(ctx, row, false), look: themeLook(row.packageJson), review: proposalReview(ctx.db, row.key, row.savedRevision) });
 }
 
 /** What the Assistant's guided flow needs to know about a build's rows (these tables have one owner). */
@@ -221,24 +252,28 @@ function logChange(ctx: RequestContext, id: string, action: string, after?: Reco
 }
 
 export function createThemeBuild(ctx: RequestContext, input: In<typeof C.createThemeBuild>) {
-  admin(ctx);
-  const guard = promptGuard(ctx.db);
-  guard(textWords(input.texts));
+  buildActor(ctx, 'admin');
   const pkg = validOrThrow(input.source).pkg;
-  const id = newId();
-  tx(ctx.db, () => {
-    assertFreeKey(ctx.db, pkg.key);
-    const now = ctx.now();
-    ctx.db.insert(themeBuilds).values({ id, key: pkg.key, packageJson: pkg, textsJson: input.texts, createdAt: now, updatedAt: now }).run();
-    ctx.db.insert(themeBuildPictures).values(C.BUILD_PICTURES.map((picture) => ({ buildId: id, picture }))).run();
-    logChange(ctx, id, 'create');
-  });
+  const id = tx(ctx.db, () => insertThemeBuild(ctx, pkg, input.texts));
   return getThemeBuild(ctx, { id });
+}
+
+/** Insert a validated package, in the caller's transaction. The guided forms share this with imports. */
+export function insertThemeBuild(ctx: RequestContext, pkg: ThemePackage, texts: C.BuildTexts, id = newId()) {
+  const user = buildActor(ctx);
+  promptGuard(ctx.db)(textWords(texts));
+  assertFreeKey(ctx.db, pkg.key);
+  const now = ctx.now();
+  ctx.db.insert(themeBuilds).values({ id, key: pkg.key, packageJson: pkg, textsJson: texts,
+    ownerUserId: user.role === 'teacher' ? user.id : null, createdAt: now, updatedAt: now }).run();
+  ctx.db.insert(themeBuildPictures).values(C.BUILD_PICTURES.map((picture) => ({ buildId: id, picture }))).run();
+  logChange(ctx, id, 'create');
+  return id;
 }
 
 /** Restore an exact current revision; its pictures are never eligible to go to a provider. */
 export function resumeThemeBuild(ctx: RequestContext, input: In<typeof C.resumeThemeBuild>) {
-  admin(ctx);
+  buildActor(ctx, 'admin');
   if (isThemeKey(input.key)) throw notFound('Theme');
   if (currentThemeRevision(ctx.db, input.key) !== input.revision) {
     throw conflict('Reload the theme before changing it', { reason: 'THEME_REVISION_CHANGED' });
@@ -279,9 +314,8 @@ const textWords = ({ mascot, scene, style }: C.BuildTexts) => [mascot, scene, st
 const sameTexts = (a: C.BuildTexts, b: C.BuildTexts) => a.mascot === b.mascot && a.scene === b.scene && a.style === b.style;
 
 export function updateThemeBuild(ctx: RequestContext, input: In<typeof C.updateThemeBuild>) {
-  admin(ctx);
   tx(ctx.db, () => {
-    const row = load(ctx, input.id);
+    const row = accessBuild(ctx, input.id, 'admin');
     if (input.texts && input.was && !sameTexts(row.textsJson, input.was)) {
       throw conflict('Reload the build before changing its texts', { reason: 'BUILD_TEXTS_CHANGED' });
     }
@@ -300,8 +334,7 @@ export function updateThemeBuild(ctx: RequestContext, input: In<typeof C.updateT
 }
 
 export function updateBuildPicture(ctx: RequestContext, input: In<typeof C.updateBuildPicture>) {
-  admin(ctx);
-  load(ctx, input.id);
+  accessBuild(ctx, input.id);
   if (input.note !== undefined) promptGuard(ctx.db)([input.note], true);
   tx(ctx.db, () => {
     if (input.choice === undefined && input.note === undefined) return;
@@ -321,11 +354,18 @@ export function updateBuildPicture(ctx: RequestContext, input: In<typeof C.updat
 const runners = new WeakMap<Db, { wake: () => void; noRetry: Set<number> }>();
 
 export function makeBuildPictures(ctx: RequestContext, input: In<typeof C.makeBuildPictures>) {
-  const requestedBy = admin(ctx);
+  queueBuildPictures(ctx, input);
+  return getThemeBuild(ctx, input);
+}
+
+export function queueBuildPictures(ctx: RequestContext, input: In<typeof C.makeBuildPictures>) {
+  const user = buildActor(ctx);
+  const requestedBy = user.id;
   const requested = [...new Set(input.pictures)];
   const discarded: string[] = [];
   tx(ctx.db, () => {
-    const build = load(ctx, input.id);
+    const build = accessBuild(ctx, input.id);
+    if (user.role === 'teacher') assertMayGenerate(ctx);
     const repeated = ctx.db.select({ buildId: themeBuildJobs.buildId }).from(themeBuildJobs).where(eq(themeBuildJobs.opId, input.opId)).get();
     if (repeated?.buildId === build.id) return;
     if (repeated) throw conflict('This operation id has already been used');
@@ -374,7 +414,6 @@ export function makeBuildPictures(ctx: RequestContext, input: In<typeof C.makeBu
   });
   for (const file of discarded) discardWorkPicture(ctx, input.id, file);
   runners.get(ctx.db)?.wake();
-  return getThemeBuild(ctx, input);
 }
 
 function cancelQueued(db: Db, id: string, requestId?: string, failure: Failure = 'cancelled') {
@@ -390,9 +429,23 @@ function cancelQueued(db: Db, id: string, requestId?: string, failure: Failure =
   return changes;
 }
 
+/** In the same write that turns off teacher pictures. */
+export function stopTeacherPictureJobs(db: Db, now: number) {
+  const teachers = db.select({ id: users.id }).from(users).where(eq(users.role, 'teacher'));
+  const scope = inArray(themeBuildJobs.requestedBy, teachers);
+  const waiting = db.update(themeBuildJobs).set({ state: 'failed', failure: 'notReady' })
+    .where(and(scope, eq(themeBuildJobs.state, 'queued'))).returning({ id: themeBuildJobs.buildId }).all();
+  // A provider may be resolving its connection but not have sent the request yet. Mark even those
+  // reservations so that re-enabling the switch cannot revive a send. Already sent requests settle normally.
+  const making = db.update(themeBuildJobs).set({ failure: 'notReady' })
+    .where(and(scope, eq(themeBuildJobs.state, 'making'))).returning({ id: themeBuildJobs.buildId }).all();
+  for (const id of new Set([...waiting, ...making].map((row) => row.id))) {
+    db.update(themeBuilds).set({ version: sql`${themeBuilds.version} + 1`, updatedAt: now }).where(eq(themeBuilds.id, id)).run();
+  }
+}
+
 export function cancelBuildPictures(ctx: RequestContext, input: In<typeof C.cancelBuildPictures>) {
-  admin(ctx);
-  load(ctx, input.id);
+  accessBuild(ctx, input.id);
   tx(ctx.db, () => { if (cancelQueued(ctx.db, input.id)) bump(ctx, input.id); });
   return getThemeBuild(ctx, input);
 }
@@ -447,8 +500,7 @@ function putPictures(ctx: AppDeps, id: string, output: Output[], commit: () => v
 }
 
 export async function uploadBuildPicture(ctx: RequestContext, input: In<typeof C.uploadBuildPicture>, source: Buffer) {
-  admin(ctx);
-  load(ctx, input.id);
+  accessBuild(ctx, input.id, 'admin');
   const assertNotBusy = () => {
     if (activeJobs(ctx.db, input.id).some(({ picture }) => picture === input.picture)) throw conflict('Wait for the picture job to finish', { reason: 'BUILD_PICTURE_BUSY' });
   };
@@ -462,14 +514,14 @@ export async function uploadBuildPicture(ctx: RequestContext, input: In<typeof C
     const reason = error instanceof PictureInputFault ? error.reason : error instanceof CutOffPicture ? 'BUILD_PICTURE_CUT_OFF' : 'BUILD_PICTURE_UNUSABLE';
     throw invalid('The file cannot become this picture', { reason });
   }
-  load(ctx, input.id);
+  accessBuild(ctx, input.id, 'admin');
   assertNotBusy();
   putPictures(ctx, input.id, output, () => logChange(ctx, input.id, 'upload', { picture: input.picture, rights: input.rights }));
   return getThemeBuild(ctx, input);
 }
 
 export function readBuildPicture(ctx: RequestContext, input: In<typeof C.themeBuildPicture>) {
-  admin(ctx);
+  accessBuild(ctx, input.id);
   const p = ctx.db.select().from(themeBuildPictures).where(pictureWhere(input.id, input.picture)).get();
   const bytes = p && p.sha === input.sha ? storedPicture(ctx.config, input.id, p) : null;
   if (!bytes) throw notFound('Theme picture');
@@ -477,7 +529,7 @@ export function readBuildPicture(ctx: RequestContext, input: In<typeof C.themeBu
 }
 
 export function readRefusedBuildPicture(ctx: RequestContext, input: In<typeof C.refusedBuildPicture>) {
-  admin(ctx);
+  accessBuild(ctx, input.id, 'admin');
   const p = ctx.db.select({ file: themeBuildPictures.refusedFile }).from(themeBuildPictures).where(pictureWhere(input.id, input.picture)).get();
   const bytes = p?.file === input.file ? readWorkPicture(ctx.config, input.id, p.file) : null;
   if (!bytes) throw notFound('Theme picture');
@@ -534,9 +586,12 @@ async function buildBundle(ctx: RequestContext, build: Build) {
   return { manifest, contents, origins, fallbackMascot, partialMascot };
 }
 
-export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.saveThemeBuild>): Promise<z.infer<typeof C.saveThemeBuild.output>> {
-  admin(ctx);
-  const build = load(ctx, input.id);
+export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.saveThemeBuild> & { version?: number }): Promise<z.infer<typeof C.saveThemeBuild.output>> {
+  const build = accessBuild(ctx, input.id);
+  const user = buildActor(ctx);
+  if (build.ownerUserId && build.ownerUserId !== user.id) throw forbidden();
+  if (input.version !== undefined && input.version !== build.version) throw conflict('Reload the build before saving', { reason: 'BUILD_CHANGED' });
+  if (user.role === 'teacher' && activeJobs(ctx.db, build.id).length) throw conflict('Wait for the pictures before saving', { reason: 'BUILD_PICTURE_BUSY' });
   const { manifest, contents, origins, fallbackMascot, partialMascot } = await buildBundle(ctx, build);
   const warnings: Awaited<ReturnType<typeof validateThemeBundle>>['report']['warnings'] = [];
   const validate = () => {
@@ -566,7 +621,7 @@ export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.sav
   report.warnings.push(...warnings);
   if (fallbackMascot) report.warnings.push({ code: partialMascot ? 'BUILD_PARTIAL_MASCOT' : 'MASCOT_FROM_BASE', path: 'pictures', message: 'The base mascot is used for all five poses. To use your own mascot, choose your own pictures for all five.' });
   if (!pkg || !report.ok) return { theme: null, report };
-  if (load(ctx, input.id).version !== build.version) throw conflict('Reload the build before saving', { reason: 'BUILD_CHANGED' });
+  if (accessBuild(ctx, input.id).version !== build.version) throw conflict('Reload the build before saving', { reason: 'BUILD_CHANGED' });
   const current = currentThemeRevision(ctx.db, pkg.key);
   const expected = input.replace ?? (current === undefined ? undefined : build.savedRevision ?? undefined);
   if (expected !== current) {
@@ -579,9 +634,19 @@ export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.sav
   return { theme, report };
 }
 
+/** In the return decision's transaction: keep the note and the reviewing build in sync. */
+export function markTeacherBuildReturned(ctx: RequestContext, key: string, revision: number) {
+  const build = ctx.db.select().from(themeBuilds).where(and(eq(themeBuilds.key, key), eq(themeBuilds.savedRevision, revision))).get();
+  if (!build?.ownerUserId) return null;
+  bump(ctx, build.id);
+  return { id: build.id, owner: build.ownerUserId };
+}
+
 export function deleteThemeBuild(ctx: RequestContext, input: In<typeof C.deleteThemeBuild>) {
-  admin(ctx);
-  load(ctx, input.id);
+  const build = accessBuild(ctx, input.id);
+  if (build.ownerUserId && proposalReview(ctx.db, build.key, build.savedRevision).state !== 'making') {
+    throw conflict('A submitted theme still uses this build', { reason: 'THEME_BUILD_SUBMITTED' });
+  }
   tx(ctx.db, () => {
     ctx.db.delete(themeBuilds).where(eq(themeBuilds.id, input.id)).run();
     logChange(ctx, input.id, 'delete');
@@ -594,9 +659,14 @@ export function deleteThemeBuild(ctx: RequestContext, input: In<typeof C.deleteT
 export function purgeThemeBuilds(ctx: Pick<AppDeps, 'db' | 'config' | 'now'>) {
   const stale = lt(themeBuilds.updatedAt, ctx.now() - KEEP_MS);
   tx(ctx.db, () => {
-    const removed = ctx.db.delete(themeBuilds).where(and(stale, notInArray(themeBuilds.id, ctx.db.select({ id: themeBuildJobs.buildId })
-      .from(themeBuildJobs).where(inArray(themeBuildJobs.state, WORKING))))).returning({ id: themeBuilds.id }).all();
-    for (const { id } of removed) {
+    const expired = ctx.db.select().from(themeBuilds).where(and(stale, notInArray(themeBuilds.id, ctx.db.select({ id: themeBuildJobs.buildId })
+      .from(themeBuildJobs).where(inArray(themeBuildJobs.state, WORKING))))).all();
+    for (const row of expired) {
+      // A teacher needs the submitted build to read a return note or see that it is live.
+      if (row.ownerUserId && row.savedRevision !== null && activeAccount(ctx.db, row.ownerUserId) &&
+          currentThemeRevision(ctx.db, row.key) !== undefined) continue;
+      const { id } = row;
+      ctx.db.delete(themeBuilds).where(eq(themeBuilds.id, id)).run();
       audit(ctx.db, { type: 'system', id: null }, { action: 'themeBuild.purge', entity: 'theme_build', entityId: id }, ctx.now());
     }
   });
@@ -635,19 +705,21 @@ function callFailure(error: unknown): Failure {
 
 type PictureDiagnostic = Pick<AiCallError, 'failure' | 'detail' | 'httpStatus' | 'providerHint'> & { model: string };
 
+const activeAccount = (db: Db, id: string) => db.select().from(users).where(and(eq(users.id, id), isNull(users.disabledAt))).get();
+
 async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry: PictureDiagnostic) => void, noRetry: Set<number>, waitForAnother: () => boolean) {
   const { db } = deps;
-  const user = job.requestedBy ? db.select().from(users).where(eq(users.id, job.requestedBy)).get() : null;
-  if (!user || user.role !== 'admin' || user.disabledAt !== null) {
+  const user = job.requestedBy ? activeAccount(db, job.requestedBy) : null;
+  const build = load(deps, job.buildId);
+  if (!user || (user.role === 'teacher' && build.ownerUserId !== user.id) || (build.ownerUserId && !activeAccount(db, build.ownerUserId))) {
     tx(db, () => failJob(deps, job, 'notReady'));
     return;
   }
-  const ctx: RequestContext = { ...deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } };
+  const ctx: RequestContext = { ...deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: user.role } };
   if (changedMaker(db, job)) {
     tx(db, () => failJob(ctx, job, 'makerChanged'));
     return;
   }
-  const build = load(ctx, job.buildId);
   if (!C.pictureOffered(job.picture, { scheme: build.packageJson.scheme ?? 'light' })) {
     tx(db, () => failJob(ctx, job, 'cancelled'));
     return;
@@ -721,10 +793,19 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry:
         connection: row, model, prompt, shape: plan.shape, background, quality: plan.quality, signal,
         references,
         beforeSend: () => {
+          const currentUser = activeAccount(db, user.id);
+          const current = db.select({ owner: themeBuilds.ownerUserId }).from(themeBuilds).where(eq(themeBuilds.id, build.id)).get();
+          if (!current || !currentUser || currentUser.role !== user.role || current.owner !== build.ownerUserId ||
+            (current.owner && !activeAccount(db, current.owner))) throw new BuildSendRefused('notReady');
+          const state = db.select({ failure: themeBuildJobs.failure }).from(themeBuildJobs).where(eq(themeBuildJobs.seq, job.seq)).get();
+          if (state?.failure === 'notReady') throw new BuildSendRefused('notReady');
           const selectedNow = connectionSettings(db);
           if (changedMaker(db, job, selectedNow)) throw new BuildSendRefused('makerChanged');
-          const fresh = pictureReadiness(ctx, selectedNow);
-          if (!fresh.ready) throw new BuildSendRefused('notReady');
+          let fresh;
+          try { fresh = assertMayGenerate({ ...ctx, user: currentUser }); } catch (error) {
+            if (error instanceof AppError) throw new BuildSendRefused('notReady');
+            throw error;
+          }
           if (hasReference(job) && !canSendReference(fresh)) throw new BuildSendRefused('cancelled');
           if (signal.aborted || noRetry.has(job.seq)) throw new BuildSendRefused('cancelled');
           if (quotedFile) {
@@ -744,18 +825,19 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry:
         log({ failure, detail, httpStatus, providerHint, model });
       }
       const failure = error instanceof BuildSendRefused ? error.failure : callFailure(error);
-      const canRetry = !signal.aborted && !noRetry.has(job.seq);
+      const canRetry = !signal.aborted && !noRetry.has(job.seq) && !db.select({ seq: themeBuildJobs.seq }).from(themeBuildJobs)
+        .where(and(eq(themeBuildJobs.seq, job.seq), eq(themeBuildJobs.failure, 'notReady'))).get();
       const retry = failure === 'provider' && background === 'transparent' && canRetry &&
         (row.type === 'openai' || row.type === 'openaiCompatible') && isGptImageModel(model) &&
         error instanceof AiCallError && error.httpStatus === 400 && !mayHaveCharged(error) && error.providerHint?.split(' ').includes('background') &&
-        user.id === db.select({ id: users.id }).from(users).where(and(eq(users.id, user.id), eq(users.role, 'admin'), sql`${users.disabledAt} is null`)).get()?.id &&
+        activeAccount(db, user.id)?.role === user.role &&
         db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.id, build.id)).get();
       const uncharged = error instanceof BuildSendRefused || !mayHaveCharged(error);
       const putBack = uncharged && canRetry && error instanceof AiCallError && error.sent &&
         error.httpStatus === 429 && !creditRefusal(error) && waitForAnother();
       tx(db, () => {
         if (uncharged) {
-          refundPictures(ctx, row.id, user.id, day);
+          if (db.select({ id: users.id }).from(users).where(eq(users.id, user.id)).get()) refundPictures(ctx, row.id, user.id, day);
           db.update(themeBuildJobs).set(putBack ? { refunded: true, state: 'queued' } : { refunded: true })
             .where(eq(themeBuildJobs.seq, job.seq)).run();
         }
@@ -767,7 +849,9 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry:
       background = 'opaque'; // Not sent by the adapter. Keep the confirmed prompt, including its plain-ground fallback.
     }
   }
-  if (image.inputTokens !== null || image.outputTokens !== null) recordTokens(ctx, reserved.row.id, user.id, { inputTokens: image.inputTokens ?? 0, outputTokens: image.outputTokens ?? 0 });
+  if ((image.inputTokens !== null || image.outputTokens !== null) && db.select({ id: users.id }).from(users).where(eq(users.id, user.id)).get()) {
+    recordTokens(ctx, reserved.row.id, user.id, { inputTokens: image.inputTokens ?? 0, outputTokens: image.outputTokens ?? 0 });
+  }
   if (!db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.id, build.id)).get()) return;
   let output: Output[];
   try { output = await finish(ctx, build.id, job.picture, image.bytes, 'generated'); } catch (error) {
@@ -789,7 +873,7 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry:
   }
   // A delete during a provider call or picture processing must never recreate the build directory.
   if (!db.select({ id: themeBuilds.id }).from(themeBuilds).where(eq(themeBuilds.id, build.id)).get()) return;
-  putPictures(ctx, build.id, output, () => db.update(themeBuildJobs).set({ state: 'ready' }).where(eq(themeBuildJobs.seq, job.seq)).run());
+  putPictures(ctx, build.id, output, () => db.update(themeBuildJobs).set({ state: 'ready', failure: null }).where(eq(themeBuildJobs.seq, job.seq)).run());
 }
 
 /** One process owns the DB. Interrupted reservations stay charged and are never dispatched again. */

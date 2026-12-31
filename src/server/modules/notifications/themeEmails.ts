@@ -41,7 +41,7 @@ import { pickText, translate, type Locale } from '../../lib/i18n.ts';
 import { notify } from '../../lib/notify.ts';
 import { adminRecipientsOf } from './writer.ts';
 
-export type ThemeDecision = 'approved' | 'declined';
+export type ThemeDecision = 'approved' | 'declined' | 'returned';
 
 export interface ThemeApprovalEvent {
   /** The theme that waits (its key). */
@@ -147,16 +147,16 @@ export function notifyThemeDecision(deps: Deps, e: ThemeDecisionEvent): void {
 }
 
 const StoredName = z.object({ en: z.string(), tr: z.string() }).partial();
-const AuditName = z.object({ key: z.string().optional(), name: StoredName.optional() });
+const AuditName = z.object({ key: z.string().optional(), name: StoredName.optional(), buildId: z.uuid().optional() });
 
 /**
  * The decision an audit record holds (S56h, D-351): `theme.enable` = approved, `theme.delete` = declined,
  * with the theme's key and name as they were then. Null for any other record.
  */
-export function readThemeDecision(deps: Pick<AppDeps, 'db'>, decisionId: string): { key: string; decision: ThemeDecision; name: { en: string; tr: string } } | null {
+export function readThemeDecision(deps: Pick<AppDeps, 'db'>, decisionId: string): { key: string; decision: ThemeDecision; name: { en: string; tr: string }; buildId?: string } | null {
   const row = deps.db.select().from(auditEvents).where(and(eq(auditEvents.id, decisionId), eq(auditEvents.entity, 'custom_theme'))).get();
-  if (!row?.entityId || (row.action !== 'theme.enable' && row.action !== 'theme.delete')) return null;
-  const json = row.action === 'theme.enable' ? row.afterJson : row.beforeJson;
+  if (!row?.entityId || !['theme.enable', 'theme.delete', 'theme.return'].includes(row.action)) return null;
+  const json = row.action === 'theme.delete' ? row.beforeJson : row.afterJson;
   let parsed: z.infer<typeof AuditName> = {};
   try {
     parsed = AuditName.safeParse(JSON.parse(json ?? '{}')).data ?? {};
@@ -164,7 +164,7 @@ export function readThemeDecision(deps: Pick<AppDeps, 'db'>, decisionId: string)
     // An unreadable record still says what was decided; the name falls back to the key.
   }
   const key = row.entityId;
-  return { key, decision: row.action === 'theme.enable' ? 'approved' : 'declined', name: { en: parsed.name?.en || key, tr: parsed.name?.tr || key } };
+  return { key, decision: row.action === 'theme.enable' ? 'approved' : row.action === 'theme.return' ? 'returned' : 'declined', name: { en: parsed.name?.en || key, tr: parsed.name?.tr || key }, ...(row.action === 'theme.return' && parsed.buildId ? { buildId: parsed.buildId } : {}) };
 }
 
 /** The proposal's name and actor, not whoever owns a later reuse of its key. */
@@ -184,7 +184,7 @@ export function readThemeProposal(db: Deps['db'], entityId: string) {
     : null;
   const decisions = db.select({ action: auditEvents.action }).from(auditEvents).where(and(
     eq(auditEvents.entity, 'custom_theme'), eq(auditEvents.entityId, key),
-    inArray(auditEvents.action, ['theme.enable', 'theme.rollback', 'theme.disable', 'theme.delete']),
+    inArray(auditEvents.action, ['theme.enable', 'theme.rollback', 'theme.disable', 'theme.delete', 'theme.return']),
     sql`rowid > (select rowid from audit_events where id = ${id})`,
   )).all();
   return { key, name, teacher, decided: decisions.length > 0, removed: decisions.some(({ action }) => action === 'theme.delete') };
@@ -216,15 +216,16 @@ export function themeApprovalMail(origin: string, locale: Locale, d: { themeKey:
 export function themeDecidedMail(origin: string, locale: Locale, d: { decision: ThemeDecision; themeName: string }, links: EmailLinks) {
   const t = (key: MessageKey, vars?: Record<string, string>) => translate(locale, key, vars);
   const approved = d.decision === 'approved';
-  const heading = t(approved ? 'email.themeDecided.approvedHeading' : 'email.themeDecided.declinedHeading');
+  const heading = t(`email.themeDecided.${d.decision}Heading`);
   return renderEmail(origin, {
     kind: 'themeDecided', links,
-    locale, subject: t(approved ? 'email.themeDecided.approvedSubject' : 'email.themeDecided.declinedSubject'), heading, preheader: heading,
+    locale, subject: t(`email.themeDecided.${d.decision}Subject`), heading, preheader: heading,
     blocks: [
-      { kind: 'paragraph', text: t(approved ? 'email.themeDecided.approvedBody' : 'email.themeDecided.declinedBody', { theme: d.themeName }) },
-      approved
-        ? { kind: 'button', label: t('email.themeDecided.choose'), url: new URL('/teacher/classes', origin).href }
-        : { kind: 'button', label: t('email.themeDecided.assistant'), url: new URL('/teacher/ai-assistant', origin).href },
+      { kind: 'paragraph', text: t(`email.themeDecided.${d.decision}Body`, { theme: d.themeName }) },
+      ...(d.decision === 'returned' ? [] : [{
+        kind: 'button' as const, label: t(approved ? 'email.themeDecided.choose' : 'email.themeDecided.assistant'),
+        url: new URL(approved ? '/teacher/classes' : '/teacher/ai-assistant', origin).href,
+      }]),
     ],
     footer: { reason: t('email.themeDecided.reason') },
   });

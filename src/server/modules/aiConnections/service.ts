@@ -34,7 +34,7 @@ import type * as C from '../../../shared/contracts/aiConnections.ts';
 import { localDate } from '../../../domain/dates.ts';
 import { chatgptAvailable } from '../../config.ts';
 import { tx, type Db } from '../../db/client.ts';
-import { aiConnectionSettings, aiConnections, aiConnectionUsage, aiOauthStates, type AiModelJson } from '../../db/schema.ts';
+import { aiConnectionSettings, aiConnections, aiConnectionUsage, aiOauthStates, users, type AiModelJson } from '../../db/schema.ts';
 import { audit } from '../../lib/audit.ts';
 import { requireUser, type AppDeps, type RequestContext } from '../../lib/context.ts';
 import { newId } from '../../lib/crypto.ts';
@@ -76,8 +76,7 @@ function writeSettings(db: Db, patch: Partial<typeof aiConnectionSettings.$infer
 const schoolTz = (db: Db) => getSchoolSettings(db).timezone;
 const today = (deps: Pick<AppDeps, 'db' | 'now'>) => localDate(deps.now(), schoolTz(deps.db));
 
-export function usageOf(deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string, userId: string | null): z.infer<typeof C.AiUsage> {
-  const day = today(deps);
+export function usageOf(deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string, userId: string | null, day = today(deps)): z.infer<typeof C.AiUsage> {
   const month = day.slice(0, 7);
   const forUser = userId ? [eq(aiConnectionUsage.userId, userId)] : [];
   const m = deps.db
@@ -414,7 +413,7 @@ export function deleteConnection(ctx: RequestContext, id: string, scope: Scope) 
   return { ok: true as const };
 }
 
-export function setSettings(ctx: RequestContext, input: In<typeof C.setAiConnectionSettings>): z.infer<typeof C.AiConnectionSettings> {
+export function setSettings(ctx: RequestContext, input: In<typeof C.setAiConnectionSettings>, stopPictures: (db: Db, now: number) => void): z.infer<typeof C.AiConnectionSettings> {
   const before = connectionSettings(ctx.db);
   const next = { ...before };
   if (input.teacherConnectionsAllowed !== undefined) next.teacherConnectionsAllowed = input.teacherConnectionsAllowed;
@@ -451,6 +450,7 @@ export function setSettings(ctx: RequestContext, input: In<typeof C.setAiConnect
   const now = ctx.now();
   tx(ctx.db, () => {
     writeSettings(ctx.db, next, now);
+    if (before.teacherPicturesAllowed && !next.teacherPicturesAllowed) stopPictures(ctx.db, now);
     audit(ctx.db, ctx.actor, { action: 'ai_connection.settings', entity: 'ai_connection_settings', entityId: '1', before, after: next }, now);
   });
   return next;
@@ -537,6 +537,8 @@ export function recordEffortRefused(db: Db, row: ConnectionRow, model: string, l
 }
 
 // ---------------------------------------------------------------- theme pictures (S60, D-344, THM-9)
+
+
 /**
  * Stores what the picture test found for one model (`image`, `imageReference`), with its own time. An
  * `imageReference` left out keeps the earlier mark (the reference request was never sent, e.g. the
@@ -591,26 +593,37 @@ export function assertMayGenerate(ctx: RequestContext): { row: ConnectionRow; mo
 }
 
 /** Pictures this month on one connection (everyone together). */
-const monthImagesOn = (deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string) => usageOf(deps, connectionId, null).monthImages;
+const monthImagesOn = (deps: Pick<AppDeps, 'db' | 'now'>, connectionId: string, day: string) => usageOf(deps, connectionId, null, day).monthImages;
 
 /** Pictures one account made today, on any connection. */
-function todayImagesOf(deps: Pick<AppDeps, 'db' | 'now'>, userId: string): number {
+function todayImagesOf(deps: Pick<AppDeps, 'db' | 'now'>, userId: string, day: string): number {
   const r = deps.db
     .select({ images: sql<number>`coalesce(sum(${aiConnectionUsage.images}), 0)` })
     .from(aiConnectionUsage)
-    .where(and(eq(aiConnectionUsage.userId, userId), eq(aiConnectionUsage.localDate, today(deps))))
+    .where(and(eq(aiConnectionUsage.userId, userId), eq(aiConnectionUsage.localDate, day)))
     .get();
   return r?.images ?? 0;
+}
+
+export const TEACHER_PICTURES_PER_MONTH = 60;
+
+function monthImagesOf(deps: Pick<AppDeps, 'db' | 'now'>, userId: string, day: string): number {
+  return deps.db.select({ images: sql<number>`coalesce(sum(${aiConnectionUsage.images}), 0)` })
+    .from(aiConnectionUsage)
+    .where(and(eq(aiConnectionUsage.userId, userId), like(aiConnectionUsage.localDate, `${day.slice(0, 7)}-%`)))
+    .get()!.images;
 }
 
 /** Remaining picture allowance before a build asks for confirmation. Dispatch still reserves each call. */
 export function pictureAllowance(ctx: RequestContext, used: number) {
   const s = connectionSettings(ctx.db);
   const user = requireUser(ctx);
+  const day = today(ctx);
   return {
-    today: Math.max(0, s.pictureDailyLimit - todayImagesOf(ctx, user.id)),
-    month: Math.max(0, s.pictureMonthlyLimit - (s.pictureConnectionId ? monthImagesOn(ctx, s.pictureConnectionId) : 0)),
+    today: Math.max(0, s.pictureDailyLimit - todayImagesOf(ctx, user.id, day)),
+    month: Math.max(0, s.pictureMonthlyLimit - (s.pictureConnectionId ? monthImagesOn(ctx, s.pictureConnectionId, day) : 0)),
     build: Math.max(0, s.pictureBuildLimit - used),
+    ...(user.role === 'teacher' ? { teacherMonth: Math.max(0, TEACHER_PICTURES_PER_MONTH - monthImagesOf(ctx, user.id, day)) } : {}),
   };
 }
 
@@ -626,10 +639,14 @@ export interface PictureBuild {
  */
 export function reservePicturesOn(deps: Pick<AppDeps, 'db' | 'now'>, s: z.infer<typeof C.AiConnectionSettings>, connectionId: string, userId: string, count: number, build?: PictureBuild): string {
   if (!Number.isInteger(count) || count < 1) throw invalid('Reserve at least one picture', { reason: 'AI_PICTURES_COUNT' });
-  if (monthImagesOn(deps, connectionId) + count > s.pictureMonthlyLimit) throw new AppError('RATE_LIMITED', 'The month’s pictures are used up', { reason: 'AI_PICTURES_MONTH_LIMIT', limit: s.pictureMonthlyLimit });
-  if (todayImagesOf(deps, userId) + count > s.pictureDailyLimit) throw new AppError('RATE_LIMITED', 'Today’s pictures are used up', { reason: 'AI_PICTURES_DAY_LIMIT', limit: s.pictureDailyLimit });
-  if (build && build.used() + count > s.pictureBuildLimit) throw new AppError('RATE_LIMITED', 'This theme’s pictures are used up', { reason: 'AI_PICTURES_BUILD_LIMIT', limit: s.pictureBuildLimit });
   const day = today(deps);
+  if (monthImagesOn(deps, connectionId, day) + count > s.pictureMonthlyLimit) throw new AppError('RATE_LIMITED', 'The month’s pictures are used up', { reason: 'AI_PICTURES_MONTH_LIMIT', limit: s.pictureMonthlyLimit });
+  if (todayImagesOf(deps, userId, day) + count > s.pictureDailyLimit) throw new AppError('RATE_LIMITED', 'Today’s pictures are used up', { reason: 'AI_PICTURES_DAY_LIMIT', limit: s.pictureDailyLimit });
+  if (build && build.used() + count > s.pictureBuildLimit) throw new AppError('RATE_LIMITED', 'This theme’s pictures are used up', { reason: 'AI_PICTURES_BUILD_LIMIT', limit: s.pictureBuildLimit });
+  const user = deps.db.select({ role: users.role }).from(users).where(eq(users.id, userId)).get();
+  if (user?.role === 'teacher' && monthImagesOf(deps, userId, day) + count > TEACHER_PICTURES_PER_MONTH) {
+    throw new AppError('RATE_LIMITED', 'Your monthly pictures are used up', { reason: 'AI_PICTURES_TEACHER_MONTH_LIMIT', limit: TEACHER_PICTURES_PER_MONTH });
+  }
   bump(deps, connectionId, userId, { images: count }, day);
   return day;
 }

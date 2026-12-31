@@ -1,5 +1,7 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as C from '../../../../shared/contracts/themeBuilds.ts';
+import * as D from '../../../../shared/contracts/themeDesigns.ts';
+import { confirmDesign, designAvailability, designResult, registerDesignRunner, startDesign } from './design.ts';
 import { BUNDLE_LIMITS } from '../../../../shared/themePackage/bundle.ts';
 import type { AppDeps } from '../../../lib/context.ts';
 import { AppError, invalid } from '../../../lib/errors.ts';
@@ -8,21 +10,31 @@ import { hashThemeAsset } from '../../files/themePicture.ts';
 import {
   cancelBuildPictures, createThemeBuild, deleteThemeBuild, getThemeBuild, listThemeBuilds,
   makeBuildPictures, readBuildPicture, readRefusedBuildPicture, resumeThemeBuild, saveThemeBuild, startThemeBuildRunner,
-  updateBuildPicture, updateThemeBuild, uploadBuildPicture,
+  getTeacherThemeBuild, listTeacherThemeBuilds, queueBuildPictures, updateBuildPicture, updateThemeBuild, uploadBuildPicture,
 } from './service.ts';
+
+function conditional<T>(data: T, { req, reply }: { req: FastifyRequest; reply: FastifyReply }): T {
+  // The view can also change without a build write (a budget, a file after restore, or a review).
+  const etag = `"${hashThemeAsset(Buffer.from(JSON.stringify(data)))}"`;
+  reply.header('ETag', etag);
+  if (req.headers['if-none-match'] === etag) reply.code(304).send();
+  return data;
+}
 
 export function registerThemeBuildRoutes(app: FastifyInstance, deps: AppDeps) {
   const stop = startThemeBuildRunner(deps, (code, detail) => app.log.warn({ code, ...detail }, 'theme build'));
   app.addHook('onClose', stop);
+  app.addHook('onClose', registerDesignRunner(deps));
+  route(app, deps, D.adminDesignAvailability, designAvailability);
+  route(app, deps, D.teacherDesignAvailability, designAvailability);
+  route(app, deps, D.adminDesign, startDesign);
+  route(app, deps, D.teacherDesign, startDesign);
+  route(app, deps, D.adminDesignResult, (ctx, input, meta) => conditional(designResult(ctx, input), meta));
+  route(app, deps, D.teacherDesignResult, (ctx, input, meta) => conditional(designResult(ctx, input), meta));
+  route(app, deps, D.adminStartDesign, (ctx, input) => getThemeBuild(ctx, { id: confirmDesign(ctx, input) }));
+  route(app, deps, D.teacherStartDesign, (ctx, input) => getTeacherThemeBuild(ctx, { id: confirmDesign(ctx, input) }));
   route(app, deps, C.listThemeBuilds, listThemeBuilds);
-  route(app, deps, C.getThemeBuild, async (ctx, input, { req, reply }) => {
-    const build = await getThemeBuild(ctx, input);
-    // The view can also change without a build write (picture budget setting or a file absent after restore).
-    const etag = `"${hashThemeAsset(Buffer.from(JSON.stringify(build)))}"`;
-    reply.header('ETag', etag);
-    if (req.headers['if-none-match'] === etag) reply.code(304).send();
-    return build;
-  });
+  route(app, deps, C.getThemeBuild, async (ctx, input, meta) => conditional(await getThemeBuild(ctx, input), meta));
   route(app, deps, C.createThemeBuild, createThemeBuild);
   route(app, deps, C.resumeThemeBuild, resumeThemeBuild);
   route(app, deps, C.updateThemeBuild, updateThemeBuild);
@@ -31,6 +43,25 @@ export function registerThemeBuildRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, C.cancelBuildPictures, cancelBuildPictures);
   route(app, deps, C.saveThemeBuild, saveThemeBuild);
   route(app, deps, C.deleteThemeBuild, deleteThemeBuild);
+  route(app, deps, C.teacherBuilds, listTeacherThemeBuilds);
+  route(app, deps, C.teacherBuild, (ctx, input, meta) => conditional(getTeacherThemeBuild(ctx, input), meta));
+  route(app, deps, C.teacherMakeBuildPictures, (ctx, input) => {
+    queueBuildPictures(ctx, input);
+    return getTeacherThemeBuild(ctx, input);
+  });
+  route(app, deps, C.teacherCancelBuildPictures, async (ctx, input) => {
+    await cancelBuildPictures(ctx, input);
+    return getTeacherThemeBuild(ctx, input);
+  });
+  route(app, deps, C.teacherUpdateBuildPicture, async (ctx, input) => {
+    await updateBuildPicture(ctx, input);
+    return getTeacherThemeBuild(ctx, input);
+  });
+  route(app, deps, C.teacherSaveThemeBuild, async (ctx, input) => {
+    const saved = await saveThemeBuild(ctx, input);
+    return { saved: saved.theme !== null, build: getTeacherThemeBuild(ctx, input) };
+  });
+  route(app, deps, C.teacherDeleteThemeBuild, deleteThemeBuild);
   rawRoute(app, deps, C.uploadBuildPicture, async (ctx, input, { req }) => {
     let bytes: Buffer | undefined;
     const badUpload = () => invalid('Upload a single picture file', { reason: 'BUILD_PICTURE_UPLOAD' });
@@ -54,10 +85,12 @@ export function registerThemeBuildRoutes(app: FastifyInstance, deps: AppDeps) {
     reply.type('image/webp').header('X-Content-Type-Options', 'nosniff').header('Content-Security-Policy', 'sandbox').send(bytes);
     return {};
   });
-  rawRoute(app, deps, C.themeBuildPicture, (ctx, input, { reply }) => {
-    reply.header('Cache-Control', 'no-store');
-    const bytes = readBuildPicture(ctx, input);
-    reply.type('image/webp').header('X-Content-Type-Options', 'nosniff').header('Content-Security-Policy', 'sandbox').send(bytes);
-    return {};
-  });
+  for (const endpoint of [C.themeBuildPicture, C.teacherBuildPicture] as const) {
+    rawRoute(app, deps, endpoint, (ctx, input, { reply }) => {
+      reply.header('Cache-Control', 'no-store');
+      const bytes = readBuildPicture(ctx, input);
+      reply.type('image/webp').header('X-Content-Type-Options', 'nosniff').header('Content-Security-Policy', 'sandbox').send(bytes);
+      return {};
+    });
+  }
 }

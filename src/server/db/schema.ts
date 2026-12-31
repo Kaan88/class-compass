@@ -1850,6 +1850,7 @@ export const themeRevisions = sqliteTable('theme_revisions', {
   revision: integer('revision').notNull(),
   manifestJson: text('manifest_json', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
   retiredAt: integer('retired_at'),
+  returnedNote: text('returned_note'),
 }, (t) => [primaryKey({ columns: [t.themeKey, t.revision] })]);
 
 export const themeAssets = sqliteTable('theme_assets', {
@@ -1877,6 +1878,9 @@ export const themeBuilds = sqliteTable('theme_builds', {
   textsJson: text('texts_json', { mode: 'json' }).$type<BuildTexts>().notNull(),
   version: integer('version').notNull().default(1),
   savedRevision: integer('saved_revision'),
+  // Null marks an administrator build. Keep a removed teacher's id until the normal purge; the
+  // runner requires a live account. Never turn an orphan into an administrator's build.
+  ownerUserId: text('owner_user_id'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });
@@ -1920,6 +1924,18 @@ export const themeBuildJobs = sqliteTable('theme_build_jobs', {
   index('theme_build_jobs_queue_idx').on(t.state, t.seq),
   uniqueIndex('theme_build_jobs_one_making').on(t.buildId, t.picture).where(sql`${t.state} = 'making'`),
 ]);
+
+// A design has no purchase attached. Its input stays in the running process; the validated result
+// survives a reload. A restart marks interrupted designs failed instead of sending them again.
+export const themeDesigns = sqliteTable('theme_designs', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  state: text('state', { enum: ['designing', 'ready', 'failed', 'started'] }).notNull(),
+  resultJson: text('result_json', { mode: 'json' }).$type<{ pkg: ThemePackage; texts: BuildTexts; mascot: { en: string; tr: string }; adaptation: { en: string; tr: string } | null }>(),
+  startOpId: text('start_op_id'),
+  failure: text('failure'),
+  createdAt: integer('created_at').notNull(),
+}, (t) => [uniqueIndex('theme_designs_one_running').on(t.userId).where(sql`${t.state} = 'designing'`)]);
 
 // ---------------------------------------------------------------- classroom board layout (S14b)
 /**

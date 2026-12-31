@@ -6,6 +6,7 @@ import { assertAccountStillAsVerified, assertPhoneSessionProof, proofOfPhoneSess
 import { finishOAuth, startOAuth } from './oauth.ts';
 import { adminView, assertTeachersAllowed, createConnection, deleteConnection, loadManaged, ownView, setSettings, updateConnection } from './service.ts';
 import { testConnection, testPictures } from './testConnection.ts';
+import { stopTeacherPictureJobs } from '../themes/builds/service.ts';
 
 /** A test reaches the provider (and costs tokens): 20 per 15 minutes per address. */
 const TEST_LIMIT = { rateLimit: { max: 20, timeWindow: '15 minutes' } };
@@ -48,7 +49,7 @@ export function registerAiConnectionRoutes(app: FastifyInstance, deps: AppDeps) 
     PICTURE_TEST_LIMIT,
   );
   route(app, deps, C.startAiConnectionOAuth, (ctx, input) => startOAuth(ctx, input.connectionId, 'school'), OAUTH_LIMIT);
-  route(app, deps, C.setAiConnectionSettings, (ctx, input) => setSettings(ctx, input));
+  route(app, deps, C.setAiConnectionSettings, (ctx, input) => setSettings(ctx, input, stopTeacherPictureJobs));
   // Teachers: their own connections, only while allowed, visible to nobody else. Deleting one needs no proof:
   // it erases the key and only takes away.
   route(app, deps, C.ownAiConnections, (ctx) => ({ ...ownView(ctx), proof: ownProof(ctx) }));

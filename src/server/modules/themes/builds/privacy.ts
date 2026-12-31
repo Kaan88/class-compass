@@ -36,7 +36,7 @@ export function promptGuard(db: Db) {
   // as printed (so a class called "A" does not match the English article "a").
   const shortLabels = new Set(labels.map((label) => normal(label.fullName).trim()).filter((name) => [...name].length === 1));
 
-  return (texts: readonly string[], noteOnly = false) => {
+  return (texts: readonly string[], noteOnly = false, fields: readonly string[] = BUILD_TEXT_FIELDS) => {
     for (const [index, raw] of texts.entries()) {
       const value = normal(raw);
       let fullMatch = false;
@@ -48,7 +48,7 @@ export function promptGuard(db: Db) {
       });
       const classMatch = [...value.matchAll(CLASS_CODE)].some(([, digits, letter]) => codes.has(classCode(digits!, letter!)));
       if (fullMatch || shortLabel || capitalName || classMatch || PSEUDONYM.test(value)) {
-        throw invalid('Remove school, class and personal names from the picture text', { reason: 'NAME_IN_PROMPT', field: noteOnly ? 'note' : BUILD_TEXT_FIELDS[index] });
+        throw invalid('Remove school, class and personal names from the picture text', { reason: 'NAME_IN_PROMPT', field: noteOnly ? 'note' : fields[index] });
       }
     }
   };

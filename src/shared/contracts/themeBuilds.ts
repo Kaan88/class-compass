@@ -1,7 +1,7 @@
 /**
  * Theme builds (S61, D-345, D-346; THM-10): an administrator makes the pictures of a new theme slot by slot on the
  * school's picture connection, looks at them, and saves the result as a draft on Admin → Themes, where publishing
- * stays the existing human step (`publishThemeRevision`). First version: administrators only.
+ * stays the existing human step (`publishThemeRevision`). Teachers may work on their own builds (D-366).
  *
  * A build holds a recolour package (colours, frame, sounds), texts about its look, and one entry per picture.
  * Making pictures costs money: jobs are rows written before anything is sent, and a paid call is never sent twice.
@@ -9,6 +9,8 @@
 import { z } from 'zod';
 import { SHA256, type PictureManifest, type PictureRef } from '../themePackage/bundle.ts';
 import { ThemeSlug } from '../themePackage/contractParts.ts';
+import { HexColor, Sounds, Typography } from '../themePackage/schema.ts';
+import { ThemeOutlineSchema } from '../themePackage/frame.ts';
 import { PICTURE_SLOTS, SPRITE_SLOTS } from '../themePackage/slots.ts';
 import { endpoint, Empty, pii } from './define.ts';
 import { CustomThemeSummary, PackageDto, ThemeReport } from './themes.ts';
@@ -35,7 +37,7 @@ export const BUILD_TEXT_FIELDS = ['mascot', 'scene', 'style', 'note'] as const;
 export const BuildTextField = z.enum(BUILD_TEXT_FIELDS);
 export type BuildTextField = z.infer<typeof BuildTextField>;
 
-const BuildTexts = z.object({
+export const BuildTexts = z.object({
   /** Who the mascot is, e.g. "a small red fox with a blue scarf". The same words go with every pose. */
   mascot: z.string().trim().min(1).max(BUILD_TEXT_LIMITS.mascot).meta(pii('teacherText')),
   /** The place the scene shows. */
@@ -118,15 +120,16 @@ export const ThemeBuildSummary = z.object({
   updatedAt: z.number(),
 });
 export type ThemeBuildSummary = z.infer<typeof ThemeBuildSummary>;
-export const BuildPicturesLeft = z.object({ today: z.number().int().nonnegative(), month: z.number().int().nonnegative(), build: z.number().int().nonnegative() });
+export const BuildPicturesLeft = z.object({ today: z.number().int().nonnegative(), month: z.number().int().nonnegative(), build: z.number().int().nonnegative(), teacherMonth: z.number().int().nonnegative().optional() });
 export type BuildPicturesLeft = z.infer<typeof BuildPicturesLeft>;
-export const picturesAvailable = ({ today, month, build }: BuildPicturesLeft) => Math.min(today, month, build);
+export const picturesAvailable = ({ today, month, build, teacherMonth = Infinity }: BuildPicturesLeft) => Math.min(today, month, build, teacherMonth);
 export const needsIdleMascot = (picture: string) => picture !== 'mascot.idle' && (picture.startsWith('mascot.') || picture.startsWith('illustration.'));
 
 /** Pictures that are worth making for this look: a card texture is never readable on a dark theme. */
 export const pictureOffered = (picture: string, look: { scheme: 'light' | 'dark' }) => !(picture === 'texture' && look.scheme === 'dark');
 
 export const ThemeBuild = ThemeBuildSummary.extend({
+  ownerName: z.string().nullable().optional().meta(pii('staffName')),
   package: PackageDto,
   texts: BuildTexts,
   pictures: z.array(BuildPicture),
@@ -149,7 +152,7 @@ const Source = z.string().min(1).max(700_000);
 export const listThemeBuilds = endpoint({
   method: 'GET', path: '/api/admin/theme-builds', access: 'admin', input: Empty,
   output: z.object({
-    builds: z.array(ThemeBuildSummary),
+    builds: z.array(ThemeBuildSummary.extend({ ownerName: z.string().nullable().optional().meta(pii('staffName')) })),
     /** Why pictures cannot be made now (the reasons of `pictureReadiness`), or null when they can. */
     notReady: z.enum(['noConnection', 'notReady', 'notTested']).nullable(),
   }),
@@ -206,6 +209,39 @@ export const saveThemeBuild = endpoint({
   output: z.object({ theme: CustomThemeSummary.nullable(), report: ThemeReport }),
 });
 export const deleteThemeBuild = endpoint({ method: 'DELETE', path: '/api/admin/theme-builds/:id', access: 'admin', input: Id, output: z.object({ ok: z.literal(true) }) });
+
+/** Teachers get a positive list, never a raw build, package, prompt or model record. */
+export const TeacherBuildSummary = ThemeBuildSummary.pick({
+  id: true, name: true, version: true, ready: true, working: true, total: true, createdAt: true, updatedAt: true,
+}).extend({
+  review: z.discriminatedUnion('state', [
+    z.object({ state: z.enum(['making', 'waiting', 'published']) }),
+    z.object({ state: z.literal('returned'), note: z.string().max(500) }),
+  ]),
+});
+/** Enough to preview the look and sound after a reload, not a reusable theme package. */
+export const ThemeLook = z.object({
+  palette: z.array(HexColor).max(8), letters: Typography, frame: ThemeOutlineSchema.nullable(),
+  sounds: Sounds, scheme: z.enum(['light', 'dark']),
+});
+export const TeacherBuild = TeacherBuildSummary.extend({
+  look: ThemeLook,
+  pictures: z.array(BuildPicture.pick({ id: true, state: true, sha: true, failure: true, choice: true, attempts: true })),
+  used: z.number().int(),
+  left: BuildPicturesLeft,
+  maker: z.string().max(64).nullable(),
+});
+const teacherBuildPath = '/api/teacher/theme-builds' as const;
+export const teacherBuilds = endpoint({ method: 'GET', path: teacherBuildPath, access: 'teacher', input: Empty,
+  output: z.object({ builds: z.array(TeacherBuildSummary), picturesAllowed: z.boolean() }) });
+export const teacherBuild = endpoint({ method: 'GET', path: `${teacherBuildPath}/:id`, access: 'teacher', background: true, input: Id, output: TeacherBuild });
+export const teacherMakeBuildPictures = endpoint({ method: 'POST', path: `${teacherBuildPath}/:id/make`, access: 'teacher', input: makeBuildPictures.input, output: TeacherBuild });
+export const teacherCancelBuildPictures = endpoint({ method: 'POST', path: `${teacherBuildPath}/:id/cancel`, access: 'teacher', input: Id, output: TeacherBuild });
+export const teacherUpdateBuildPicture = endpoint({ method: 'PATCH', path: `${teacherBuildPath}/:id/pictures/:picture`, access: 'teacher', input: updateBuildPicture.input, output: TeacherBuild });
+export const teacherBuildPicture = endpoint({ method: 'GET', path: `${teacherBuildPath}/:id/pictures/:picture/:sha.webp`, access: 'teacher', concealImageAccess: true, input: themeBuildPicture.input, output: Empty });
+export const teacherSaveThemeBuild = endpoint({ method: 'POST', path: `${teacherBuildPath}/:id/save`, access: 'teacher',
+  input: Id.extend({ version: z.number().int() }), output: z.object({ saved: z.boolean(), build: TeacherBuild }) });
+export const teacherDeleteThemeBuild = endpoint({ method: 'DELETE', path: `${teacherBuildPath}/:id`, access: 'teacher', input: Id, output: deleteThemeBuild.output });
 
 /** The page of one build, also linked from the Assistant. */
 export const themeBuildPath = (id: string) => `/admin/themes?build=${encodeURIComponent(id)}`;

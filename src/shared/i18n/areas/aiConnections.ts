@@ -227,6 +227,7 @@ export const en = {
   'error.AI_PICTURES_NOT_TESTED': 'The picture model has not passed its picture test.',
   'error.AI_PICTURES_MONTH_LIMIT': 'This month’s pictures are used up.',
   'error.AI_PICTURES_DAY_LIMIT': 'You have made today’s pictures.',
+  'error.AI_PICTURES_TEACHER_MONTH_LIMIT': 'You have used your picture allowance for this month.',
   'error.AI_PICTURES_BUILD_LIMIT': 'This theme’s pictures are used up.',
   'error.AI_PICTURES_COUNT': 'Ask for at least one picture.',
 } as const;
@@ -451,6 +452,7 @@ export const tr: Record<keyof typeof en, string> = {
   'error.AI_PICTURES_NOT_TESTED': 'Resim modeli resim denemesinden geçmedi.',
   'error.AI_PICTURES_MONTH_LIMIT': 'Bu ayın resim hakkı doldu.',
   'error.AI_PICTURES_DAY_LIMIT': 'Bugünkü resim hakkınızı kullandınız.',
+  'error.AI_PICTURES_TEACHER_MONTH_LIMIT': 'Bu ayki resim hakkınızı kullandınız.',
   'error.AI_PICTURES_BUILD_LIMIT': 'Bu temanın resim hakkı doldu.',
   'error.AI_PICTURES_COUNT': 'En az bir resim isteyin.',
 };

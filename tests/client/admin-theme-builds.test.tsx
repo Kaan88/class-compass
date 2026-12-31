@@ -879,7 +879,7 @@ describe('Admin theme builds', () => {
       expect(admin).toContain(`**${messages['themes.import.saveDraft']}**`);
       expect(admin).toMatch(/24 (pictures|resim)/u);
       expect(admin).toMatch(/60 (pictures|resim)/u);
-      expect(teacher).toContain(lang === 'en' ? 'Teachers cannot make them in this version' : 'öğretmenler bu sürümde resim yapamaz');
+      expect(teacher).toContain(lang === 'en' ? 'The teacher page for making pictures is not available yet' : 'Öğretmenlerin resim yapabileceği ayrı tema sayfası henüz hazır değil');
     }
     expect(readFileSync('docs/ROADMAP.md', 'utf8')).toContain('- [ ] Run the joined S61/S62 fake-provider flow');
   });
