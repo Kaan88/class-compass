@@ -171,6 +171,21 @@ describe('S62 theme-build cards (THM-10)', () => {
     }]);
   });
 
+  it('THM-10: only the newest expired build shows the missing-item notice', async () => {
+    const msg = detail().messages[1]!;
+    answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({ messages: [{
+      ...msg, calls: ['old', 'new'].map((id) => ({
+        ...pendingCall, id, tool: 'theme_build_start', state: 'approved', themeFlow: true, failed: false, changes: [],
+      })),
+    }] });
+    const { ApiError } = await import('../../src/client/lib/api.ts');
+    answers['GET /api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build'] =
+      new ApiError(404, 'NOT_FOUND', 'Build gone');
+    wrap(<AssistantChatPage area="admin" search={{ chat: CHAT }} />);
+    expect(await screen.findByText('This item no longer exists.')).toBeTruthy();
+    expect(screen.getAllByTestId('assistant-theme-flow')).toHaveLength(1);
+  });
+
   it('THM-10: watches both guided builds, including a collapsed older build until its first save', async () => {
     const endpoint = '/api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build';
     const msg = detail().messages[1]!;

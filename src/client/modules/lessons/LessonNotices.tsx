@@ -38,7 +38,7 @@ import { IconClock, IconStop } from '../../ui/icons.tsx';
 import { InlineConfirmButton } from '../../ui/InlineConfirm.tsx';
 import { PinDialog } from '../../ui/PinDialog.tsx';
 import { NOTIFICATIONS_KEY } from '../notifications/Bell.tsx';
-import { fillInDay } from './EndLesson.tsx';
+import { fillInDay, skippedStepNotes } from './EndLesson.tsx';
 import { LateEndLesson } from './LateEndLesson.tsx';
 import { StillTeachingButton } from './StillTeachingButton.tsx';
 import { classLabel } from './labels.ts';
@@ -63,8 +63,11 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
     if (openLesson) return;
     return getOutbox().onSuccess((op, receipt) => {
       if (op.type !== 'lesson.end') return;
-      const partial = Boolean((receipt.result as L.LessonSummary | null)?.notApplied?.length);
-      showToast({ message: t(partial ? 'summary.partiallySaved' : 'save.saved'), kind: partial ? 'info' : 'success' });
+      const summary = receipt.result as L.LessonSummary | null;
+      const partial = Boolean(summary?.notApplied?.length);
+      const notes = skippedStepNotes(summary, t);
+      const message = [notes.other, notes.secret].filter(Boolean).join(' ') || t(partial ? 'summary.partiallySaved' : 'save.saved');
+      showToast({ message, kind: partial ? 'info' : 'success', scope: 'sensitive' });
     });
   }, [openLesson, t]);
   /** The entry that waits for the PIN: the screen was locked again when it was sent. */

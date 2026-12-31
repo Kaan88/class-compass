@@ -44,6 +44,8 @@ export interface OutboxOp {
   createdAt: number;
   /** The `seq` it was first queued under. A retry gets a new `seq` (it is sent last) but stays as old as it was made. */
   madeSeq?: number | undefined;
+  /** Refused ends resolved in this form. Stored locally, never part of a command envelope. */
+  reviewedEndIds?: readonly string[] | undefined;
 }
 
 /** When the teacher made it, by the queue's own counter (never a clock): which of two saves is the newer one. */
@@ -162,7 +164,7 @@ export const backoffDelay = (failures: number, base: number, max: number) => Mat
 
 export interface Outbox {
   /** Queue a command for the current owner. Throws when nobody is signed in. */
-  enqueue(type: string, payload: unknown, meta?: { lessonId?: string | undefined; contextId?: string | undefined }): Promise<string>;
+  enqueue(type: string, payload: unknown, meta?: Pick<OutboxOp, 'lessonId' | 'contextId' | 'reviewedEndIds'>): Promise<string>;
   /** The signed-in account changed (sign-in, sign-out, user switch). Null = nobody: nothing is sent. */
   setOwner(userId: string | null): Promise<void>;
   getOwner(): string | null;
@@ -443,6 +445,7 @@ export function createOutbox(opts: OutboxOptions): Outbox {
         payload,
         lessonId: meta.lessonId,
         contextId: meta.contextId,
+        ...(type === 'lesson.end' && meta.reviewedEndIds?.length ? { reviewedEndIds: meta.reviewedEndIds } : {}),
         clientTime: now(),
         state: 'pending',
         attempts: 0,

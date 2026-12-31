@@ -773,8 +773,10 @@ function recoverClosedEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>)
   const arrivedAt = ctx.now();
   const atArrival = { ...ctx, now: () => arrivedAt };
   const results = SecretEndStepInput.safeParse(p.steps.secretStudents);
-  const outcomes = results.success ? results.data.outcomes?.filter((o) => o.expectedRevision !== undefined) : undefined;
-  if (!outcomes?.length) return undefined;
+  const sent = results.success ? results.data.outcomes : undefined;
+  const outcomes = sent?.filter((o) => o.expectedRevision !== undefined);
+  // An explicit empty list acknowledges the saved answers. Missing or wholly unversioned lists do not.
+  if (!outcomes || (!outcomes.length && sent?.length !== 0)) return undefined;
   assertOwnsContext(ctx, l.contextId);
   assertClassWritable(ctx.db, getClass(ctx.db, l.classId));
   if (!withinFillInWindow(ctx.db, l, arrivedAt)) {
@@ -782,12 +784,14 @@ function recoverClosedEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>)
   }
   if (!ctx.session || !isPinUnlocked(ctx.session, arrivedAt)) fillInLocked();
   const key = 'secretStudents';
-  assertAnsweredStepsEnabled(disabledAnswers(ctx, l, { ...p, steps: { [key]: { outcomes } } }));
-  const step = endStepsFor(ctx.db, l.contextId, l).find((s) => s.key === key);
-  if (!step?.canApplyLate?.(atArrival, l)) {
-    throw new AppError('CONFLICT', 'An answered step is no longer available', { reason: 'END_STEP_UNAVAILABLE', step: key });
+  if (outcomes.length) {
+    assertAnsweredStepsEnabled(disabledAnswers(ctx, l, { ...p, steps: { [key]: { outcomes } } }));
+    const step = endStepsFor(ctx.db, l.contextId, l).find((s) => s.key === key);
+    if (!step?.canApplyLate?.(atArrival, l)) {
+      throw new AppError('CONFLICT', 'An answered step is no longer available', { reason: 'END_STEP_UNAVAILABLE', step: key });
+    }
+    step.apply(atArrival, l, { outcomes });
   }
-  step.apply(atArrival, l, { outcomes });
   const steps = allEndSteps();
   const notApplied = Object.entries(p.steps).filter(([k, value]) => {
     if (k === key || value == null) return false;
@@ -796,7 +800,7 @@ function recoverClosedEnd(ctx: RequestContext, l: LessonRow, p: P<'lesson.end'>)
     const parsed = other.input.safeParse(value);
     return !parsed.success || !other.hasAnswer || other.hasAnswer(parsed.data);
   }).map(([k]) => k);
-  const skippedUnversionedResults = results.success && results.data.outcomes?.length !== outcomes.length;
+  const skippedUnversionedResults = sent?.length !== outcomes.length;
   if (skippedUnversionedResults) notApplied.push(key);
   return { ...summaryOf(ctx.db, l, arrivedAt), notApplied, ...(skippedUnversionedResults ? { skippedUnversionedResults: true as const } : {}) };
 }

@@ -240,6 +240,38 @@ describe('classification (D-161)', () => {
     expect(sc.scrub('no 4711 and 4711. No: 12, 12 numara. Read 12 pages on 2026-11-12 at 10:12.', label)).toBe(`no ${NUMBER_WITHHELD} and ${NUMBER_WITHHELD}. No: ${NUMBER_WITHHELD}, ${NUMBER_WITHHELD} numara. Read 12 pages on 2026-11-12 at 10:12.`);
     expect(NAME_WITHHELD).toBe('[name]');
   });
+
+  it('DAT-4: erasure keeps ordinary lower-case words, but removes real names', () => {
+    const names = ['Can Kaya', 'Will Jones', 'May Brown', 'Elif Su', 'Deniz Ay'];
+    const scrubber = new NameScrubber(names.map((fullName, id) => ({ id: String(id), fullName, givenNames: null, familyName: null })), 'erasure');
+    const scrub = (s: string) => scrubber.scrub(s, () => null);
+    expect(scrub('How can I group 3-A? You can use pairs. We will try in May; they may too. su içtik, bir ay geçti.'))
+      .toBe('How can I group 3-A? You can use pairs. We will try in [name]; they may too. su içtik, bir ay geçti.');
+    expect(scrub('Can, Will, May, Su, Ay, cAn; can kaya; elif; canlara'))
+      .toBe("[name], [name], [name], [name], [name], [name]; [name]; [name]; [name]'lara");
+  });
+
+  it('DAT-4: erasure removes adjacent numbers on the same line across light punctuation', () => {
+    const rows = [{ id: 'a', fullName: 'Elif Kaya', givenNames: null, familyName: null, studentNumber: '123' }];
+    const scrubber = new NameScrubber(rows, 'erasure');
+    const scrub = (s: string) => scrubber.scrub(s, () => null);
+    for (const [text, expected] of [
+      ['Elif Kaya (123)', '[name] ([student no.])'],
+      ['Elif Kaya, 123', '[name], [student no.]'],
+      ['123 - Elif Kaya', '[student no.] - [name]'],
+      ['123. Elif Kaya', '[student no.]. [name]'],
+      ['| 123 | Elif Kaya |', '| [student no.] | [name] |'],
+      ['Elif Kaya\n123\nElif Kaya', '[name]\n123\n[name]'],
+      ['Elif Kaya 124, Ada 124', '[name] 124, Ada 124'],
+      ['Elif Kaya 123.45; 5.123 Elif Kaya', '[name] 123.45; 5.123 [name]'],
+      ['Elif Kaya 123:45; 10:123 Elif Kaya', '[name] 123:45; 10:123 [name]'],
+      ['Elif Kaya 123/11/09; 2026-11-123 Elif Kaya', '[name] 123/11/09; 2026-11-123 [name]'],
+    ]) expect(scrub(text!)).toBe(expected);
+    const space = ' '.repeat(100_000);
+    expect(scrub('123' + space + '- Elif Kaya')).toBe('[student no.]' + space + '- [name]');
+    expect(scrub('123' + space + '- ! Elif Kaya')).toBe('123' + space + '- ! [name]');
+    expect(new NameScrubber(rows).scrub('123 - Elif Kaya, 123', () => null)).toBe('123 - [name], 123');
+  });
 });
 
 describe('pseudonymous mode (D-161)', () => {

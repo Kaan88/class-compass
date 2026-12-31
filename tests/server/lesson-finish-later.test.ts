@@ -343,6 +343,50 @@ describe('Secret Students with Finish later (D-356; SEC-3, SEC-5, D-064, D-230)'
     expect(row(lessonId)).toEqual(closed);
   });
 
+  it('LES-3: acknowledges Use the saved answer on a closed lesson without writing', async () => {
+    const lessonId = await start({ draw: true });
+    const reveal = await send(s.teacherA, 'secret.reveal', ref(lessonId));
+    const selectionId = reveal.result.selections[0].selectionId as string;
+    const phone = new Client(env);
+    await phone.login('ayse.teacher');
+    const reflection = { rating: 3, note: 'Phone reflection' };
+    expect((await send(phone, 'lesson.end', { ...ref(lessonId), steps: {
+      secretStudents: { outcomes: [{ selectionId, expectedRevision: null, outcome: 'still_practising' }] }, reflection,
+    } })).ok).toBe(true);
+    const prior = row(lessonId);
+    const results = selections(lessonId);
+    const stale = { secretStudents: { outcomes: [{ selectionId, expectedRevision: null, outcome: 'goal_met' }] } };
+    const empty = { secretStudents: { outcomes: [] } };
+    expect(await end(lessonId, stale)).toMatchObject({ ok: false, error: { reason: 'SECRET_ANSWER_CHANGED' } });
+    expect((await send(s.teacherB, 'lesson.end', { ...ref(lessonId), steps: empty })).ok).toBe(false);
+    await lock();
+    expect(await end(lessonId, empty)).toMatchObject({ ok: false, error: { reason: 'LESSON_FILL_IN_LOCKED' } });
+    await unlock();
+    const opId = v7();
+    expect(await end(lessonId, empty, { opId })).toMatchObject({ ok: true, result: { notApplied: [] } });
+    expect(await end(lessonId, empty, { opId })).toMatchObject({ ok: true, replayed: true, result: { notApplied: [] } });
+    expect(await end(lessonId, { ...empty, reflection: { rating: 1 } })).toMatchObject({ ok: true, result: { notApplied: ['reflection'] } });
+    expect(await end(lessonId, { secretStudents: {} })).toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
+    expect(await end(lessonId, { secretStudents: { outcomes: [{ selectionId, outcome: 'goal_met' }] } }))
+      .toMatchObject({ ok: false, error: { reason: 'LESSON_ENDED' } });
+    expect(row(lessonId)).toEqual(prior);
+    expect(selections(lessonId)).toEqual(results);
+    env.clock.t = Date.parse('2026-11-11T07:00:00Z');
+    await s.teacherA.login('ayse.teacher');
+    expect(await end(lessonId, empty)).toMatchObject({ ok: false, error: { reason: 'LESSON_FILL_IN_CLOSED' } });
+  });
+
+  it('LES-3: the read-only Well done step is not named as an unsaved answer', async () => {
+    const lessonId = await start({ draw: true });
+    const reveal = await send(s.teacherA, 'secret.reveal', ref(lessonId));
+    const selectionId = reveal.result.selections[0].selectionId as string;
+    await end(lessonId, { reflection: { rating: 4 } });
+    expect(await end(lessonId, {
+      achievementsWellDone: {},
+      secretStudents: { outcomes: [{ selectionId, expectedRevision: null, outcome: 'goal_met' }] },
+    })).toMatchObject({ ok: true, result: { notApplied: [] } });
+  });
+
   it('refuses a stale offline answer whole even though the teacher part is still waiting (BC1)', async () => {
     const lessonId = await start({ draw: true });
     const chosen = await send(s.teacherA, 'secret.reveal', ref(lessonId));

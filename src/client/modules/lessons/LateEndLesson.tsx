@@ -71,8 +71,9 @@ export function LateEndLesson({
   // answers, so saving here never replaces them by an empty form (D-356). Taken until the teacher's first press.
   const { rejected } = useOutboxStatus();
   const touched = useRef(false);
-  const kept = useRef<{ key: string; draft: EndDraft | null; refusal: EndRefusal | null }>({
+  const kept = useRef<{ key: string; ids: string[]; draft: EndDraft | null; refusal: EndRefusal | null }>({
     key: "",
+    ids: [],
     draft: null,
     refusal: null,
   });
@@ -83,6 +84,7 @@ export function LateEndLesson({
     const failed = ends.find((op) => op.opId === reopenOpId) ?? ends.at(-1);
     kept.current = {
       key: ends.map((o) => o.opId).join(" "),
+      ids: ends.map((o) => o.opId),
       draft: draftOfEnds(ends.map((o) => o.payload)),
       refusal: keptEndRefusal(failed),
     };
@@ -106,7 +108,7 @@ export function LateEndLesson({
       },
       (err: unknown) => {
         if (!live) return;
-        setRefused({ ...endRefusal(err), later: queued.later });
+        setRefused({ ...endRefusal(err), opId: queued.opId, later: queued.later });
         setQueued(null);
       },
     );
@@ -206,6 +208,7 @@ export function LateEndLesson({
           live={d.state.lesson.status === "active"}
           teacherRecovery={d.state.lesson.status === "active"}
           initialRefusal={refused ?? kept.current.refusal}
+          restoredEnds={kept.current.ids}
           late={d.endedAt === null ? undefined : {
             notAvailable: d.notAvailable,
             endedAt: d.endedAt,

@@ -133,9 +133,13 @@ export class NameScrubber {
     this.re = keys.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${keys.join('|')})(${suffix})?(?![\\p{L}\\p{N}])`, 'gu') : null;
     if (this.erasure && this.numbers.size) {
       const numbers = [...this.numbers].filter((n) => /^\p{N}+$/u.test(n)).map(escapeRe).join('|');
+      // Horizontal space and at most one separator. Anchor to the name edge, and never take
+      // a piece of a date, time or decimal. Neither separator can consume digits or a line break.
+      const h = '[\\p{Zs}\\t]';
+      const gap = (punctuation: string) => `(?:${h}+|${h}*[${punctuation}]${h}*)`;
       if (numbers) this.adjacentNumber = {
-        before: new RegExp(`(?<![\\p{L}\\p{N}]|\\p{N}[-./:,])(?:${numbers})(\\s+)$`, 'u'),
-        after: new RegExp(`^(\\s+)(?:${numbers})(?![\\p{L}\\p{N}]|[-./:,]\\p{N})`, 'u'),
+        before: new RegExp(`(?<![\\p{L}\\p{N}]|\\p{N}[-./:,])(?:${numbers})(${gap('|.-')})(?![\\s\\S])`, 'u'),
+        after: new RegExp(`^(${gap(',|(')})(?:${numbers})(?![\\p{L}\\p{N}]|[-./:,]\\p{N})`, 'u'),
       };
     }
   }
@@ -154,7 +158,14 @@ export class NameScrubber {
       const first = src[m.index]!;
       const lower = first === first.toLocaleLowerCase('tr-TR') && first !== first.toLocaleUpperCase('tr-TR');
       const suffix = m[2] ? src.slice(m.index + m[1]!.length, m.index + m[0].length) : '';
-      if (!this.erasure && !e.full && lower && (suffix || COMMON_WORD_NAMES.has(m[1]!))) continue;
+      if (!e.full && lower) {
+        const common = COMMON_WORD_NAMES.has(m[1]!);
+        if (!this.erasure && (suffix || common)) continue;
+        if (this.erasure && !suffix && common) {
+          const word = src.slice(m.index, m.index + m[1]!.length);
+          if (word === word.toLocaleLowerCase('tr-TR')) continue;
+        }
+      }
       const one = e.ids.size === 1 ? [...e.ids][0]! : null;
       const replacement = (e.full && one ? label(one) : null) ?? NAME_WITHHELD;
       const prefix = src.slice(last, m.index);

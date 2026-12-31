@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import type { z } from "zod";
 import * as C from "../../../shared/contracts/assistantChat.ts";
-import { call } from "../../lib/api.ts";
+import { ApiError, call } from "../../lib/api.ts";
 import { errorText } from "../../lib/errors.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Button, buttonClass } from "../../ui/Button.tsx";
@@ -87,10 +87,11 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
   const fallback = data?.saveWithFallback;
   const step = !data || data.mascot !== "ready" && !data.image ? "stepMascot"
     : data.save !== "waiting" ? "stepSave" : "stepOther";
+  const gone = q.error instanceof ApiError && q.error.status === 404;
   // Older completed builds already have a link on their original card. Keep any save warnings.
-  if (saved && !latest && !data.saveWarnings.length) return null;
+  if (!latest && (gone || (saved && !data.saveWarnings.length))) return null;
   return (
-    <details open={newest || saved && latest} className="cc-assistant__waiting" data-testid="assistant-theme-flow">
+    <details open={newest || latest && (saved || gone)} className="cc-assistant__waiting" data-testid="assistant-theme-flow">
       <summary>{name}</summary>
       <section className="cc-stack">
       <h3 className="cc-h3" ref={heading} tabIndex={-1}>{t(`assistantChat.flow.${step}`)}</h3>

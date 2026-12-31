@@ -620,6 +620,67 @@ describe('command outbox', () => {
     expect(await box.all()).toEqual([]);
   });
 
+  it.each(['use saved', 'omit', 'clear note', 'untick goal', 'partial'] as const)(
+    'LES-4: a reviewed end settles only its named, same-account, same-lesson refusals (%s)', async (choice) => {
+      let online = true;
+      const server = new FakeServer();
+      const dbName = `test-reviewed-end-${++n}`;
+      const send: OutboxOptions['send'] = async (cmds, asUser) => {
+        for (const cmd of cmds) expect(cmd).not.toHaveProperty('reviewedEndIds');
+        return (await server.send(cmds, asUser)).map((r) => !r.ok || choice === 'untick goal' ? r : {
+          ...r, result: { notApplied: choice === 'partial' ? ['secretStudents'] : [] },
+        });
+      };
+      const open = (owner = 'teacher-a') => make(server, { dbName, owner, settles: lessonInvalidation.settles!, isOnline: () => online, send });
+      let box = open();
+      await box.start();
+      server.reject.add('lesson.end');
+      const meta = { lessonId: 'L1', contextId: 'C1' };
+      const secretStudents = { outcomes: [{ selectionId: 's1', expectedRevision: null, outcome: 'goal_met' }] };
+      const oldSteps = choice === 'clear note' ? { reflection: { rating: 4, note: 'Typed note' } }
+        : choice === 'untick goal' ? { lessonGoal: { outcome: 'reached' } } : { secretStudents };
+      const nextSteps = choice === 'clear note' ? { reflection: { rating: 4, note: null } }
+        : choice === 'untick goal' ? { lessonGoal: { outcome: null } }
+        : choice === 'omit' ? {} : { secretStudents: { outcomes: [] } };
+      const park = async (steps: unknown, where = meta) => {
+        const id = await box.enqueue('lesson.end', { steps }, where);
+        await box.flush();
+        return id;
+      };
+      const unseen = await park({ assistantThanks: { thanked: true } });
+      const shown = await park(oldSteps);
+      const otherLesson = await park(oldSteps, { ...meta, lessonId: 'L2' });
+      await box.setOwner('teacher-b');
+      server.actor = 'teacher-b';
+      const otherAccount = await park(oldSteps);
+      server.actor = 'teacher-a';
+      await box.setOwner('teacher-a');
+      online = false;
+      const queued = await box.enqueue('lesson.end', { steps: nextSteps }, {
+        ...meta, reviewedEndIds: [shown, otherLesson, otherAccount],
+      });
+      await box.flush();
+      box.close();
+
+      // The sender after a reload (or in another tab) uses the persisted metadata even on a replay.
+      server.reject.clear();
+      server.loseResponses = 1;
+      online = true;
+      box = open();
+      await box.start();
+      expect(box.getStatus().rejected.map((o) => o.opId)).toContain(shown);
+      box.close();
+      box = open();
+      const accepted = vi.fn();
+      box.onSuccess(accepted);
+      await box.start();
+      expect(accepted).toHaveBeenCalledWith(expect.objectContaining({ opId: queued }), expect.objectContaining({ ok: true, replayed: true }));
+      expect((await box.all()).map((o) => o.opId)).toEqual(
+        choice === 'partial' ? [unseen, shown, otherLesson, otherAccount] : [unseen, otherLesson, otherAccount],
+      );
+    },
+  );
+
   it('a save refused because the teacher area was locked can be sent again, but only after unlocking (D-356)', () => {
     const op = (reason: string) => ({ opId: 'op-1', type: 'lesson.end', payload: {}, state: 'rejected', error: { code: 'CONFLICT', message: 'x', reason } }) as unknown as Parameters<typeof isRetryable>[0];
     expect([isRetryable(op('LESSON_FILL_IN_LOCKED')), needsUnlock(op('LESSON_FILL_IN_LOCKED'))]).toEqual([true, true]);

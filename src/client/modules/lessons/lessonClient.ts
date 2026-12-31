@@ -179,10 +179,10 @@ export function useLessonGroups(contextId: string, roster: readonly { id: string
 /** Refresh what a lesson command touches once the server accepted it. */
 const refreshFor = (contextId: string | undefined): QueryKey[] =>
   contextId ? [lessonKey(contextId), ['classroom', 'roster', contextId], activeLessonsKey] : [['classroom', 'lesson'], ['classroom', 'roster'], activeLessonsKey];
-const endStepsOf = (payload: unknown) => (payload as { steps?: Record<string, unknown> } | null)?.steps;
+export const endStepsOf = (payload: unknown) => (payload as { steps?: Record<string, unknown> } | null)?.steps;
 
 /** An answer must be carried again, not just the key of the step. Keep unknown or invalid values for review. */
-function coversEndStep(key: string, old: unknown, next: unknown): boolean {
+export function coversEndStep(key: string, old: unknown, next: unknown): boolean {
   if (old == null) return true;
   if (key === 'reflection') {
     const a = L.ReflectionStepInput.safeParse(old);
@@ -210,13 +210,14 @@ function coversEndStep(key: string, old: unknown, next: unknown): boolean {
   return false;
 }
 
-/** A newer end may replace an older refused one only if it carries all its answers, including after a partial receipt. */
+/** A complete receipt also settles explicit choices made about a refused draft. Other receipts need to carry the answers. */
 const answersLesson: NonNullable<CommandInvalidation['settles']> = (op, old, receipt) => {
   if (op.type !== 'lesson.end') return false;
   const before = endStepsOf(old.payload);
   const next = endStepsOf(op.payload);
   if (!before || !next) return false;
-  const skipped = (receipt?.result as { notApplied?: unknown } | undefined)?.notApplied;
+  const skipped = (receipt?.result as { notApplied?: unknown } | null | undefined)?.notApplied;
+  if (receipt?.ok && (skipped === undefined || (Array.isArray(skipped) && skipped.length === 0)) && op.reviewedEndIds?.includes(old.opId)) return true;
   return Object.entries(before).every(([key, value]) =>
     coversEndStep(key, value, Array.isArray(skipped) && skipped.includes(key) ? undefined : next[key]));
 };
@@ -248,10 +249,10 @@ export function patchRoster(contextId: string, lessonId: string | null, fn: (s: 
  * Queue a lesson command for this device's account (D-039). contextId/lessonId travel in the
  * envelope too, so the server can refuse anything aimed at another lesson (LES-4).
  */
-export async function sendLessonCommand<T extends LessonCommandType>(type: T, payload: LessonCommandPayload<T>): Promise<string> {
+export async function sendLessonCommand<T extends LessonCommandType>(type: T, payload: LessonCommandPayload<T>, reviewedEndIds?: readonly string[]): Promise<string> {
   const p = payload as { contextId: string; lessonId?: string };
   // Queued before anything is awaited, so it counts as pending at once (see sendCounterCommand).
-  const queued = getOutbox().enqueue(type, payload, { contextId: p.contextId, lessonId: p.lessonId });
+  const queued = getOutbox().enqueue(type, payload, { contextId: p.contextId, lessonId: p.lessonId, reviewedEndIds });
   await queryClient.cancelQueries({ queryKey: lessonKey(p.contextId) });
   return queued;
 }

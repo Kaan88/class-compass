@@ -29,7 +29,7 @@ import { useOutboxStatus } from '../lib/outbox-client.ts';
 import { useMe } from '../lib/session.ts';
 import { LessonBoard } from '../modules/lessons/board/Board.tsx';
 import { classLabel } from '../modules/lessons/labels.ts';
-import { EndLessonFlow, LessonSummaryView, QueuedEndCard, refusedEndsOnDisplay, type EndDraft, type EndPart, type EndRefusal } from '../modules/lessons/EndLesson.tsx';
+import { EndLessonFlow, hasEarlierRefusedEnd, LessonSummaryView, QueuedEndCard, refusedEndsOnDisplay, type EndDraft, type EndPart, type EndRefusal } from '../modules/lessons/EndLesson.tsx';
 import { QueuedCancelCard } from '../modules/lessons/CancelLesson.tsx';
 import { OverdueNote } from '../modules/lessons/OverdueNote.tsx';
 import { endRemoveWords, serverNow, useActiveLessons, useLessonState, useQueuedCancel, useQueuedEnd, useQueuedStart, useServerOffset } from '../modules/lessons/lessonClient.ts';
@@ -311,7 +311,8 @@ function ClassroomScreen({
           attendanceOn={Boolean(lessonQ.data && lessonQ.data.data.attendanceStamp !== 'off')}
           draft={mode.draft}
           initialRefusal={mode.initialRefusal}
-          keptInTeacherMenu={outbox.rejected.some((op) => op.type === 'lesson.end' && op.contextId === contextId && op.lessonId === shown.id && !mode.restored.includes(op.opId))}
+          restoredEnds={mode.restored}
+          keptInTeacherMenu={hasEarlierRefusedEnd(outbox.rejected, contextId, shown.id)}
           onDraft={(fn) => updateMode(contextId, (m) => (m.kind === 'ending' && m.lessonId === shown.id ? { ...m, draft: fn(m.draft) } : m))}
           part={mode.part}
           onPart={(part) => updateMode(contextId, (m) => (m.kind === 'ending' && m.lessonId === shown.id ? { ...m, part } : m))}

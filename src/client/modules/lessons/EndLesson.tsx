@@ -36,7 +36,7 @@ import { CancelLessonRow, CancelledElsewhereCard } from './CancelLesson.tsx';
 import { classLabel } from './labels.ts';
 import { ThemeIllustration } from '../../ui/Mascot.tsx';
 import { playEvent } from '../../themes/index.tsx';
-import { awaitCommand, awaitOrQueued, sendKeepAlive, sendLessonCommand, useLessonState } from './lessonClient.ts';
+import { awaitCommand, awaitOrQueued, coversEndStep, endStepsOf, sendKeepAlive, sendLessonCommand, useLessonState } from './lessonClient.ts';
 import { exitLessonFullscreen, useLessonPrefs } from './fullscreen.tsx';
 import { endPieces, endStepUis, type ClassroomContext } from '../registry.ts';
 import type { EndStepUi } from '../types.ts';
@@ -143,13 +143,17 @@ export const endsOfThisVisit = new Set<string>();
 /** Where End Lesson is (D-356): the class part, the cover between the parts, the teacher part. */
 export type EndPart = 'class' | 'cover' | 'teacher';
 
-export type EndRefusal = { reason: string; step?: string | undefined; later?: boolean | undefined };
+export type EndRefusal = { reason: string; opId?: string | undefined; step?: string | undefined; later?: boolean | undefined };
 export const wasFinishLater = (payload: unknown) => (payload as { steps?: EndDraft } | null)?.steps?.reflection === null;
 
 export function keptEndRefusal(op: OutboxOp | undefined): EndRefusal | null {
   return op && needsEndReview(op) && op.error?.reason
-    ? { reason: op.error.reason, step: op.error.step, later: wasFinishLater(op.payload) }
+    ? { opId: op.opId, reason: op.error.reason, step: op.error.step, later: wasFinishLater(op.payload) }
     : null;
+}
+
+export function hasEarlierRefusedEnd(rejected: readonly OutboxOp[], contextId: string, lessonId: string) {
+  return rejected.some((op) => op.type === 'lesson.end' && op.contextId === contextId && op.lessonId === lessonId && !endsOfThisVisit.has(op.opId));
 }
 
 /** Refused drafts are private to this visit on the display; older entries are recoverable in the teacher menu. */
@@ -179,6 +183,7 @@ export function EndLessonFlow({
   late,
   teacherRecovery = false,
   initialRefusal,
+  restoredEnds = [],
   keptInTeacherMenu = false,
   part: startPart,
   onPart,
@@ -213,6 +218,8 @@ export function EndLessonFlow({
   /** A refused end reopened in the teacher menu for a lesson that is still running. */
   teacherRecovery?: boolean;
   initialRefusal?: EndRefusal | null | undefined;
+  /** Refused saves used to fill this form, not every save for the lesson. */
+  restoredEnds?: readonly string[];
   keptInTeacherMenu?: boolean;
   /** The part this class was at (kept by the classroom page like the draft, LES-4); absent = the first one. */
   part?: EndPart | undefined;
@@ -236,6 +243,26 @@ export function EndLessonFlow({
   /** Why the last save was refused (the server's reason, or another failure's message). */
   const [refused, setRefused] = useState<EndRefusal | null>(initialRefusal ?? null);
   const [reviewAttempt, setReviewAttempt] = useState(0);
+  const decisions = useRef(new Map<string, Map<string, 'edited' | 'omitted'>>());
+  const reviewSources = () => getOutbox().getStatus().rejected.filter((op) =>
+    op.type === 'lesson.end' && op.lessonId === lesson.id && op.contextId === context.id &&
+    (restoredEnds.includes(op.opId) || op.opId === refused?.opId || decisions.current.has(op.opId)));
+  const rememberDecision = (key: string, decision: 'edited' | 'omitted') => {
+    // Use the same source as the merged draft: the newest row that answered this step. Never
+    // credit an older row just because a later edit happens to match what it contained.
+    const ui = endStepUis([key])[0];
+    if (!ui) return;
+    const source = reviewSources().sort((a, b) => madeOrder(b) - madeOrder(a)).find((op) =>
+      (restoredEnds.includes(op.opId) || op.opId === refused?.opId) && answered(ui, draftOfEnd(op.payload)[key]));
+    const compare = (value: unknown) => {
+      const note = key === 'reflection' ? (value as ReflectionValue | undefined)?.note : undefined;
+      return JSON.stringify(typeof note === 'string' ? { ...(value as ReflectionValue), note: note.trim() } : value);
+    };
+    if (!source || compare(draftOfEnd(source.payload)[key]) !== compare(values[key])) return;
+    const keys = decisions.current.get(source.opId) ?? new Map<string, 'edited' | 'omitted'>();
+    keys.set(key, decision);
+    decisions.current.set(source.opId, keys);
+  };
   const [pinOpen, setPinOpen] = useState(false);
   /** "Cancel this lesson" is on its way (D-360). */
   const [cancelling, setCancelling] = useState(false);
@@ -310,12 +337,26 @@ export function EndLessonFlow({
     setRefused(null);
     playEvent('lessonEnd');
     const steps = { ...values };
-    if (omit) delete steps[omit];
+    if (omit) {
+      rememberDecision(omit, 'omitted');
+      delete steps[omit];
+    }
     const r = steps.reflection as ReflectionValue | undefined;
     if (r) steps.reflection = { rating: r.rating, note: r.note.trim() ? r.note.trim() : null };
     if (later) for (const u of teacherOnly) steps[u.key] = null;
+    // All other answers in a reviewed row must still be carried. A hidden step or one left for
+    // later is not a decision to discard it, unless the teacher confirmed the omission.
+    const reviewedEndIds = reviewSources().filter((op) => {
+      const decided = decisions.current.get(op.opId);
+      const before = endStepsOf(op.payload);
+      return decided && before && Object.entries(before).every(([key, old]) =>
+        coversEndStep(key, old, steps[key]) || decided.get(key) === 'omitted' ||
+        (decided.get(key) === 'edited' && steps[key] != null &&
+          uis.some((u) => u.key === key) && !late?.notAvailable.includes(key)));
+    }).map((op) => op.opId);
+    let opId: string | undefined;
     try {
-      const opId = await sendLessonCommand('lesson.end', { contextId: context.id, lessonId: lesson.id, steps, ...(late || teacherRecovery ? { fillIn: true } : {}) });
+      opId = await sendLessonCommand('lesson.end', { contextId: context.id, lessonId: lesson.id, steps, ...(late || teacherRecovery ? { fillIn: true } : {}) }, reviewedEndIds);
       // Only remove the confirmed omission from the on-page draft after the replacement is durable.
       if (omit) setValues((v) => Object.fromEntries(Object.entries(v).filter(([key]) => key !== omit)));
       endsOfThisVisit.add(opId);
@@ -333,7 +374,7 @@ export function EndLessonFlow({
     } catch (err) {
       const next = endRefusal(err);
       if (next.reason === 'SECRET_ANSWER_CHANGED') setReviewAttempt((n) => n + 1);
-      setRefused({ ...next, later });
+      setRefused({ ...next, opId, later });
       setBusy(false);
     }
   };
@@ -450,7 +491,7 @@ export function EndLessonFlow({
             <IconLock />
             {t('lesson.cover.continue')}
           </Button>
-          {teacherStarted || reviewing || unavailable ? null : (
+          {teacherStarted || reviewing || (unavailable && !refusedLater) ? null : (
             <Button size="big" onPress={() => void finish(true)} isDisabled={locked} aria-describedby="cc-end-later">
               <IconClock />
               {t('lesson.cover.later')}
@@ -506,7 +547,10 @@ export function EndLessonFlow({
               {t('summary.notApplied', { steps: t(title) })}
             </p>
           ) : (
-            <Component lesson={lesson} value={values[key]} reviewAnswers={part === 'teacher' && reviewing ? reviewAttempt : undefined} onChange={(v) => setValues((s) => ({ ...s, [key]: v }))} />
+            <Component lesson={lesson} value={values[key]} reviewAnswers={part === 'teacher' && reviewing ? reviewAttempt : undefined} onChange={(v) => {
+              rememberDecision(key, 'edited');
+              setValues((s) => ({ ...s, [key]: v }));
+            }} />
           )}
         </section>
       ))}
@@ -667,6 +711,16 @@ export const teacherSummaryKey = (lessonId: string) => ['sensitive', 'lessonSumm
 /** The state of the teacher part as words with an icon. An older server sends none: it knew only saved ends. */
 const TEACHER_PART_ICON = { saved: IconCheck, waiting: IconClock, closed: IconStop } as const;
 
+/** Teacher-only receipt text, shared by the summary and the teacher menu's retry notice. */
+export function skippedStepNotes(summary: Pick<LessonSummary, 'notApplied' | 'skippedUnversionedResults'> | null | undefined, t: ReturnType<typeof useI18n>['t']) {
+  const steps = endStepUis(summary?.notApplied?.filter((k) => k !== 'secretStudents') ?? []).map((u) => t(u.title)).join(', ');
+  return {
+    other: steps ? t('summary.notApplied', { steps }) : null,
+    secret: summary?.notApplied?.includes('secretStudents')
+      ? t(summary.skippedUnversionedResults ? 'summary.secretUnversionedNotSaved' : 'summary.secretNotSaved') : null,
+  };
+}
+
 export function LessonSummaryView({
   lessonId,
   timezone,
@@ -689,6 +743,10 @@ export function LessonSummaryView({
   const s: LessonSummary | undefined = q.data && { ...q.data, ...(initial?.notApplied ? { notApplied: initial.notApplied } : {}) };
   const reflection: TeacherLessonSummary['reflection'] = (audience === 'teacher' && own.data?.reflection) || null;
   const partial = Boolean(initial?.notApplied?.length || s?.notApplied?.length);
+  const notes = audience === 'teacher' && s ? skippedStepNotes({
+    notApplied: s.notApplied,
+    ...((initial && 'skippedUnversionedResults' in initial && initial.skippedUnversionedResults) ? { skippedUnversionedResults: true as const } : {}),
+  }, t) : null;
   const partState = audience === 'class' && s && !s.autoEnded && s.teacherPart !== null ? (s.teacherPart ?? 'saved') : null;
   const PartIcon = partState ? TEACHER_PART_ICON[partState] : null;
   return (
@@ -708,18 +766,18 @@ export function LessonSummaryView({
           <span>{t('summary.partiallySaved')}</span>
         </p>
       ) : null}
-      {audience === 'teacher' && s?.notApplied?.filter((k) => k !== 'secretStudents').length ? (
+      {notes?.other ? (
         // S37 (D-218): a late End Lesson saved everything it could; these steps could not be saved any more.
         <p className="cc-offline-note" role="status" data-testid="summary-not-applied">
           <IconClock />
-          <span>{t('summary.notApplied', { steps: endStepUis(s.notApplied.filter((k) => k !== 'secretStudents')).map((u) => t(u.title)).join(', ') })}</span>
+          <span>{notes.other}</span>
         </p>
       ) : null}
-      {audience === 'teacher' && s?.notApplied?.includes('secretStudents') ? (
+      {notes?.secret ? (
         // S42 second review (D-230): the Secret Student results of a late End Lesson are saved only while this screen is unlocked and the time is open (a delayed end of the board, or one that arrived after the deadline).
         <p className="cc-offline-note" role="status" data-testid="summary-secret-not-saved">
           <IconClock />
-          <span>{t(initial && 'skippedUnversionedResults' in initial && initial.skippedUnversionedResults ? 'summary.secretUnversionedNotSaved' : 'summary.secretNotSaved')}</span>
+          <span>{notes.secret}</span>
         </p>
       ) : null}
       {s ? (

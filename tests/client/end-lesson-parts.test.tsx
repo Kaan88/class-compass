@@ -10,9 +10,11 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import 'fake-indexeddb/auto';
+import { v7 } from 'uuid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OutboxOp } from '../../src/client/lib/outbox.ts';
+import { createOutbox, type Outbox, type OutboxOp } from '../../src/client/lib/outbox.ts';
 import type { LessonState, LessonSummary, TeacherLessonSummary } from '../../src/shared/contracts/lessons.ts';
 import { en, tr } from '../messages.ts';
 
@@ -31,9 +33,11 @@ const retried: string[] = [];
 const dismissed: string[] = [];
 const status = { pending: 0, sending: false, online: false, authPaused: false, rejected: [] as Array<{ opId: string; type?: string; lessonId?: string; contextId?: string; payload?: unknown; error: { code: string; reason: string; step?: string } }>, otherAccounts: 0, lastSavedAt: null, retryAt: null, failures: 0 };
 const listeners = new Set<() => void>();
+let realBox: Outbox | undefined;
+const successListeners = new Set<(op: OutboxOp, receipt: import('../../src/shared/contracts/commands.ts').CommandResult) => void>();
 vi.mock('../../src/client/lib/outbox-client.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/outbox-client.ts')>()),
-  getOutbox: () => ({
+  getOutbox: () => realBox ?? ({
     enqueue: (type: string, payload: unknown) => {
       queued.push({ type, payload });
       return Promise.resolve(`op-${queued.length}`);
@@ -43,7 +47,10 @@ vi.mock('../../src/client/lib/outbox-client.ts', async (importOriginal) => ({
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
-    onSuccess: () => () => {},
+    onSuccess: (fn: typeof successListeners extends Set<infer F> ? F : never) => {
+      successListeners.add(fn);
+      return () => successListeners.delete(fn);
+    },
     retry: (opId: string) => {
       retried.push(opId);
       return Promise.resolve(`${opId}-again`);
@@ -53,26 +60,31 @@ vi.mock('../../src/client/lib/outbox-client.ts', async (importOriginal) => ({
       return Promise.resolve();
     },
   }),
-  useOutboxStatus: () => status,
+  useOutboxStatus: () => useSyncExternalStore(
+    (fn) => realBox ? realBox.subscribe(fn) : () => {},
+    () => realBox?.getStatus() ?? status,
+  ),
 }));
 vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/lib/api.ts')>()),
   call: (ep: { path: string }) => {
     calls.push(ep.path);
-    return Promise.resolve(replies.get(ep.path) ?? { ok: true });
+    const reply = replies.get(ep.path);
+    return Promise.resolve(typeof reply === 'function' ? reply() : reply ?? { ok: true });
   },
 }));
 
 const { queryClient } = await import('../../src/client/lib/queryClient.ts');
 const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
 const { purgeSensitive } = await import('../../src/client/lib/queryClient.ts');
-const { EndLessonFlow, LessonSummaryView, teacherSummaryKey, endsOfThisVisit, refusedEndsOnDisplay } = await import('../../src/client/modules/lessons/EndLesson.tsx');
+const { EndLessonFlow, hasEarlierRefusedEnd, LessonSummaryView, teacherSummaryKey, endsOfThisVisit, refusedEndsOnDisplay } = await import('../../src/client/modules/lessons/EndLesson.tsx');
 const { PRESS_GUARD_MS } = await import('../../src/client/ui/usePressGuard.ts');
 type Draft = import('../../src/client/modules/lessons/EndLesson.tsx').EndDraft;
 type Part = import('../../src/client/modules/lessons/EndLesson.tsx').EndPart;
 const { LateEndLesson, lessonFillInKey } = await import('../../src/client/modules/lessons/LateEndLesson.tsx');
 const { LessonNotices, LESSON_NOTICES_KEY } = await import('../../src/client/modules/lessons/LessonNotices.tsx');
-const { lessonKey } = await import('../../src/client/modules/lessons/lessonClient.ts');
+const { lessonKey, lessonInvalidation } = await import('../../src/client/modules/lessons/lessonClient.ts');
+const { useToasts, clearSensitiveToasts } = await import('../../src/client/lib/toast.ts');
 const { OutboxAttentionTray, OutboxLockedNote } = await import('../../src/client/ui/Feedback.tsx');
 const { secretFillInKey, secretKey } = await import('../../src/client/modules/secret/SecretPanel.tsx');
 
@@ -141,8 +153,146 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  successListeners.clear();
+  clearSensitiveToasts();
   queryClient.clear();
   vi.restoreAllMocks();
+});
+
+it.each(['display', 'teacher menu'] as const)('LES-3/4: Use the saved answer after the phone closed the lesson clears Needs attention (%s)', async (where) => {
+  const { Client, makeEnv } = await import('../helpers.ts');
+  const { addStudent, buildSchool, ok } = await import('../school-fixture.ts');
+  const env = await makeEnv();
+  try {
+    const s = await buildSchool(env);
+    await addStudent(s.teacherA, s.c3a.id, { fullName: 'Ece Deniz Kaya' });
+    const contextId = s.ctxA.id as string;
+    const phone = new Client(env);
+    await phone.login('ayse.teacher');
+    const command = async (client: InstanceType<typeof Client>, type: string, params: object) => {
+      const body = await ok(client.post('/api/commands', { commands: [{ type, opId: v7(), payload: { contextId, ...params } }] }));
+      expect(body.results[0]).toMatchObject({ ok: true });
+      return body.results[0].result;
+    };
+    const { lessonId } = await command(s.teacherA, 'lesson.start', { othersPresent: true });
+    await command(s.teacherA, 'secret.draw', { lessonId });
+    const revealed = await command(s.teacherA, 'secret.reveal', { lessonId });
+    const { selectionId } = revealed.selections[0];
+    const boardPath = `/api/classroom/lessons/${lessonId}/secret`;
+    const before = await ok(s.teacherA.get(boardPath));
+    const note = 'Saved on phone';
+    await command(phone, 'lesson.end', { lessonId, steps: { reflection: { rating: null }, secretStudents: {
+      outcomes: [{ selectionId, expectedRevision: null, outcome: 'still_practising', note }],
+    } } });
+    const { ApiError } = await import('../../src/client/lib/api.ts');
+    replies.set('/api/classroom/lessons/:lessonId/secret', async () => {
+      const res = await s.teacherA.get(boardPath);
+      if (res.status === 404) throw new ApiError(404, 'NOT_FOUND', '');
+      return res.body;
+    });
+    const reviewPath = `/api/teacher/lessons/${lessonId}/fill-in/secret?reopen=true`;
+    replies.set('/api/teacher/lessons/:lessonId/fill-in/secret', () => ok(s.teacherA.get(reviewPath)));
+    realBox = createOutbox({
+      dbName: `end-display-real-queue-${where}`, owner: s.ayse.id, events: null, isOnline: () => true, now: env.clock.now,
+      settles: lessonInvalidation.settles!,
+      send: async (commands, asUser) => (await ok(s.teacherA.post('/api/commands', { commands, asUser }))).results,
+    });
+    const accepted = vi.fn();
+    realBox.onSuccess(accepted);
+    await realBox.start();
+    const lesson = lessonWith(['secretStudents', 'reflection'], { id: lessonId, contextId });
+    queryClient.setQueryData(secretKey(lessonId), before);
+    const onEnded = vi.fn();
+    function Display() {
+      const [draft, setDraft] = useState<Draft | null>({ secretStudents: {
+        outcomes: [{ selectionId, expectedRevision: null, outcome: 'goal_met', note: 'Draft on display' }],
+      } });
+      return <EndLessonFlow context={{ ...context, id: contextId }} lesson={lesson} live={false} part="cover"
+        draft={draft} onDraft={(fn) => setDraft((d) => fn(d))} onCancel={() => {}} onQueued={() => {}} onEnded={onEnded} />;
+    }
+    const display = wrap('en', <Display />);
+    press(en['lesson.cover.continue']);
+    press(en['lesson.saveAndEnd']);
+    let card = await screen.findByTestId('secret-answer-review');
+    const rejected = realBox.getStatus().rejected;
+    expect(rejected).toHaveLength(1);
+    if (where === 'teacher menu') {
+      display.unmount();
+      replies.set('/api/teacher/lessons/:lessonId/fill-in', () => ok(s.teacherA.get(`/api/teacher/lessons/${lessonId}/fill-in?reopen=true`)));
+      wrap('en', <LateEndLesson lessonId={lessonId} reopenOpId={rejected[0]!.opId} onClose={() => {}} onSaved={onEnded} />);
+      card = await screen.findByTestId('secret-answer-review');
+    }
+    expect(card.textContent).toContain(note);
+    fireEvent.click(within(card).getByRole('button', { name: en['secret.review.useSavedFor'].replace('{name}', 'Ece Deniz Kaya') }));
+    press(where === 'display' ? en['lesson.saveAndEnd'] : en['common.save']);
+    await waitFor(() => expect(onEnded).toHaveBeenCalled());
+    expect(accepted).toHaveBeenCalledWith(expect.objectContaining({ type: 'lesson.end' }), expect.objectContaining({ result: expect.objectContaining({ notApplied: [] }) }));
+    await waitFor(() => expect(realBox?.getStatus().rejected).toEqual([]));
+    expect(await realBox.all()).toEqual([]);
+    const saved = await ok(s.teacherA.get(reviewPath));
+    expect(saved.reveal.selections[0]).toMatchObject({ note, outcome: 'still_practising' });
+  } finally {
+    cleanup();
+    realBox?.close();
+    realBox = undefined;
+    await env.app.close();
+  }
+});
+
+it.each(['clear note', 'untick goal', 'omit', 'vanished'] as const)('LES-4: the real queue settles only the answers reviewed in the form (%s)', async (choice) => {
+  const meta = { contextId: context.id, lessonId: 'lesson-1' };
+  const original = choice === 'clear note' ? { reflection: { rating: 4, note: 'Draft reflection' } }
+    : choice === 'omit' ? { secretStudents: { outcomes: [{ selectionId: 'sel-1', expectedRevision: null, outcome: 'goal_met' }] } }
+    : { lessonGoal: { outcome: 'reached' } };
+  let accept = false;
+  realBox = createOutbox({
+    dbName: `end-form-decisions-${choice}`, owner: 'teacher', events: null, isOnline: () => true,
+    settles: lessonInvalidation.settles!,
+    send: async (commands) => commands.map(({ opId }) => accept ? { opId, ok: true, replayed: false, result: { notApplied: [] } }
+      : { opId, ok: false, replayed: false, error: { code: 'CONFLICT', message: 'Refused', reason: 'END_STEP_DISABLED', step: 'secretStudents' } }),
+  });
+  try {
+    await realBox.start();
+    const unseen = await realBox.enqueue('lesson.end', { steps: { assistantThanks: { thanked: true } } }, meta);
+    const shown = await realBox.enqueue('lesson.end', { steps: original }, meta);
+    await realBox.flush();
+    endsOfThisVisit.add(shown);
+    const recovered = refusedEndsOnDisplay(realBox.getStatus().rejected, meta.contextId, meta.lessonId);
+    const lesson = lessonWith(choice === 'untick goal' || choice === 'vanished' ? ['lessonGoal', 'reflection'] : ['reflection']);
+    seed(lesson);
+    const onEnded = vi.fn();
+    function Display() {
+      const [draft, setDraft] = useState(recovered.draft);
+      const [hideGoal, setHideGoal] = useState(false);
+      return <>
+        <button type="button" onClick={() => setHideGoal(true)}>Switch off goal</button>
+        <EndLessonFlow context={context} lesson={hideGoal ? { ...lesson, endSteps: ['reflection'] } : lesson} live={false}
+          draft={draft} onDraft={(fn) => setDraft((d) => fn(d))} initialRefusal={choice === 'omit' ? recovered.refusal : null}
+          restoredEnds={recovered.restored} onCancel={() => {}} onQueued={() => {}} onEnded={onEnded} />
+      </>;
+    }
+    accept = true;
+    wrap('en', <Display />);
+    if (choice === 'untick goal' || choice === 'vanished') {
+      fireEvent.click(screen.getByRole('radio', { name: en['lessonGoals.outcome.reached'] }));
+      if (choice === 'vanished') fireEvent.click(screen.getByRole('button', { name: 'Switch off goal' }));
+      else press(en['lesson.toCover']);
+    }
+    press(en['lesson.cover.continue']);
+    if (choice === 'omit') {
+      press(en['lesson.endOmit']);
+      press(en['lesson.endOmit']);
+    } else {
+      if (choice === 'clear note') fireEvent.change(screen.getByDisplayValue('Draft reflection'), { target: { value: '' } });
+      press(en['lesson.saveAndEnd']);
+    }
+    await waitFor(() => expect(onEnded).toHaveBeenCalled());
+    expect((await realBox.all()).map((op) => op.opId)).toEqual(choice === 'vanished' ? [unseen, shown] : [unseen]);
+  } finally {
+    cleanup();
+    realBox.close();
+    realBox = undefined;
+  }
 });
 
 for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
@@ -414,6 +564,49 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       press(m['lesson.cover.continue']);
       expect(Boolean(screen.queryByDisplayValue('Draft note'))).toBe(sameVisit);
       expect(Boolean(screen.queryByDisplayValue('Keep my reflection'))).toBe(sameVisit);
+    });
+
+    it('LES-3: offers Finish later again on the cover after a refused Finish later', async () => {
+      const lesson = lessonWith(ALL);
+      seed(lesson);
+      status.online = true;
+      try {
+        wrap(locale, <Host lesson={lesson} initialDraft={{ secretStudents: draftSteps.secretStudents }} />);
+        press(m['lesson.toCover']);
+        press(m['lesson.cover.later']);
+        await waitFor(() => expect(queued).toHaveLength(1));
+        await refuse('END_STEP_DISABLED', 'op-1', 'secretStudents');
+        await screen.findByRole('alert');
+        press(m['lesson.cover.later']);
+        await waitFor(() => expect(queued).toHaveLength(2));
+        expect(queued[1]!.payload.steps.reflection).toBeNull();
+      } finally {
+        status.online = false;
+      }
+    });
+
+    it('LES-4: only older-visit ends cause the earlier save notice', () => {
+      const op = { opId: 'here', contextId: context.id, lessonId: 'lesson-1', type: 'lesson.end' } as OutboxOp;
+      endsOfThisVisit.add(op.opId);
+      expect(hasEarlierRefusedEnd([op], context.id, 'lesson-1')).toBe(false);
+      expect(hasEarlierRefusedEnd([op, { ...op, opId: 'older' }], context.id, 'lesson-1')).toBe(true);
+    });
+
+    it('LES-3: retry tells the teacher which steps were skipped, and clears the message on lock', async () => {
+      function Toasts() {
+        return useToasts().map((toast) => <p key={toast.id}>{toast.message}</p>);
+      }
+      queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [], toFinish: [] });
+      wrap(locale, <><LessonNotices /><Toasts /></>);
+      await act(async () => {
+        for (const fn of successListeners) fn({ type: 'lesson.end' } as OutboxOp, {
+          opId: 'retried', ok: true, replayed: false, result: { notApplied: ['reflection'] },
+        });
+      });
+      const notice = m['summary.notApplied'].replace('{steps}', m['reflection.title']);
+      expect(screen.getByText(notice)).toBeTruthy();
+      act(clearSensitiveToasts);
+      expect(screen.queryByText(notice)).toBeNull();
     });
 
     it('Save without these answers repeats Finish later without closing the teacher part (R7)', async () => {

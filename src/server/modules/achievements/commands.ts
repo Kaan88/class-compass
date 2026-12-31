@@ -19,6 +19,7 @@ export const achievementsEndStep = endLessonStep({
   module: 'achievements',
   order: 70,
   input: AchievementsEndStepInput,
+  hasAnswer: () => false,
   when: (db, contextId) => settingsOf(db, contextId).announce === 'endOfLesson',
   apply: () => wellDoneStep(),
 });
