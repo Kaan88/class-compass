@@ -118,24 +118,24 @@ describe('ChatGPT token refresh (AI-1, D-179)', () => {
     expect(openConnectionSecret(env.deps, stored)).toContain('fresh-access-token');
   });
 
-  it.each([200, 400])('two concurrent refreshes both work when the slower reply is %s; Test connection still finishes (AI-1)', async (status) => {
-    const row = await insertConnection(`conn-concurrent-${status}`);
-    const held = holdRefreshes(2);
-    const first = targetOf(env.deps, row);
+  it('two requests at once share one refresh, because its token works once; Test connection still finishes (AI-1)', async () => {
+    const row = await insertConnection('conn-concurrent');
+    const held = holdRefreshes(1);
     const from = fake.requests.length;
+    const first = targetOf(env.deps, row);
     try {
       await held.waitFor(1);
       const second = testConnection(adminContext(row), row, 'gpt-x');
-      await held.waitFor(2);
       held.reply(0, 'winning-access-token');
       await expect(first).resolves.toMatchObject({ secret: 'winning-access-token' });
-      held.reply(1, status === 200 ? 'late-access-token' : status);
       await expect(second).resolves.toMatchObject({ ok: true, text: true, tools: true, failure: null });
       const stored = readConnection(row.id);
       expect(stored.updatedAt).toBe(row.updatedAt); // Refresh does not invalidate a running test.
       expect(stored.modelsJson[0]).toMatchObject({ testedAt: env.clock.now(), text: true, tools: true });
       expect(openConnectionSecret(env.deps, stored)).toContain('winning-access-token');
-      const chats = fake.requests.slice(from).filter((r) => r.path === '/api/chat/completions');
+      const sent = fake.requests.slice(from);
+      expect(sent.filter((r) => r.path === '/token')).toHaveLength(1);
+      const chats = sent.filter((r) => r.path === '/api/chat/completions');
       expect(chats.length).toBeGreaterThanOrEqual(2);
       expect(new Set(chats.map((r) => r.headers.authorization))).toEqual(new Set(['Bearer winning-access-token']));
     } finally {

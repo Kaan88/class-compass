@@ -93,11 +93,14 @@ const gated = (res: Response) => res.type === 'opaqueredirect';
  * Typed call for a contract endpoint. Path params (`:name`) are filled from input; GET sends the rest
  * as query string, others as JSON body. Same-origin cookies + CSRF header.
  */
-export async function call<I extends z.ZodType, O extends z.ZodType>(ep: Endpoint<I, O>, input: z.input<I>): Promise<z.infer<O>> {
+export async function call<I extends z.ZodType, O extends z.ZodType>(ep: Endpoint<I, O>, input: z.input<I>, signal?: AbortSignal): Promise<z.infer<O>> {
   const { url, init } = buildRequest(ep, input);
+  if (signal) init.signal = signal;
   const res = await fetch(url, init);
+  signal?.throwIfAborted();
   if (gated(res)) throw gateInFront();
   const body = res.status === 204 ? null : await res.json().catch(() => null);
+  signal?.throwIfAborted();
   if (!res.ok) throw failure(ep as unknown as Endpoint, res, body);
   return body as z.infer<O>;
 }

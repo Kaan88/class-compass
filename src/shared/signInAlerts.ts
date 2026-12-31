@@ -15,9 +15,9 @@ export const SIGN_IN_FAILURE_KINDS = ['password', 'emailLink', 'emailCode', 'goo
 export type SignInFailureKind = (typeof SIGN_IN_FAILURE_KINDS)[number];
 
 /**
- * A lock that began: the password path of an account (or of one address) after too many wrong
- * passwords, the sign-in code path of an account, a classroom PIN pause, and a session ended by ten
- * wrong PINs. A wrong PIN on its own is not counted: teachers mistype it on a classroom device.
+ * A lock that began: password guesses for a login name or repeated guesses from one address
+ * (which does not block login names with no recent failure), the sign-in code path of an account,
+ * a classroom PIN pause, and a session ended by ten wrong PINs. A wrong PIN on its own is not counted.
  */
 export const SIGN_IN_LOCKOUT_KINDS = ['passwordLockout', 'codeLockout', 'pinPause', 'pinSignOut'] as const;
 

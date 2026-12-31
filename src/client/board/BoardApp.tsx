@@ -12,6 +12,7 @@
  *   in pages when there are many.
  * - Live: Server-Sent Events signal a new board version; the board refetches (conditional GET). When
  *   the stream is down it reconnects with backoff; it polls every 10 s while disconnected or retrying (D-134).
+ *   Even while live, a conditional read and a stream heartbeat check run every three minutes.
  * - A gentle single-play theme motion on a podium change (reduced motion respected); the theme's
  *   celebration and sounds only when the administrator turned board sound on (default off).
  * - The mouse pointer hides after a few seconds without movement.
@@ -39,6 +40,8 @@ import './board.css';
 
 /** Fallback polling while disconnected or retrying a load (D-134). */
 export const BOARD_POLL_MS = 10_000;
+const BOARD_VERIFY_MS = 180_000;
+const BOARD_MAX_STALE_REPLIES = 3;
 const BOARD_LOAD_MS = 15_000;
 const BOARD_LIVE_GRACE_MS = 2_000;
 /** How long one page of tied names or class totals stays (D-365). */
@@ -47,6 +50,19 @@ const CURSOR_IDLE_MS = 3_000;
 const BOARD_EVENTS_URL = '/api/board/events';
 
 type Phase = 'opening' | 'ready' | 'gone' | 'retry';
+
+async function withBoardDeadline<T>(controller: AbortController, read: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const { signal } = controller;
+  const timeout = setTimeout(() => controller.abort(), BOARD_LOAD_MS);
+  try {
+    const aborted = new Promise<never>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+    return await Promise.race([read(signal), aborted]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 /** Board data with live updates: SSE signals a conditional refetch; poll while disconnected or a read needs retrying. */
 function useLiveBoard(active: boolean, onGone: () => void) {
@@ -61,27 +77,23 @@ function useLiveBoard(active: boolean, onGone: () => void) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     let streamOpen = false;
-    let versionSeen = false;
+    let lastVersionAt: number | null = null;
     let loading = false;
     let needsLoad = true;
     let etag: string | null = null;
     let version: string | null = null;
     let announced: string | null = null;
     let changes = 0;
+    let offChanges = 0;
+    let offVersion: string | null = null;
     let request: AbortController | null = null;
 
     const read = async () => {
       const controller = new AbortController();
       request = controller;
-      const { signal } = controller;
-      const timeout = setTimeout(() => controller.abort(), BOARD_LOAD_MS);
       try {
-        const aborted = new Promise<never>((_, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-        });
-        return await Promise.race([callConditional(boardEndpoint, {}, etag, signal), aborted]);
+        return await withBoardDeadline(controller, (signal) => callConditional(boardEndpoint, {}, etag, signal));
       } finally {
-        clearTimeout(timeout);
         request = null;
       }
     };
@@ -93,21 +105,34 @@ function useLiveBoard(active: boolean, onGone: () => void) {
       // Leave a healthy stamp alone during quick updates, even if a newer signal needs a follow-up.
       const slow = setTimeout(() => { if (!stopped) setLive(false); }, BOARD_LIVE_GRACE_MS);
       try {
+        let skipped = 0;
         while (!stopped) {
           const before = changes;
+          const beforeOff = offChanges;
           const r = await read();
           if (stopped) return;
-          // If the stream observed a change during this GET, do not show a reply that predates it.
-          // The next GET starts after the signal, so its answer can also be newer than that signal.
-          if (changes !== before && announced !== (r.notModified ? version : r.data.version)) continue;
+          // Never restore names from a request that was in flight when the board switched off.
+          if (beforeOff !== offChanges && (r.notModified || r.data.enabled)) continue;
+          const stale = changes !== before && announced !== (r.notModified ? version : r.data.version);
+          if (stale) {
+            skipped += 1;
+            const mayShow = !r.notModified && (!r.data.enabled || (offVersion === null && skipped >= BOARD_MAX_STALE_REPLIES));
+            if (!mayShow) continue;
+          }
           if (!r.notModified) {
             etag = r.etag;
             version = r.data.version;
             setBoard(r.data);
           }
-          needsLoad = false;
           setLoadFailed(false);
-          setLive(streamOpen && versionSeen);
+          if (stale) {
+            // On a busy stream show a whole reply, but not as Live, and keep catching up.
+            setLive(false);
+            skipped = 0;
+            continue;
+          }
+          needsLoad = false;
+          setLive(streamOpen && lastVersionAt !== null && announced === version);
           return;
         }
       } catch (e) {
@@ -135,18 +160,31 @@ function useLiveBoard(active: boolean, onGone: () => void) {
         failures = 0;
         streamOpen = true;
       });
-      source.addEventListener('version', (e) => {
+      source.addEventListener('board-off', (e) => {
         if (stopped || source !== es) return;
-        versionSeen = true;
+        offVersion = (e as MessageEvent<string>).data;
+        offChanges += 1;
+        needsLoad = true;
+        etag = version = null;
+        setBoard(null);
+        setLive(false);
+      });
+      const onVersion = (e: Event) => {
+        if (stopped || source !== es) return;
+        lastVersionAt = Date.now();
         const next = (e as MessageEvent<string>).data;
         if (next !== announced) changes += 1;
         announced = next;
+        if (offVersion !== next) offVersion = null;
         if (needsLoad || announced !== version) void load();
         else setLive(streamOpen);
-      });
+      };
+      source.addEventListener('version', onVersion);
+      source.addEventListener('heartbeat', onVersion);
       source.addEventListener('error', () => {
         if (stopped || source !== es) return;
-        streamOpen = versionSeen = false;
+        streamOpen = false;
+        lastVersionAt = null;
         setLive(false);
         // A refused stream (revoked link, server restart) is closed for good: reopen with backoff.
         if (source.readyState === EventSource.CLOSED) {
@@ -163,12 +201,23 @@ function useLiveBoard(active: boolean, onGone: () => void) {
     void load();
     open();
     const poll = setInterval(() => {
-      if (!streamOpen || !versionSeen || needsLoad) void load();
+      if (!streamOpen || lastVersionAt === null || needsLoad) void load();
     }, BOARD_POLL_MS);
+    const verify = setInterval(() => {
+      if (es && (lastVersionAt === null || Date.now() - lastVersionAt >= BOARD_VERIFY_MS)) {
+        es.close();
+        streamOpen = false;
+        lastVersionAt = null;
+        setLive(false);
+        open();
+      }
+      void load();
+    }, BOARD_VERIFY_MS);
     return () => {
       stopped = true;
       clearTimeout(timer);
       clearInterval(poll);
+      clearInterval(verify);
       request?.abort();
       es?.close();
     };
@@ -575,24 +624,33 @@ function Inner({ phase, board, live }: { phase: Phase; board: Board | null; live
 
 export function BoardApp({ token }: { token: string | null }) {
   const [phase, setPhase] = useState<Phase>(token ? 'opening' : 'ready');
-  const started = useRef(false);
   useEffect(() => {
-    if (!token || started.current) return;
-    started.current = true;
+    if (!token) return;
     let attempt = 0;
+    let stopped = false;
+    let request: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Nobody may be standing at the board: a busy or unreachable server is retried on its own.
-    const tryOpen = () =>
-      void call(exchangeBoardLink, { token })
-        .then(() => setPhase('ready'))
-        .catch((e: unknown) => {
-          if (e instanceof ApiError && e.status === 401) return setPhase('gone');
-          setPhase('retry');
-          attempt += 1;
-          timer = setTimeout(tryOpen, Math.min(60_000, 2000 * 2 ** Math.min(5, attempt)));
-        });
-    tryOpen();
-    return () => clearTimeout(timer);
+    const tryOpen = async () => {
+      request = new AbortController();
+      try {
+        await withBoardDeadline(request, (signal) => call(exchangeBoardLink, { token }, signal));
+        if (!stopped) setPhase('ready');
+      } catch (e) {
+        if (stopped) return;
+        if (e instanceof ApiError && e.status === 401) return setPhase('gone');
+        setPhase('retry');
+        attempt += 1;
+        timer = setTimeout(() => void tryOpen(), Math.min(60_000, 2000 * 2 ** Math.min(5, attempt)));
+      }
+    };
+    // StrictMode can dispose the first effect before the real mount. Don't post twice.
+    queueMicrotask(() => { if (!stopped) void tryOpen(); });
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      request?.abort();
+    };
   }, [token]);
   const gone = useCallback(() => setPhase('gone'), []);
   const { board, live, loadFailed } = useLiveBoard(phase === 'ready', gone);

@@ -138,7 +138,7 @@ export function ClassroomPage() {
   const list = useMemo(() => contexts.data?.contexts ?? [], [contexts.data]);
   const active = list.find((c) => c.id === activeId) ?? list[0] ?? null;
   // Save the published manifest for an offline restart even if nobody opened a theme picker.
-  useThemeManifestList(Boolean(active && !isThemeKey(active.theme)));
+  useThemeManifestList(Boolean(active && !isThemeKey(active.theme)), true);
   // The classroom speaks the class's language (D-099), not the teacher's own preference.
   const [classLocale, setClassLocale] = useClassLocale(active?.classId ?? null, active);
   return (

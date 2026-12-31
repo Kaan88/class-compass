@@ -36,7 +36,7 @@ const boardOf = (tied: number, version = '1') => ({
 describe('the hall board (D-365)', () => {
   let data: ReturnType<typeof boardOf>;
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
     // No event stream: the board asks by itself every 10 s.
     vi.stubGlobal('EventSource', class { addEventListener() {} close() {} });
     vi.stubGlobal('fetch', vi.fn(async (url: string) => (/\/api\/board$/u.test(String(url)) ? new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json', etag: `"${data.version}"` } }) : new Promise<Response>(() => undefined))));
@@ -115,6 +115,10 @@ describe('the hall board (D-365)', () => {
       requests,
       open: () => act(() => { source.dispatchEvent(new Event('open')); }),
       changed: (data: string) => act(() => { source.dispatchEvent(new MessageEvent('version', { data })); }),
+      off: (data: string) => act(() => {
+        source.dispatchEvent(new MessageEvent('board-off', { data }));
+        source.dispatchEvent(new MessageEvent('version', { data }));
+      }),
       fail: (i: number, status: number | 'network') => act(async () => {
         if (status === 'network') failures[i]!(new TypeError('Failed to fetch'));
         else replies[i]!(new Response(null, { status }));
@@ -172,6 +176,57 @@ describe('the hall board (D-365)', () => {
     expect(screen.getByRole('status').dataset.live).toBe('yes');
     await act(async () => vi.advanceTimersByTimeAsync(2 * BOARD_POLL_MS));
     expect(b.replies).toHaveLength(3);
+  });
+
+  it('conditionally checks a silent open stream and stops calling it live (SSP-8)', async () => {
+    const b = liveBoard();
+    b.open();
+    b.changed('1');
+    await b.answer(0, boardOf(3));
+    expect(screen.getByRole('status').dataset.live).toBe('yes');
+
+    await act(async () => vi.advanceTimersByTimeAsync(180_000));
+    expect(b.replies).toHaveLength(2);
+    expect(new Headers(b.requests[1]!.headers).get('if-none-match')).toBe('"1"');
+    await act(async () => { b.replies[1]!(new Response(null, { status: 304 })); });
+    expect(screen.getByRole('status').dataset.live).toBe('no');
+  });
+
+  it('shows a complete non-live reply during churn, and clears its names on board-off (SSP-8)', async () => {
+    const b = liveBoard();
+    b.open();
+    b.changed('1');
+    await b.answer(0, boardOf(3));
+    b.changed('2');
+    for (const i of [2, 3, 4]) {
+      b.changed(String(i + 1));
+      await b.answer(i - 1, boardOf(3, String(i)));
+    }
+    expect(screen.getByTestId('board').dataset.version).toBe('4');
+    expect(screen.getByRole('status').dataset.live).toBe('no');
+    expect(b.replies).toHaveLength(5);
+    b.off('6');
+    expect(screen.queryByText('Pupil 01')).toBeNull();
+    await b.answer(4, boardOf(3, '5'));
+    expect(screen.queryByText('Pupil 01')).toBeNull();
+    await b.answer(5, { ...boardOf(0, '6'), enabled: false, places: [], classes: [] });
+    expect(screen.getByTestId('board-off')).toBeTruthy();
+  });
+
+  it('times out a hung link exchange and retries it (SSP-8)', async () => {
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(() => new Promise(() => undefined));
+    vi.stubGlobal('fetch', fetch);
+    render(<StrictMode><BoardApp token="fictional-link" /></StrictMode>);
+    await act(async () => {});
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(14_999));
+    expect(screen.queryByTestId('board-retry')).toBeNull();
+    expect(fetch.mock.calls[0]?.[1].signal?.aborted).toBe(false);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByTestId('board-retry')).toBeTruthy();
+    expect(fetch.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(4_000));
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it.each([503, 429, 'network'] as const)('keeps the names on %s but retries on the open stream (SSP-8)', async (status) => {

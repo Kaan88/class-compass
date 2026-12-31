@@ -88,23 +88,43 @@ function renewedChatgptAccessToken(deps: AppDeps, row: ConnectionRow): string | 
   return tokens?.accessToken && (tokens.expiresAt === null || tokens.expiresAt > deps.now()) ? tokens.accessToken : null;
 }
 
+// Only one provider refresh per connection in this process. A rotating refresh token is single-use.
+const chatgptRefreshes = new WeakMap<AppDeps['db'], Map<string, Promise<string>>>();
+
 /** The ChatGPT access token, refreshed (and stored again) when it is about to expire. */
 async function chatgptAccessToken(deps: AppDeps, row: ConnectionRow): Promise<string> {
   const tokens = parseTokens(openConnectionSecret(deps, row));
   if (!tokens) throw new AiCallError('NEEDS_KEY');
   if (tokens.expiresAt === null || tokens.expiresAt - deps.now() > 60_000) return tokens.accessToken;
+  const renewed = renewedChatgptAccessToken(deps, row);
+  if (renewed) return renewed;
+
+  let pending = chatgptRefreshes.get(deps.db);
+  if (!pending) chatgptRefreshes.set(deps.db, pending = new Map());
+  const existing = pending.get(row.id);
+  if (existing) return existing;
   if (!tokens.refreshToken) throw new AiCallError('KEY_REJECTED');
+  const refresh = refreshChatgptToken(deps, row, tokens.refreshToken);
+  pending.set(row.id, refresh);
+  try {
+    return await refresh;
+  } finally {
+    pending.delete(row.id);
+  }
+}
+
+async function refreshChatgptToken(deps: AppDeps, row: ConnectionRow, refreshToken: string): Promise<string> {
   let fresh: ChatgptTokens;
   try {
-    fresh = await chatgptTokenRequest(deps, { grant_type: 'refresh_token', refresh_token: tokens.refreshToken });
+    fresh = await chatgptTokenRequest(deps, { grant_type: 'refresh_token', refresh_token: refreshToken });
   } catch (e) {
     if (!(e instanceof AiCallError)) throw e;
-    // A provider can refuse the same refresh token after another request has rotated it.
+    // A new sign-in may have supplied a usable token while the refresh was in flight.
     const renewed = renewedChatgptAccessToken(deps, row);
     if (renewed) return renewed;
     throw e;
   }
-  const next = { ...fresh, refreshToken: fresh.refreshToken ?? tokens.refreshToken };
+  const next = { ...fresh, refreshToken: fresh.refreshToken ?? refreshToken };
   // Never write over a newer sign-in or back to a deleted row. Refresh is not a configuration edit.
   const written = deps.db
     .update(aiConnections)
