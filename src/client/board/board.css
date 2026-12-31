@@ -106,7 +106,7 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   white-space: nowrap;
   padding: calc(15 * var(--u)) calc(29 * var(--u)) calc(17 * var(--u));
   font-size: calc(58 * var(--u) * var(--cc-fit));
-  color: var(--cc-accent-text);
+  color: var(--cc-accent-strong-text);
   background: var(--cc-accent-strong);
   border: calc(2 * var(--u)) solid var(--cc-accent);
   border-radius: calc(8 * var(--u));
@@ -301,7 +301,7 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   border-radius: 50%;
   outline: calc(2 * var(--u)) solid var(--plinth);
   background: var(--plinth);
-  color: var(--cc-accent-text);
+  color: var(--cc-plinth-ink);
   font-size: calc(52 * var(--u));
   font-weight: 850;
   line-height: 1;
@@ -397,7 +397,7 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   font-size: calc(var(--unit) * var(--u));
   font-weight: 800;
   line-height: 1;
-  color: var(--cc-accent-text);
+  color: var(--cc-plinth-ink);
 }
 .cc-board__points > b {
   font-size: calc(var(--score) * var(--u));
@@ -684,7 +684,7 @@ html[data-scene] .cc-board--message > :is(h1, p) {
   border-radius: 999px;
   font-size: calc(24 * var(--u));
   font-weight: 700;
-  color: var(--cc-accent-text);
+  color: var(--cc-accent-strong-text);
   background: var(--cc-accent-strong);
 }
 .cc-board__classes-head > .cc-board__page {

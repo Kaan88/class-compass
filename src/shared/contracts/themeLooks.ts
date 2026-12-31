@@ -12,6 +12,7 @@ export const LookState = Id.extend({
   pins: z.array(LookPath),
   locked: z.array(LookPath),
   stalePictures: z.array(z.string().max(64)),
+  darkSwitchCancelsTexture: z.boolean(),
 });
 export const LookEdit = Id.extend({
   version: LookState.shape.version,

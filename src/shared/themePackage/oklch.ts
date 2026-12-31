@@ -4,6 +4,7 @@
  * checks: the accent hue rule (`contrast.ts`) and the celebration scrim (`derivedOnlyColors`).
  */
 import { CELEBRATION_SCRIM, type DerivedOnlyColors, type ThemeColors } from './tokens.ts';
+import { readableInk } from './wcag.ts';
 
 /** `#rgb`, `#rrggbb` or `#rrggbbaa` → [r, g, b] 0..255 (alpha ignored). */
 function rgbOf(hex: string): [number, number, number] {
@@ -84,11 +85,13 @@ export function blendHex(fg: string, alpha: number, bg: string): string {
  * opacity (`#rrggbbaa`). A built-in may override either (`ThemeDefinition.derivedTokens`); a package
  * cannot (it never lists them).
  */
-export function derivedOnlyColors(colors: Pick<ThemeColors, 'bg' | 'surface'>, overrides: Partial<DerivedOnlyColors> = {}): DerivedOnlyColors {
+export function derivedOnlyColors(colors: Pick<ThemeColors, 'bg' | 'surface' | 'accent-text' | 'accent-strong'>,
+  overrides: Partial<Omit<DerivedOnlyColors, 'accent-strong-text'>> = {}): DerivedOnlyColors {
   const bg = toOklch(colors.bg);
   const shade = oklchToHex({ l: CELEBRATION_SCRIM.lightness, c: Math.min(bg.c, CELEBRATION_SCRIM.maxChroma), h: bg.h });
   const alpha = Math.round(CELEBRATION_SCRIM.opacity * 255)
     .toString(16)
     .padStart(2, '0');
-  return { band: overrides.band ?? colors.surface, 'celebration-scrim': overrides['celebration-scrim'] ?? `${shade}${alpha}` };
+  return { band: overrides.band ?? colors.surface, 'celebration-scrim': overrides['celebration-scrim'] ?? `${shade}${alpha}`,
+    'accent-strong-text': readableInk(colors['accent-text'], colors['accent-strong']) };
 }

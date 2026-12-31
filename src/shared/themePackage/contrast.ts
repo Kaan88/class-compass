@@ -3,14 +3,14 @@
  * theme contrast unit test and, since S14g (D-158), by the theme package validator (server, admin
  * preview, MCP); pure functions, no DOM. `client/themes/contrast.ts` re-exports it.
  */
-import type { ColorToken, ThemeColors } from './tokens.ts';
+import type { ColorToken, DerivedOnlyColors, ThemeColors } from './tokens.ts';
 import { AVATAR_COLOURS, SKIN_TONES } from '../avatars.ts';
 import { blendHex, colorDistance, hueDistance, toOklch } from './oklch.ts';
 import { TEXTURE_SURFACE_SHARE } from './recolour.ts';
-import { contrast, isOpaqueHex, pairContrast, type Rgb } from './wcag.ts';
+import { AA, contrast, isOpaqueHex, pairContrast, type Rgb } from './wcag.ts';
 
 export { blendHex, hueDistance, oklchToHex, toOklch, type Oklch } from './oklch.ts';
-export { contrast, isOpaqueHex, luminance, pairContrast, parseHex } from './wcag.ts';
+export { AA, contrast, isOpaqueHex, luminance, pairContrast, parseHex } from './wcag.ts';
 export { TEXTURE_SURFACE_SHARE };
 
 /** Avatar circles: hue from the student id, saturation/lightness from the theme (CRD-1). */
@@ -31,7 +31,6 @@ export function hslToRgb(h: number, s: number, l: number): Rgb {
 }
 
 /** WCAG levels: normal text AA 4.5, large text / UI parts AA 3, normal text AAA 7. */
-export const AA = 4.5;
 export const AA_LARGE = 3;
 export const AAA = 7;
 
@@ -57,7 +56,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   { fg: 'text-muted', bg: 'surface', min: AA, why: 'hints on cards' },
   { fg: 'text-muted', bg: 'surface-2', min: AA, why: 'hints on secondary surfaces' },
   { fg: 'accent-text', bg: 'accent', min: AA, why: 'primary button label' },
-  { fg: 'accent-text', bg: 'accent-strong', min: AA, why: 'pressed primary button' },
   { fg: 'accent-strong', bg: 'surface', min: AA, why: 'links on cards' },
   { fg: 'accent-strong', bg: 'bg', min: AA, why: 'links on the page' },
   { fg: 'accent-strong', bg: 'accent-soft', min: AA, why: 'accent text on soft accent' },
@@ -248,11 +246,15 @@ export const PIECE_OUTLINE = { token: 'border-strong' as const satisfies ColorTo
 export const PIECE_OUTLINE_SHARE = 0.9;
 
 // ---------------------------------------------------------------- derived-only tokens (S56a, D-322)
+export const ACCENT_STRONG_CONTRAST =
+  { fg: 'accent-strong-text', bg: 'accent-strong', min: AA, why: 'pressed primary buttons and hall board text' } as const;
+
 /**
  * Pairs of the derived-only tokens (computed, never listed in a package): the top bar text on `band`,
  * and the celebration banner (`surface`) standing out from the board dimmed by `celebration-scrim`.
  */
-export const DERIVED_CONTRAST_PAIRS: ReadonlyArray<{ fg: ColorToken; bg: 'band' | 'celebration-scrim'; min: number; why: string }> = [
+export const DERIVED_CONTRAST_PAIRS: ReadonlyArray<{ fg: ColorToken | 'accent-strong-text'; bg: 'band' | 'celebration-scrim' | 'accent-strong'; min: number; why: string }> = [
+  ACCENT_STRONG_CONTRAST,
   { fg: 'text', bg: 'band', min: AAA, why: 'class name and clock on the top bar (AAA)' },
   { fg: 'text-muted', bg: 'band', min: AA, why: 'quiet text on the top bar' },
   { fg: 'accent-strong', bg: 'band', min: AA, why: 'subject on the top bar' },
@@ -264,17 +266,18 @@ export const DERIVED_CONTRAST_PAIRS: ReadonlyArray<{ fg: ColorToken; bg: 'band' 
  * packages, S58a): the banner also stands out when its `border-strong` border does (`.cc-celebration__message`
  * always draws one). The scrim is a dark shade, so dark cards never reach 3:1 on it; their light border does.
  */
-export function derivedContrastFailures(colors: ThemeColors, derived: { band: string; 'celebration-scrim': string }, bannerBorder = false): ContrastFailure[] {
+export function derivedContrastFailures(colors: ThemeColors, derived: DerivedOnlyColors, bannerBorder = false): ContrastFailure[] {
   const out: ContrastFailure[] = [];
   for (const p of DERIVED_CONTRAST_PAIRS) {
-    let bg = derived[p.bg];
+    let bg = p.bg === 'accent-strong' ? colors['accent-strong'] : derived[p.bg];
     if (p.bg === 'celebration-scrim') {
       const h = bg.replace('#', '');
       const alpha = h.length === 8 ? parseInt(h.slice(6), 16) / 255 : 1;
       bg = blendHex(`#${h.slice(0, 6)}`, alpha, colors.bg);
     }
     const or = bannerBorder && p.bg === 'celebration-scrim' ? ('border-strong' as const) : undefined;
-    const ratio = Math.max(pairContrast(colors[p.fg], bg), or ? pairContrast(colors[or], bg) : 0);
+    const fg = p.fg === 'accent-strong-text' ? derived[p.fg] : colors[p.fg];
+    const ratio = Math.max(pairContrast(fg, bg), or ? pairContrast(colors[or], bg) : 0);
     if (ratio < p.min) out.push({ pair: `${p.fg}${or ? ` or ${or}` : ''} on ${p.bg} (${p.why})`, fg: p.fg, ...(or ? { or } : {}), bg: p.bg, ratio: Math.round(ratio * 100) / 100, min: p.min });
   }
   return out;

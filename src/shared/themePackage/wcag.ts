@@ -4,6 +4,7 @@
  * `contrast.ts` re-exports everything here.
  */
 export type Rgb = [number, number, number];
+export const AA = 4.5;
 
 /**
  * `#rgb`, `#rrggbb` or `#rrggbbaa` → [r, g, b] 0..255. The alpha channel is not part of the result:
@@ -42,3 +43,9 @@ export function contrast(a: Rgb | string, b: Rgb | string): number {
  * contrast cannot be guaranteed and counts as 1:1 (a failure).
  */
 export const pairContrast = (fg: string, bg: string): number => (isOpaqueHex(fg) && isOpaqueHex(bg) ? contrast(fg, bg) : 1);
+
+/** Keep the theme's ink if it is readable on this opaque fill. Black or white always reaches AA. */
+export function readableInk(preferred: string, fill: string): string {
+  if (pairContrast(preferred, fill) >= AA) return preferred;
+  return pairContrast('#000000', fill) >= pairContrast('#ffffff', fill) ? '#000000' : '#ffffff';
+}

@@ -22,6 +22,7 @@ import { boardShape, classPages, namesPerPage, spreadPages, turnPages, type Boar
 import { board as boardEndpoint, exchangeBoardLink, type Board, type BoardPlace } from '../../shared/contracts/superSpeakers.ts';
 import { formatDate, pickText, type Locale } from '../../shared/i18n/index.ts';
 import { AA, blendHex, pairContrast } from '../../shared/themePackage/contrast.ts';
+import { readableInk } from '../../shared/themePackage/wcag.ts';
 import { drawsAt, SLOTS } from '../../shared/themePackage/slots.ts';
 import type { ThemeColors } from '../../shared/themePackage/tokens.ts';
 import { ApiError, call, callConditional } from '../lib/api.ts';
@@ -335,17 +336,22 @@ function Points({ count }: { count: number }) {
 const PLINTH = { 1: { base: 'accent', token: 'deco-1', share: 0 }, 2: { base: 'accent-strong', token: 'deco-2', share: 0.28 }, 3: { base: 'accent-strong', token: 'deco-1', share: 0.18 } } as const;
 /**
  * The tint and the shading (0 or 1) of a plinth, each left out where the points on it would lose their contrast.
- * `accent-text` is checked against `accent` and `accent-strong` in every theme, but not against a mix with a decoration
- * colour, nor under the two layers of `shadow-color` that `board.css` paints on it: a recolour may have any.
+ * Start with the readable ink for the actual base (accent or accent-strong). Verify that ink against
+ * the decorative mix and both shadow layers; fall back to the plain base if needed.
  */
+export function plinthInk(colors: ThemeColors, slot: 1 | 2 | 3) {
+  return readableInk(colors['accent-text'], colors[PLINTH[slot].base]);
+}
+
 export function plinthLook(colors: ThemeColors, slot: 1 | 2 | 3): { tint: number; shade: number } {
   const { base, token, share } = PLINTH[slot];
+  const ink = plinthInk(colors, slot);
   const shadow = colors['shadow-color'];
   const alpha = shadow.length === 9 ? parseInt(shadow.slice(7), 16) / 255 : 1;
   const readable = ({ tint, shade }: { tint: number; shade: number }) => {
     const plain = blendHex(colors[token], tint, colors[base]);
     const under = (colour: string) => blendHex(shadow.slice(0, 7), alpha * shade, colour);
-    return [plain, under(plain), under(under(plain))].every((bg) => pairContrast(colors['accent-text'], bg) >= AA);
+    return [plain, under(plain), under(under(plain))].every((bg) => pairContrast(ink, bg) >= AA);
   };
   return [{ tint: share, shade: 1 }, { tint: 0, shade: 1 }, { tint: share, shade: 0 }].find(readable) ?? { tint: 0, shade: 0 };
 }
@@ -379,7 +385,8 @@ function PlaceCard({ place, slot, pages, shown, shape, changed, waiting }: { pla
   useFitText(names, JSON.stringify([shape, theme.key, theme.typography, waiting, students.map((s) => [s.fullName, s.className])]));
   const rank = place?.rank ?? slot;
   const { tint, shade } = plinthLook(theme.colors, slot);
-  const plinth = { '--cc-plinth-tint': `${tint * 100}%`, '--cc-plinth-shade': `${shade * 100}%` } as CSSProperties;
+  const plinth = { '--cc-plinth-tint': `${tint * 100}%`, '--cc-plinth-shade': `${shade * 100}%`,
+    '--cc-plinth-ink': plinthInk(theme.colors, slot) } as CSSProperties;
   return (
     <li
       className={['cc-board__place', `cc-board__place--${slot}`, motion.className].filter(Boolean).join(' ')}

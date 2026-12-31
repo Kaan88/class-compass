@@ -12,7 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BOX_KEYS } from '../src/shared/classroomLayout.ts';
 import { THEME_KEYS } from '../src/shared/themes.ts';
-import { AVATAR_BODY_TOKENS, AVATAR_FEATURE_INK, AVATAR_FEATURE_MIN, AVATAR_FEATURE_RIM, CONTRAST_PAIRS } from '../src/shared/themePackage/contrast.ts';
+import { AVATAR_BODY_TOKENS, AVATAR_FEATURE_INK, AVATAR_FEATURE_MIN, AVATAR_FEATURE_RIM, CONTRAST_PAIRS, DERIVED_CONTRAST_PAIRS } from '../src/shared/themePackage/contrast.ts';
 import { ACHIEVEMENT_FRAMES } from '../src/shared/themePackage/engine.ts';
 import { OUTLINE_DIALOG_SIZES, OUTLINE_EDGES, OUTLINE_LIMITS, OUTLINE_TRIMS } from '../src/shared/themePackage/frame.ts';
 import { MOTION_LIMITS, PACKAGE_LIMITS, PATTERN_LIMITS, SETS_LIMITS, SOUND_LIMITS, SOUND_PARAM_LIMITS, STYLE_LIMITS } from '../src/shared/themePackage/limits.ts';
@@ -40,6 +40,8 @@ export async function builtinColors(): Promise<Record<string, Record<ColorToken,
 
 function contrastOf(token: ColorToken): string {
   const rules = CONTRAST_PAIRS.filter((p) => p.fg === token || p.bg === token).map((p) => (p.fg === token ? `on ${p.bg} ≥ ${p.min}` : `under ${p.fg} ≥ ${p.min}`));
+  for (const { fg, bg, min } of DERIVED_CONTRAST_PAIRS)
+    if (token === bg) rules.push(`under derived ${fg} ≥ ${min}`);
   if (token === 'avatar-text') rules.push('on every avatar hue ≥ 3 (big) / 4.5 (small)');
   // S21a (D-173): avatar eyes and mouths.
   if (token === AVATAR_FEATURE_INK) rules.push(`on ${AVATAR_FEATURE_RIM} ≥ ${AVATAR_FEATURE_MIN}; it or ${AVATAR_FEATURE_RIM} on every avatar colour and skin tone ≥ ${AVATAR_FEATURE_MIN}`);

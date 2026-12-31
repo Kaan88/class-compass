@@ -15,17 +15,20 @@ import * as R from '../../../shared/contracts/reports.ts';
 import * as S from '../../../shared/contracts/school.ts';
 import * as T from '../../../shared/contracts/themes.ts';
 import * as B from '../../../shared/contracts/themeBuilds.ts';
+import { adminBuildLook } from '../../../shared/contracts/themeLooks.ts';
+import { LookPath, LookSettings } from '../../../shared/themePackage/customLook.ts';
 import { DRAWING_STYLE, NO_BUILD_NAMES } from '../themes/builds/designRules.ts';
 import { DEFAULT_THEME, isThemeKey, THEME_KEYS, type BuiltinThemeKey } from '../../../shared/themes.ts';
-import { AA, AA_LARGE, AVATAR_BODY_TOKENS, AVATAR_FEATURE_INK, AVATAR_FEATURE_MIN, AVATAR_FEATURE_RIM, CONTRAST_PAIRS, contrast as contrastRatio, hslToRgb, isOpaqueHex, pairContrast } from '../../../shared/themePackage/contrast.ts';
+import { AA, AA_LARGE, ACCENT_STRONG_CONTRAST, AVATAR_BODY_TOKENS, AVATAR_FEATURE_INK, AVATAR_FEATURE_MIN, AVATAR_FEATURE_RIM, CONTRAST_PAIRS, contrast as contrastRatio, hslToRgb, isOpaqueHex, pairContrast } from '../../../shared/themePackage/contrast.ts';
 import { compressedPeakDb, SOUND_LIMITS } from '../../../shared/themePackage/limits.ts';
 import { BUNDLE_ONLY_FIELDS, Sets, Sounds, themePackageJsonSchema, ThemeSlug } from '../../../shared/themePackage/schema.ts';
 import { loudestMoment, makeSoundPack, soundLength, soundPackProblems } from '../../../shared/themePackage/sound.ts';
 import { ACHIEVEMENT_FRAMES } from '../../../shared/themePackage/engine.ts';
+import { readableInk } from '../../../shared/themePackage/wcag.ts';
 import { ThemeOutlineSchema } from '../../../shared/themePackage/frame.ts';
 import { DECO_LEVELS, SLOTS, isPictureSlot } from '../../../shared/themePackage/slots.ts';
 import { CREATURE_FAMILY_KEYS, type CreatureFamily } from '../../../shared/avatars.ts';
-import { COLOR_TOKENS, DERIVED_PACKAGE_TOKENS, isDerivedPackageToken, SOUND_EVENTS, SOUND_STYLES } from '../../../shared/themePackage/tokens.ts';
+import { COLOR_TOKENS, DERIVED_PACKAGE_TOKENS, DERIVED_ONLY_TOKENS, isDerivedPackageToken, SOUND_EVENTS, SOUND_STYLES } from '../../../shared/themePackage/tokens.ts';
 import { FIXED_COLORS, validateThemePackage } from '../../../shared/themePackage/validate.ts';
 import { executeCommand } from '../../lib/commands.ts';
 import { newId } from '../../lib/crypto.ts';
@@ -360,7 +363,8 @@ export function previewPackage(source: string) {
     return { token, value: baseColors[token] ?? '#000000', source: 'base' as const };
   });
   const value = Object.fromEntries(colors.map((c) => [c.token, c.value])) as Record<string, string>;
-  const contrast = CONTRAST_PAIRS.map((p) => {
+  value[ACCENT_STRONG_CONTRAST.fg] = readableInk(value['accent-text']!, value['accent-strong']!);
+  const contrast = [...CONTRAST_PAIRS, ACCENT_STRONG_CONTRAST].map((p) => {
     const ratio = round2(pairContrast(value[p.fg]!, value[p.bg]!));
     return { fg: p.fg, bg: p.bg, ratio, min: p.min, pass: ratio >= p.min, why: p.why };
   });
@@ -415,7 +419,7 @@ const previewTheme = handTool({
     report: ThemeReportOut,
     base: z.enum(THEME_KEYS),
     colors: z.array(z.object({ token: z.enum(COLOR_TOKENS), value: z.string().meta(pii('none')), source: Source })),
-    contrast: z.array(z.object({ fg: z.enum(COLOR_TOKENS), bg: z.enum(COLOR_TOKENS), ratio: z.number(), min: z.number(), pass: z.boolean(), why: z.string().meta(pii('none')) })),
+    contrast: z.array(z.object({ fg: z.enum([...COLOR_TOKENS, ...DERIVED_ONLY_TOKENS]), bg: z.enum(COLOR_TOKENS), ratio: z.number(), min: z.number(), pass: z.boolean(), why: z.string().meta(pii('none')) })),
     avatars: z.object({
       tone: z.object({ saturation: z.number(), lightness: z.number(), lightnessSmall: z.number() }),
       big: z.object({ worstHue: z.number(), ratio: z.number(), min: z.number(), pass: z.boolean() }),
@@ -448,7 +452,9 @@ const buildSummary = buildLink.extend({
   total: z.number().int(),
   savedRevision: z.number().int().nullable(),
 });
+const toolLook = LookSettings.omit({ name: true, description: true }).strip().meta(pii('none'));
 const buildState = buildSummary.extend({
+  look: toolLook.optional(), pins: z.array(LookPath.meta(pii('none'))).optional(),
   texts: buildTexts,
   paidPicturesLeft: z.number().int(),
   pictures: z.array(z.object({
@@ -514,10 +520,20 @@ const buildErrors = {
   BUILD_CHANGED: 'The build changed after the card was shown. No new pictures were queued. Check the page and propose a new card if requested.',
   BUILD_MAKER_CHANGED: 'The picture connection or model changed. No pictures were queued. Check the page and show a new card if requested.',
   BUILD_TEXTS_CHANGED: 'The build texts changed elsewhere. Reload them before making edits.',
+  THEME_LOOK_CHANGED: 'The look changed elsewhere. Read it again before making edits.',
   BUILD_PICTURE_NOT_OFFERED: 'That picture is not offered for this theme.',
   BUILD_LIMIT_CHANGED: 'The picture allowance changed. Check the build status and propose a new card if requested. Limits are in Admin → AI tools.',
   THEME_REVISION_CHANGED: 'The draft changed elsewhere. Nothing was replaced. An administrator can review and confirm replacing the current draft on the build page.',
 } as const;
+
+function pinMessage(locale: Locale, key: 'keptPins' | 'blockingPins', pins: string[]) {
+  const fields = pins.map((path) => {
+    const [group, ...parts] = path.split('.');
+    const label = translate(locale, `assistantChat.look.${group}`);
+    return parts.length ? `${label} (${parts.join('.')})` : label;
+  }).join(', ');
+  return translate(locale, `assistantChat.look.${key}`, { fields });
+}
 
 /** Never forward provider diagnostics or endpoint error text that might quote a picture or a name. */
 async function buildEndpoint<I extends z.ZodType, O extends z.ZodType>(env: ToolEnv, ep: import('../../../shared/contracts/define.ts').Endpoint<I, O>, input: z.input<I>) {
@@ -525,7 +541,12 @@ async function buildEndpoint<I extends z.ZodType, O extends z.ZodType>(env: Tool
     return await callEndpoint(env, ep, input);
   } catch (err) {
     if (!(err instanceof AppError)) throw err;
-    const reason = (err.details as { reason?: unknown } | undefined)?.reason ?? err.message;
+    const details = err.details as { reason?: unknown; pins?: unknown } | undefined;
+    const reason = details?.reason ?? err.message;
+    if (reason === 'THEME_LOOK_BLOCKED_PINS') {
+      const pins = z.array(LookPath).parse(details?.pins);
+      throw new AppError(err.code, pinMessage(env.ctx.user?.locale ?? 'en', 'blockingPins', pins), { reason, pins });
+    }
     if (typeof reason === 'string' && Object.hasOwn(buildErrors, reason)) {
       throw new AppError(err.code, buildErrors[reason as keyof typeof buildErrors], { reason });
     }
@@ -551,12 +572,18 @@ const themeBuildStart = handTool({
 const themeBuildStatus = handTool({
   ...buildAccess,
   name: 'theme_build_status',
-  description: 'With a build id, returns its mascot, scene and style texts, per-picture states, choices and failures, the budget used and pictures left today, this month and in this build, and a page to review the pictures. Without an id, lists builds and why pictures cannot be made now, if applicable. It also reports the number of paid pictures still missing, excluding derived pictures and pictures intentionally turned off. This tool does not return pictures. Do not poll after queuing; the Assistant shows the result to the person.',
+  description: 'With a build id, returns its mascot, scene and style texts, per-picture states, choices and failures, the budget used and pictures left today, this month and in this build, and a page to review the pictures. Without an id, lists builds and why pictures cannot be made now, if applicable. It also reports the number of paid pictures still missing, excluding derived pictures and pictures intentionally turned off. This tool does not return pictures. Do not poll after queuing; the Assistant shows the result to the person. Set includeLook: true with an id to read the current non-label look and pins before changing appearance.',
   readOnly: true,
-  input: z.object({ id: buildId.optional() }),
+  input: z.object({ id: buildId.optional(), includeLook: z.boolean().optional() }),
   output: z.union([buildState, z.object({ builds: z.array(buildSummary), notReady: explanation.nullable() })]),
-  run: async (env, { id }) => {
-    if (id) return describeBuild(await buildEndpoint(env, B.getThemeBuild, { id }), env.ctx.user?.locale ?? 'en');
+  run: async (env, { id, includeLook }) => {
+    if (id) {
+      const status = describeBuild(await buildEndpoint(env, B.getThemeBuild, { id }), env.ctx.user?.locale ?? 'en');
+      if (!includeLook) return status;
+      if (env.ctx.actor.type === 'mcp') throw new AppError('FORBIDDEN', 'The current look is available only in the in-app Assistant.');
+      const { look, pins } = await buildEndpoint(env, adminBuildLook, { id });
+      return { ...status, look: toolLook.parse(look), pins };
+    }
     const { builds, notReady } = await buildEndpoint(env, B.listThemeBuilds, {});
     return { builds: builds.map(summarizeBuild), notReady: notReady ? readinessWords[notReady] : null };
   },
@@ -665,10 +692,10 @@ const ChangeRequest = z.union([
 const themeBuildChange = handTool({
   ...buildAccess,
   name: 'theme_build_change',
-  description: `Changes the mascot, scene and style texts, or takes new colours, letters, frame and sounds from a validated theme package (only the appearance, keeping this build’s identity). Or changes one picture’s note or choice (own, base, none). It does not make pictures or cost money. Existing pictures are kept and may show older colours. ${noNames} ${textLimits}`,
+  description: `Changes the mascot, scene and style texts, or replaces these appearance settings from a validated theme package: ${BUILD_APPEARANCE.join(', ')}. Read theme_build_status with includeLook: true first; copy unchanged settings, and omit optional values inside a supplied group to remove them. Keeps the build’s identity, pictures and hand-set values. Or changes one picture’s note or choice (own, base, none). It does not make pictures or cost money. Existing pictures are kept and may show older colours. ${noNames} ${textLimits}`,
   readOnly: false,
   input: ChangeRequest,
-  output: buildSummary,
+  output: buildSummary.extend({ keptPins: z.array(LookPath.meta(pii('none'))).optional(), note: explanation.optional() }),
   precheck: (input) => 'package' in input && input.package ? packageErrors({ package: input.package }, 'theme_build_change', true) : null,
   run: async (env, input) => {
     if ('picture' in input) return summarizeBuild(await buildEndpoint(env, B.updateBuildPicture, input));
@@ -676,11 +703,13 @@ const themeBuildChange = handTool({
     if (!appearance) return summarizeBuild(await buildEndpoint(env, B.updateThemeBuild, { id, texts }));
     const { pkg } = validateThemePackage(packageText(appearance), { nativeLook: true });
     if (!pkg) throw new AppError('VALIDATION', 'The look did not pass validation. Check it with validate_theme.');
-    const current = await buildEndpoint(env, B.getThemeBuild, { id });
+    const current = await buildEndpoint(env, adminBuildLook, { id });
     const clearable = ['artPalette', 'outline', 'scheme'];
     const appearancePatch = B.updateThemeBuild.input.shape.appearance.parse(Object.fromEntries(
       BUILD_APPEARANCE.filter((key) => pkg[key] !== undefined || clearable.includes(key)).map((key) => [key, pkg[key] ?? null])));
-    return summarizeBuild(await buildEndpoint(env, B.updateThemeBuild, { id, texts, version: current.version, appearance: appearancePatch }));
+    const updated = await buildEndpoint(env, B.updateThemeBuild, { id, texts, lookVersion: current.version, appearance: appearancePatch });
+    const keptPins = updated.keptPins ?? [];
+    return { ...summarizeBuild(updated), keptPins, ...(keptPins.length ? { note: pinMessage(env.ctx.user?.locale ?? 'en', 'keptPins', keptPins) } : {}) };
   },
 });
 

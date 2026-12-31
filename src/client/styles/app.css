@@ -382,6 +382,7 @@ a {
 }
 .cc-btn--primary[data-pressed] {
   background: var(--cc-accent-strong);
+  color: var(--cc-accent-strong-text);
 }
 .cc-btn--danger {
   background: var(--cc-danger);
@@ -5616,12 +5617,12 @@ html:has(.cc-classroom) {
   height: 3.25rem;
   border-radius: var(--cc-radius-sm);
   background: var(--cc-accent);
-  color: var(--cc-on-strong);
+  color: var(--cc-accent-text);
 }
 .cc-student-tile .cc-student-tile__icon svg {
   width: 2rem;
   height: 2rem;
-  color: var(--cc-on-strong);
+  color: inherit;
 }
 /* Forced colours replace the coloured square behind the icon but keep a colour set on the svg itself. */
 @media (forced-colors: active) {
@@ -5650,18 +5651,23 @@ html:has(.cc-classroom) {
 }
 .cc-student-tile__icon[data-tile='newGoal'] {
   background: var(--cc-counter-leaf);
+  color: var(--cc-on-strong);
 }
 .cc-student-tile__icon[data-tile='howIsItGoing'] {
   background: var(--cc-counter-plum);
+  color: var(--cc-on-strong);
 }
 .cc-student-tile__icon[data-tile='showMyWork'] {
   background: var(--cc-counter-rust);
+  color: var(--cc-on-strong);
 }
 .cc-student-tile__icon[data-tile='achievements'] {
   background: var(--cc-counter-teal);
+  color: var(--cc-on-strong);
 }
 .cc-student-tile__icon[data-tile='avatar'] {
   background: var(--cc-counter-berry);
+  color: var(--cc-on-strong);
 }
 .cc-student-tile__icon--points {
   display: flex;

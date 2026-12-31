@@ -165,7 +165,7 @@ export const isDerivedPackageToken = (t: string): t is DerivedPackageToken => Ob
  *   theme's own `bg` (`CELEBRATION_SCRIM`), translucent. Dialog backdrops keep `overlay`; headings on a
  *   scene keep `scene-scrim`.
  */
-export const DERIVED_ONLY_TOKENS = ['band', 'celebration-scrim'] as const;
+export const DERIVED_ONLY_TOKENS = ['band', 'celebration-scrim', 'accent-strong-text'] as const;
 export type DerivedOnlyToken = (typeof DERIVED_ONLY_TOKENS)[number];
 export type DerivedOnlyColors = Record<DerivedOnlyToken, string>;
 /** The scrim formula: `bg` at this OKLCH lightness, its hue kept, chroma capped, shown at this opacity. */
@@ -173,6 +173,7 @@ export const CELEBRATION_SCRIM = { lightness: 0.22, maxChroma: 0.04, opacity: 0.
 export const DERIVED_ONLY_DOCS: Record<DerivedOnlyToken, TokenDoc> = {
   band: { group: 'page', use: 'Fill of the classroom top bar (derived: the surface colour unless a built-in sets it). Text and hints on it are contrast-checked (S56a).' },
   'celebration-scrim': { group: 'page', use: 'Whole-screen scrim of a celebration moment (derived: a dark shade of bg, translucent; S56a).' },
+  'accent-strong-text': { group: 'accent', use: 'Text or icon on accent-strong (derived, not in packages).' },
 };
 
 export const MASCOT_POSES = ['idle', 'cheer', 'thinking', 'celebrate', 'sleepy'] as const;
@@ -284,7 +285,7 @@ export const TOKEN_DOCS: Record<ColorToken, TokenDoc> = {
   accent: { group: 'accent', use: 'Primary buttons, selected states, links; the default counter colour and bar segment.' },
   'accent-strong': { group: 'accent', use: 'Pressed primary buttons and accent text on the page and cards.' },
   'accent-soft': { group: 'accent', use: 'Selected rows, active navigation, soft accent backgrounds.' },
-  'accent-text': { group: 'accent', use: 'Text on accent and accent-strong (primary button labels).' },
+  'accent-text': { group: 'accent', use: 'Text on accent (primary button labels and student tile icons).' },
   focus: { group: 'accent', use: 'Keyboard focus ring (3:1 on bg and surface).' },
   success: { group: 'accent', use: 'Success text and chips.' },
   'success-soft': { group: 'accent', use: 'Success alert background.' },

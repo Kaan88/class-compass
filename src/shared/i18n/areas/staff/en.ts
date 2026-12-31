@@ -75,6 +75,8 @@ export const en = {
   'themes.build.style': "Drawing style",
   'assistantChat.visionChanged': 'The connection or its ability to read pictures changed during this answer. Send your message again.',
   'assistantChat.tool.look_at_theme_pictures': 'Look at theme pictures',
+  'assistantChat.look.keptPins': 'Kept your hand-set values: {fields}.',
+  'assistantChat.look.blockingPins': 'This look would not work with these hand-set values: {fields}. Nothing was changed.',
   'assistantChat.look.colors': 'Colours',
   'assistantChat.look.artPalette': 'Picture palette',
   'assistantChat.look.typography': 'Lettering',

@@ -213,12 +213,14 @@ Choose the palette in this order. The validator checks every pair (WCAG contrast
 1. **Page and cards.** `bg`, `surface` and `text` first. Classroom text is read from the back of the room, so `text`
    needs **7:1** on `bg`, `surface` and `scene-scrim`, and 4.5:1 on `surface-2` and `accent-soft`. `text-muted` needs
    4.5:1 on `bg`, `surface` and `surface-2`.
-2. **Accent.** `accent-text` needs 4.5:1 on `accent` and `accent-strong`. `accent-strong` is also link text: 4.5:1 on
-   `bg`, `surface` and `accent-soft`.
+2. **Accent.** `accent-text` needs 4.5:1 on `accent`. The app derives `accent-strong-text` for text on
+   `accent-strong`: it keeps `accent-text` if it reaches 4.5:1 there, otherwise using whichever of black or
+   white has higher contrast. `accent-strong` is also link text: 4.5:1 on `bg`, `surface` and `accent-soft`.
 3. **Accent apart from danger and warning (D-322).** `accent` must be at least **50°** of OKLCH hue away from `danger`
    and from `warning`, and `accent-strong` from `danger-strong` (error `HUE`). A darker red does not help; another hue
-   does. So a red, orange or yellow accent is refused: put that colour into `bg`, `surface-2`, `accent-soft` or a trim.
-   A grey accent passes beside a clear red and amber; two greys never do.
+   does. If a red, orange or yellow accent clashes with the selected status inks, keep it by selecting status inks
+   that meet the hue gap, or put it into `bg`, `surface-2`, `accent-soft` or a trim. A grey accent passes beside a
+   clear red and amber; two greys never do.
 4. **Status.** `success`, `warning` and `danger` keep their meaning in every theme (green, amber, red) and need 4.5:1
    on `surface` and on their own `-soft` colour; `on-strong` needs 4.5:1 on `danger` and `success`.
 5. **Counter levels.** `level-0` to `level-3` stay neutral, amber, deeper amber, soft red, each with `text` at 4.5:1.
@@ -265,9 +267,9 @@ also where the bar has no room for the picture. Without a band picture the top b
 | Token | Used for | Contrast | explorer | deepsea | football | arena | popstage | strawberry-milk |
 |---|---|---|---|---|---|---|---|---|
 | `accent` | Primary buttons, selected states, links; the default counter colour and bar segment. | under accent-text ≥ 4.5 | `#305f4d` | `#14647b` | `#1855a1` | `#3045b8` | `#5044a4` | `#b52488` |
-| `accent-strong` | Pressed primary buttons and accent text on the page and cards. | under accent-text ≥ 4.5; on surface ≥ 4.5; on bg ≥ 4.5; on accent-soft ≥ 4.5 | `#244a3c` | `#0e4b5d` | `#123d78` | `#25358d` | `#37307a` | `#911c6d` |
+| `accent-strong` | Pressed primary buttons and accent text on the page and cards. | on surface ≥ 4.5; on bg ≥ 4.5; on accent-soft ≥ 4.5; under derived accent-strong-text ≥ 4.5 | `#244a3c` | `#0e4b5d` | `#123d78` | `#25358d` | `#37307a` | `#911c6d` |
 | `accent-soft` | Selected rows, active navigation, soft accent backgrounds. | under text ≥ 4.5; under accent-strong ≥ 4.5 | `#ebddab` | `#d3eaf0` | `#dce8f7` | `#dde3fb` | `#e6e1f8` | `#ffdfef` |
-| `accent-text` | Text on accent and accent-strong (primary button labels). | on accent ≥ 4.5; on accent-strong ≥ 4.5 | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
+| `accent-text` | Text on accent (primary button labels and student tile icons). | on accent ≥ 4.5 | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` | `#ffffff` |
 | `focus` | Keyboard focus ring (3:1 on bg and surface). | on bg ≥ 3; on surface ≥ 3 | `#14182b` | `#123440` | `#173d36` | `#182440` | `#271e3b` | `#3a1f3c` |
 | `success` | Success text and chips. | on surface ≥ 4.5; on success-soft ≥ 4.5; under on-strong ≥ 4.5 | `#17733f` | `#23664e` | `#276345` | `#176346` | `#14675c` | `#17733f` |
 | `success-soft` | Success alert background. | under success ≥ 4.5 | `#dcf3e5` | `#dbf0e6` | `#d9f0df` | `#d8f0e4` | `#d6f1ea` | `#dcf3e5` |

@@ -72,6 +72,8 @@ export const tr = {
   'themes.build.style': "Çizim tarzı",
   'assistantChat.visionChanged': 'Yanıt hazırlanırken bağlantı ya da modelin resimleri inceleme özelliği değişti. Mesajınızı yeniden gönderin.',
   'assistantChat.tool.look_at_theme_pictures': 'Tema resimlerine bak',
+  'assistantChat.look.keptPins': 'Sizin belirlediğiniz değerler korundu: {fields}.',
+  'assistantChat.look.blockingPins': 'Bu görünüm, sizin belirlediğiniz şu değerlerle kullanılamaz: {fields}. Hiçbir değişiklik yapılmadı.',
   'assistantChat.look.colors': 'Renkler',
   'assistantChat.look.artPalette': 'Resimlerin renk paleti',
   'assistantChat.look.typography': 'Yazı biçimi',

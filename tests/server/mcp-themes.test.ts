@@ -17,7 +17,7 @@ import { PROMPTS } from '../../src/server/modules/mcp/prompts.ts';
 import { capabilityLines } from '../../src/server/modules/assistantChat/agent.ts';
 import { exampleKeys, linkDocs, resourceUriOf } from '../../src/server/modules/mcp/resources.ts';
 import { THEME_KEYS } from '../../src/shared/themes.ts';
-import { CONTRAST_PAIRS } from '../../src/shared/themePackage/contrast.ts';
+import { ACCENT_STRONG_CONTRAST, CONTRAST_PAIRS } from '../../src/shared/themePackage/contrast.ts';
 import { makeSoundPack } from '../../src/shared/themePackage/sound.ts';
 import { ACHIEVEMENT_FRAMES } from '../../src/shared/themePackage/engine.ts';
 import { OUTLINE_EDGES, OUTLINE_TRIMS } from '../../src/shared/themePackage/frame.ts';
@@ -235,7 +235,8 @@ describe('preview_theme (D-164)', () => {
     const accent = r.data.colors.find((c: { token: string }) => c.token === 'accent');
     expect(accent).toEqual({ token: 'accent', value: example(pkg.base).colors.accent, source: 'base' });
     expect(r.data.colors.find((c: { token: string }) => c.token === 'print-ink').source).toBe('fixed');
-    expect(r.data.contrast).toHaveLength(CONTRAST_PAIRS.length);
+    expect(r.data.contrast).toHaveLength(CONTRAST_PAIRS.length + 1);
+    expect(r.data.contrast).toMatchObject([...CONTRAST_PAIRS, ACCENT_STRONG_CONTRAST]);
     for (const p of r.data.contrast) expect(p.pass).toBe(p.ratio >= p.min);
     expect(r.data).not.toHaveProperty('art');
   });

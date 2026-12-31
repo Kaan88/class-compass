@@ -17,6 +17,7 @@ export type LookHistory = {
   original: LookSettings;
   previous?: LookSettings;
   locked: string[];
+  version?: number;
   previousLocks?: string[];
   originalLocks?: string[];
   // Present only for a build working copy that has unsaved look changes.
@@ -58,7 +59,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function changedLookPath(before: LookSettings, after: LookSettings, path: string): boolean {
   const at = (look: unknown) => path.split('.').reduce<unknown>((value, key) =>
     record(value) && Object.hasOwn(value, key) ? value[key] : undefined, look);
-  return !same(at(before), at(after));
+  return lookChanges(at(before), at(after)).length > 0;
 }
 
 /** Arrays are one value (order and individual cue notes are edited together). Object siblings are independent. */
@@ -93,15 +94,18 @@ ownCues.forEach((path) => optionalPaths.add(path));
 export const LookPath = z.string().max(96).refine((path) => knownPaths.has(path), 'Unknown look field');
 /** A model can propose changes only within the person's explicit scope, never to hand-set fields.
  * Every proposal is later parsed by the full strict look schema and package validator. */
-export function scopedLook(before: LookSettings, candidate: unknown, allowed: readonly string[], locked: readonly string[]): unknown {
+export function scopedLook(before: LookSettings, candidate: unknown, allowed: readonly string[], locked: readonly string[], replaceGroups = false): unknown {
   function project(old: unknown, next: unknown, path: string): unknown {
     if (!allowed.some((key) => overlaps(key, path))) return old;
-    if (record(next) && (record(old) || old == null)) {
+    // An omitted cue map may still contain individually pinned cues. Keep just those cues.
+    const incoming = replaceGroups && next === undefined && path === 'sounds.overrides' && record(old) &&
+      locked.some((key) => key.startsWith(path + '.')) ? {} : next;
+    if (record(incoming) && (record(old) || old == null)) {
       const previous = record(old) ? old : {};
-      const keys = [...new Set([...Object.keys(previous), ...Object.keys(next)])]
+      const keys = [...new Set([...Object.keys(previous), ...Object.keys(incoming)])]
         .filter((key) => !['__proto__', 'constructor', 'prototype'].includes(key));
       const entries = keys.flatMap((key) => {
-        const value = project(previous[key], Object.hasOwn(next, key) ? next[key] : previous[key], path + '.' + key);
+        const value = project(previous[key], Object.hasOwn(incoming, key) || replaceGroups ? incoming[key] : previous[key], path + '.' + key);
         return value === undefined ? [] : [[key, value]];
       });
       // A selected child can introduce an optional group. If nothing in it was selected, keep it absent.

@@ -1,7 +1,10 @@
-import { CONTRAST_PAIRS, HUE_PAIRS, contrastFailures, derivedContrastFailures, hueFailures, luminance, pairContrast, parseHex } from './contrast.ts';
+import { AA, AA_LARGE, CONTRAST_PAIRS, HUE_PAIRS, hslToRgb, contrastFailures, derivedContrastFailures, hueFailures, luminance, pairContrast, parseHex } from './contrast.ts';
 import { blendHex, colorDistance, derivedOnlyColors, oklchToHex, toOklch } from './oklch.ts';
 import type { ThemePackage } from './schema.ts';
 import { packageColors } from './art.ts';
+import { STYLE_LIMITS } from './limits.ts';
+import { contrastWitness } from './paletteWitness.ts';
+import { readableInk } from './wcag.ts';
 import { PACKAGE_COLOR_TOKENS, type PackageColorToken, type ThemeColors } from './tokens.ts';
 
 export const MAIN_COLORS = ['bg', 'surface', 'text', 'accent', 'deco-1', 'deco-2'] as const;
@@ -88,6 +91,11 @@ export function inspectPalette(input: Input, token: PackageColorToken) {
 /** Simple controls generate a complete palette. Advanced overrides are considered together first (e.g.
  * both colours of a button). A conflict is reported; an override is not silently replaced. */
 export function deriveThemePalette(input: Input, main: MainColors, overrides: ColorOverrides = {}, scheme: Scheme = input.scheme ?? 'light') {
+  return derive(input, main, overrides, scheme, true);
+}
+
+function derive(input: Input, main: MainColors, overrides: ColorOverrides, scheme: Scheme, tryExact: boolean):
+  { colors: Colors; adjustments: Array<{ token: PackageColorToken; requested: string; nearest: string | null; issues: PaletteIssue[] }>; issues: PaletteIssue[] } {
   const dark = scheme === 'dark';
   const inputColors = packageColors(input);
   const desired = { ...main, ...overrides };
@@ -104,7 +112,8 @@ export function deriveThemePalette(input: Input, main: MainColors, overrides: Co
   };
   const vivid = (color: string, grounds = bgs, also: (value: string) => boolean = () => true) =>
     closest(color, (value) => enough(value, grounds, 4.5) && enough(onStrong, [value], 4.5) && also(value), true);
-  const accent = closest(source('accent'), (value) => enough(onStrong, [value], 4.5)) ?? ink;
+  const accent = source('accent');
+  const accentText = readableInk(onStrong, accent);
   const accentSoft = soft(accent);
   const strong = vivid(blendHex(accent, 0.78, ink), [...bgs, accentSoft]) ?? ink;
   const separated = (a: string, b: string) =>
@@ -119,11 +128,11 @@ export function deriveThemePalette(input: Input, main: MainColors, overrides: Co
   const deco3 = blendHex(deco1, 0.5, deco2);
   const base: Colors = { ...input.colors, bg, surface, 'surface-2': surface, 'scene-scrim': surface,
     text, 'text-muted': closest(blendHex(text, 0.8, surface), (value) => enough(value, bgs, 4.5)) ?? ink,
-    accent, 'accent-strong': strong, 'accent-soft': accentSoft, 'accent-text': onStrong, 'on-strong': onStrong,
+    accent, 'accent-strong': strong, 'accent-soft': accentSoft, 'accent-text': accentText, 'on-strong': onStrong,
     border: blendHex(text, 0.22, surface), 'border-strong': ink,
     success, warning, danger, 'danger-strong': dangerStrong, 'success-soft': soft(success), 'warning-soft': soft(warning), 'danger-soft': soft(danger),
     focus: strong, 'icon-accent': strong, 'segment-on': strong, 'segment-off': soft(accent),
-    'display-banner-bg': accent, 'display-banner-text': onStrong, 'display-banner-border': strong,
+    'display-banner-bg': accent, 'display-banner-text': accentText, 'display-banner-border': strong,
     'counter-accent': strong, 'counter-accent-edge': strong,
     'deco-1': deco1, 'deco-2': deco2, 'deco-3': deco3, pattern: deco3,
     'art-sky': soft(deco1), 'art-ground': soft(deco2), 'art-light': surface,
@@ -168,6 +177,17 @@ export function deriveThemePalette(input: Input, main: MainColors, overrides: Co
     apply(token);
     if (issues(colors, input.avatar).some(({ tokens }) => tokens.includes(token))) colors[token] = base[token];
   }
+  if (tryExact && (pins.some((token) => desired[token] !== colors[token]) || issues(colors, input.avatar).length)) {
+    const start = { ...input, colors: base, scheme };
+    if (!pinConflicts(start, desired, true).length) {
+      const coherent = paletteWitness(start, desired, true, true);
+      if (coherent) return { colors: coherent.colors, adjustments: [], issues: [] };
+      const alternate = { ...start, colors: derive(input, {}, {}, dark ? 'light' : 'dark', false).colors };
+      const exact = paletteWitness(alternate, desired, true, true) ?? paletteWitness(start, desired) ??
+        paletteWitness(alternate, desired);
+      if (exact) return { colors: exact.colors, adjustments: [], issues: [] };
+    }
+  }
   const adjustments = pins.filter((token) => desired[token] !== colors[token]).map((token) => {
     const checked = inspectPalette({ ...input, colors: { ...colors, [token]: desired[token]! } }, token);
     const nearest = checked.nearest ?? (issues(colors, input.avatar, token).length ? null : colors[token]);
@@ -194,11 +214,15 @@ function pinConflicts(input: Input, pins: ColorOverrides, fixedAvatar: boolean):
       requirements.set(open, [...requirements.get(open) ?? [], rule]);
     }
   }
+  const rangesByOpen = new Map<string, [number, number][]>();
   for (const [open, rules] of requirements) {
     let ranges: [number, number][] = [[0, 1]];
-    for (const { value, min } of rules) {
+    for (const { value, min, pin } of rules) {
       const l = luminance(parseHex(value)) + 0.05;
       const below = l / min - 0.05, above = l * min - 0.05;
+      if (below < 0 && above > 1)
+        failures.push({ kind: 'contrast', tokens: [pin, open],
+          actual: Math.max(l / 0.05, 1.05 / l), minimum: min });
       ranges = ranges.flatMap(([lo, hi]) => {
         const next: [number, number][] = [];
         if (lo <= below) next.push([lo, Math.min(hi, below)]);
@@ -206,8 +230,19 @@ function pinConflicts(input: Input, pins: ColorOverrides, fixedAvatar: boolean):
         return next;
       });
     }
+    rangesByOpen.set(open, ranges);
     if (!ranges.length) failures.push({ kind: 'contrast', tokens: [...new Set(rules.map(({ pin }) => pin)), open],
       minimum: Math.max(...rules.map(({ min }) => min)) });
+  }
+  // Two open partners can both have nonempty ranges, yet never contrast with each other.
+  for (const { fg, bg, min } of CONTRAST_PAIRS) {
+    const a = rangesByOpen.get(fg), b = rangesByOpen.get(bg);
+    if (!a?.length || !b?.length) continue;
+    const best = Math.max(...a.flatMap(([alo, ahi]) => b.map(([blo, bhi]) =>
+      Math.max((ahi + 0.05) / (blo + 0.05), (bhi + 0.05) / (alo + 0.05)))));
+    if (best + 1e-10 < min) failures.push({ kind: 'contrast',
+      tokens: [...new Set([...requirements.get(fg)!, ...requirements.get(bg)!].map(({ pin }) => pin)), fg, bg],
+      actual: best, minimum: min });
   }
   const pinned = (token: string) => Object.hasOwn(pins, token);
   const colors = { ...input.colors, ...pins };
@@ -230,25 +265,200 @@ function pinConflicts(input: Input, pins: ColorOverrides, fixedAvatar: boolean):
   return failures;
 }
 
-export function checkPalettePins(input: Input, pins: ColorOverrides, fixedAvatar: boolean) {
+type PaletteWitness = { colors: Colors; avatar: Avatar };
+
+function initialsInk(colors: Colors, avatar: Avatar, pinned?: string) {
+  const full = packageColors({ colors });
+  const fits = (ink: string) => !contrastFailures({ ...full, 'avatar-text': ink }, avatar, 'avatar-text').length;
+  if (pinned !== undefined) return fits(pinned) ? pinned : undefined;
+  for (const ink of [full['avatar-text'], white, black]) if (fits(ink)) return ink;
+  // Each circle admits two intervals. Intersect them before searching sRGB.
+  let intervals: [number, number][] = [[0.05, 1.05]];
+  for (let hue = 0; hue < 360 && intervals.length; hue += 5) {
+    for (const [lightness, min] of [[avatar.lightness, AA_LARGE], [avatar.lightnessSmall, AA]] as const) {
+      const l = luminance(hslToRgb(hue, avatar.saturation, lightness)) + 0.05;
+      intervals = intervals.flatMap(([a, b]) => {
+        const out: [number, number][] = [];
+        if (a <= l / min) out.push([a, Math.min(b, l / min)]);
+        if (b >= l * min) out.push([Math.max(a, l * min), b]);
+        return out;
+      });
+    }
+  }
+  return intervals.length ? closest(full['avatar-text'], (ink) => {
+    const l = luminance(parseHex(ink)) + 0.05;
+    return intervals.some(([a, b]) => a <= l && l <= b) && fits(ink);
+  }, true) ?? undefined : undefined;
+}
+
+/** Retain exact pins; model colours and avatar settings not selected by the person are free. */
+export function paletteWitness(input: Input, pins: ColorOverrides, fixedAvatar = true, coherentOnly = false): PaletteWitness | null {
+  if (pinConflicts(input, pins, fixedAvatar).length) return null;
+  const { avatar } = input;
+  const [dim, bright] = STYLE_LIMITS.avatarLightness;
+  const profiles = fixedAvatar ? [avatar] : [avatar, ...[dim, bright].map((lightness) =>
+    ({ saturation: 0, lightness, lightnessSmall: lightness }))];
+  const profile = profiles.map((avatar) => ({ avatar, ink: initialsInk(input.colors, avatar, pins['avatar-text']) })).find(({ ink }) => ink !== undefined);
+  if (!profile?.ink) return null;
+  const initial = { ...input.colors, ...pins, 'avatar-text': profile.ink };
+  // Let an unconstrained avatar rim/ink go all the way to either extreme when necessary.
+  for (const token of ['avatar-ink', 'avatar-white'] as const) {
+    if (pins[token] !== undefined) continue;
+    const full = packageColors({ colors: initial });
+    const other = token === 'avatar-ink' ? 'avatar-white' : 'avatar-ink';
+    const colors = [initial[token], white, black];
+    if (pins[other] === undefined && issues(initial, profile.avatar, token, full).length) {
+      initial['avatar-ink'] = black; initial['avatar-white'] = white;
+    } else {
+      const found = colors.find((ink) => !issues({ ...initial, [token]: ink }, profile.avatar, token).length);
+      if (found) initial[token] = found;
+    }
+  }
+  const accept = (colors: Colors) => {
+    if (pins['border-strong'] === undefined && issues(colors, profile.avatar, 'border-strong').length) {
+      const candidate = [black, white].find((value) => !issues({ ...colors, 'border-strong': value }, profile.avatar, 'border-strong').length);
+      if (candidate) colors['border-strong'] = candidate;
+    }
+    return !issues(colors, profile.avatar).length;
+  };
+  const direct = { ...initial };
+  const model = { ...input.colors, 'avatar-text': initial['avatar-text'], 'avatar-ink': initial['avatar-ink'], 'avatar-white': initial['avatar-white'] };
+  const colors = accept(direct) ? direct : contrastWitness(model, pins, accept, coherentOnly);
+  return colors ? { colors, avatar: profile.avatar } : null;
+}
+
+type PaletteAdjustment = { token: PackageColorToken; requested: string; nearest: string; issues: PaletteIssue[] };
+type PaletteAlternative = {
+  replacement: ColorOverrides;
+  adjustments: PaletteAdjustment[];
+  avatarAdjustment: { requested: Avatar; nearest: Avatar } | null;
+};
+
+/** Search outwards, then narrow the first checked interval down to the rounded sRGB boundary.
+ * Sampling in both directions matters: contrast can have a dark and a light solution. */
+function alongLightness(requested: string, end: number, chroma: number, fit: (value: string) => PaletteWitness | null) {
+  const { l, h } = toOklch(requested);
+  const seen = new Map<string, PaletteWitness | null>();
+  const probe = (part: number) => {
+    const value = oklchToHex({ l: l + part * (end - l), c: chroma, h }) + requested.slice(7);
+    if (!seen.has(value)) seen.set(value, value === requested ? null : fit(value));
+    return seen.get(value);
+  };
+  const steps = Math.max(1, Math.ceil(Math.abs(end - l) / 0.025));
+  for (let i = 0; i <= steps; i++) {
+    let hi = i / steps;
+    let found = probe(hi);
+    if (!found) continue;
+    let lo = Math.max(0, (i - 1) / steps);
+    for (let j = 0; j < 6; j++) {
+      const mid = (lo + hi) / 2;
+      const next = probe(mid);
+      if (next) { hi = mid; found = next; }
+      else lo = mid;
+    }
+    return found;
+  }
+  return null;
+}
+
+/** Preflight offers checked sets of pins, not individually plausible but incompatible changes. */
+export function checkPalettePins(input: Input, pins: ColorOverrides, fixedAvatar: boolean, alternate?: Colors) {
+  const fit = (trial: ColorOverrides, fixed: boolean, seed?: PaletteWitness, coherentOnly = false) =>
+    (seed ? paletteWitness({ ...input, ...seed }, trial, true, true) : null) ??
+    paletteWitness(input, trial, fixed, true) ??
+    (alternate ? paletteWitness({ ...input, colors: alternate }, trial, fixed, true) : null) ??
+    (coherentOnly ? null : paletteWitness(input, trial, fixed) ??
+      (alternate ? paletteWitness({ ...input, colors: alternate }, trial, fixed) : null));
+  const witness = fit(pins, fixedAvatar);
+  if (witness) return { witness, adjustments: [], issues: [], replacement: null, avatarAdjustment: null, alternatives: [] };
+  const pinned = PACKAGE_COLOR_TOKENS.filter((token) => pins[token] !== undefined);
   const conflicts = pinConflicts(input, pins, fixedAvatar);
-  // A suggestion for one pin need not resolve an independent conflict elsewhere in the form.
-  const adjustments = PACKAGE_COLOR_TOKENS.flatMap((token) => {
-    const requested = pins[token];
-    if (requested === undefined) return [];
-    const here = conflicts.filter(({ tokens }) => tokens.includes(token));
-    if (!here.length) return [];
-    const nearest = closest(requested, (value) => !pinConflicts(input, { ...pins, [token]: value }, fixedAvatar)
-      .some(({ tokens }) => tokens.includes(token)), here.some(({ kind }) => kind === 'hue'));
-    return [{ token, requested, nearest, issues: here }];
-  });
-  return { adjustments, issues: conflicts };
+  const avatarImpossible = fixedAvatar && !initialsInk(input.colors, input.avatar);
+  const reasons: PaletteIssue[] = conflicts.length ? conflicts : avatarImpossible ? [{
+    kind: 'contrast', tokens: ['avatar-text', 'avatar'], minimum: AA,
+  }] : [{ kind: 'contrast', tokens: pinned, minimum: AA }];
+  const fixed = fixedAvatar && !avatarImpossible;
+  const ranked = new Map<string, { alternative: PaletteAlternative; distance: number }>();
+  const consider = (candidate: PaletteWitness) => {
+    const replacement = Object.fromEntries(pinned.map((token) => [token, candidate.colors[token]]));
+    const adjustments = pinned.filter((token) => pins[token] !== candidate.colors[token]).map((token) =>
+      ({ token, requested: pins[token]!, nearest: candidate.colors[token], issues: reasons.filter(({ tokens }) => tokens.includes(token)) }));
+    const distance = adjustments.reduce((sum, { requested, nearest }) => sum + colorDistance(requested, nearest).all, 0);
+    const avatarAdjustment = avatarImpossible ? { requested: input.avatar, nearest: candidate.avatar } : null;
+    if (adjustments.length || avatarAdjustment) ranked.set(JSON.stringify(replacement),
+      { alternative: { replacement, adjustments, avatarAdjustment }, distance });
+  };
+
+  const repair = (kept: ColorOverrides, token: PackageColorToken, seed: PaletteWitness, localOnly = false) => {
+    const requested = pins[token]!;
+    const { c } = toOklch(requested);
+    const found: PaletteWitness[] = [];
+    const fits = (value: string) => {
+      const trial = { ...kept, [token]: value };
+      if (localOnly) {
+        const colors = { ...seed.colors, [token]: value };
+        return issues(colors, seed.avatar, token).length ? null : { ...seed, colors };
+      }
+      if (pinConflicts(input, trial, fixed).length) return null;
+      return fit(trial, fixed, seed, true);
+    };
+    for (const strength of [1, 0.75, 0.5, 0.25, 0]) {
+      for (const end of [0, 1]) {
+        const candidate = alongLightness(requested, end, c * strength, fits);
+        if (candidate) found.push(candidate);
+      }
+      if (found.length || c < 0.001) break;
+    }
+    if (!found.length && conflicts.some(({ kind, tokens }) => kind === 'hue' && tokens.includes(token))) {
+      const value = closest(requested, (sample) => fits(sample) !== null, true);
+      const candidate = value && fits(value);
+      if (candidate) found.push(candidate);
+    }
+    return found;
+  };
+
+  // Compare both directions for each pin independently; do not prefer the first token in a conflict.
+  for (const token of pinned) {
+    if (conflicts.some(({ tokens }) => !tokens.includes(token))) continue;
+    const kept = { ...pins };
+    delete kept[token];
+    const seed = fit(kept, fixed);
+    if (seed) repair(kept, token, seed).forEach(consider);
+  }
+  const nearestRepair = (kept: ColorOverrides, token: PackageColorToken, seed: PaletteWitness) => {
+    const local = repair(kept, token, seed, true).filter(({ colors, avatar }) => !issues(colors, avatar).length);
+    const candidates = local.length ? local : repair(kept, token, seed);
+    return candidates.sort((a, b) =>
+      colorDistance(pins[token]!, a.colors[token]).all - colorDistance(pins[token]!, b.colors[token]).all)[0];
+  };
+  if (!ranked.size) {
+    // Multiple incompatible pins: accumulate a checked set. Repair each rejected pin against the
+    // whole set so even the fallback cannot quietly replace a chosen hue with a template colour.
+    for (const order of [pinned, [...pinned].reverse()]) {
+      const kept: ColorOverrides = {};
+      const initial = fit(kept, fixed);
+      if (!initial) continue;
+      let candidate: PaletteWitness = initial;
+      for (const token of order) {
+        const next = fit({ ...kept, [token]: pins[token]! }, fixed, candidate) ??
+          nearestRepair(kept, token, candidate);
+        if (!next) break;
+        kept[token] = next.colors[token];
+        candidate = next;
+      }
+      if (Object.keys(kept).length === pinned.length) consider(candidate);
+    }
+  }
+  const alternatives = [...ranked.values()].sort((a, b) => a.distance - b.distance).slice(0, 3).map(({ alternative }) => alternative);
+  const first = alternatives[0];
+  return { witness: null, adjustments: first?.adjustments ?? [], issues: reasons, replacement: first?.replacement ?? null,
+    avatarAdjustment: first?.avatarAdjustment ?? null, alternatives };
 }
 
 /** Fit user's pins to an existing design. Keep independent model colours, including the grounds.
  * First retint the accent family in the model's own lightness/chroma, then repair failing neighbours only.
  * If a model paints itself into a corner, its next round gets normal validator feedback, not dropped pins. */
-export function fitPalettePins(input: Input, pins: ColorOverrides): Colors {
+export function fitPalettePins(input: Input, pins: ColorOverrides, fallback?: PaletteWitness | null): PaletteWitness | null {
   const colors = { ...input.colors, ...pins };
   if (pins.accent !== undefined && pins.accent !== input.colors.accent) {
     const { h, c } = toOklch(pins.accent);
@@ -265,26 +475,29 @@ export function fitPalettePins(input: Input, pins: ColorOverrides): Colors {
   const primary = new Set<PackageColorToken>(MAIN_COLORS);
   const ordered = [...open.filter((token) => !primary.has(token)), ...open.filter((token) => primary.has(token))];
   let problems = issues(colors, input.avatar);
-  if (!problems.length) return colors;
+  if (!problems.length) return { colors, avatar: input.avatar };
   for (const token of ordered) {
     if (!problems.some(({ tokens }) => tokens.includes(token))) continue;
     const checked = inspectPalette({ ...input, colors }, token);
     if (checked.nearest && checked.nearest !== colors[token]) {
       colors[token] = checked.nearest;
       problems = issues(colors, input.avatar);
-      if (!problems.length) return colors;
+      if (!problems.length) return { colors, avatar: input.avatar };
     }
   }
 
   // A coupled change can have no path through individually valid steps. Try a complete witness then
   // restore model values wherever they fit, keeping the person's pins in both candidates.
-  const witness = { ...deriveThemePalette(input, {}, pins).colors, ...pins };
-  if (issues(witness, input.avatar).length) return colors;
+  const fallbackInk = fallback && initialsInk(fallback.colors, input.avatar, pins['avatar-text']);
+  const best = fallback && fallbackInk ? { colors: { ...fallback.colors, 'avatar-text': fallbackInk }, avatar: input.avatar } :
+    fallback ?? paletteWitness({ ...input, colors: preferred }, pins);
+  if (!best) return null;
+  const witness = { ...best.colors };
   for (const token of [...ordered].reverse()) {
     const value = witness[token];
     if (Object.hasOwn(preferred, token)) witness[token] = preferred[token];
     else delete (witness as Partial<Colors>)[token];
-    if (issues(witness, input.avatar, token).length) witness[token] = value;
+    if (issues(witness, best.avatar, token).length) witness[token] = value;
   }
-  return witness;
+  return { colors: witness, avatar: best.avatar };
 }

@@ -26,10 +26,11 @@ export const WordsEdit = z.strictObject({ target: LookTarget, description: Desig
   fields: WordFields.optional(), allowPinned: z.boolean().optional() });
 export const WordsPatch = z.strictObject({ fields: WordFields, patch: z.record(z.string(), z.unknown()) });
 export type LookTarget = z.infer<typeof LookTarget>;
+export const WORDS_FAILURES = [...DESIGN_FAILURES, 'blockedPins', 'editName', 'lookChanged'] as const;
 export const WordsResult = z.discriminatedUnion('state', [
   Id.extend({ state: z.literal('designing'), target: LookTarget }),
   Id.extend({ state: z.literal('ready'), target: LookTarget, look: LookState.shape.look, changed: z.array(LookPath), keptPins: z.array(LookPath) }),
-  Id.extend({ state: z.literal('failed'), target: LookTarget, failure: z.enum(DESIGN_FAILURES) }),
+  Id.extend({ state: z.literal('failed'), target: LookTarget, failure: z.enum(WORDS_FAILURES), blockingPins: z.array(LookPath).optional() }),
   Id.extend({ state: z.literal('started'), target: LookTarget }),
 ]);
 const Availability = z.object({ open: z.boolean(), reason: z.enum(['noChat', 'teacherPicturesOff', 'chatNotReady', 'budget']).nullable(),

@@ -9,7 +9,7 @@
 import { z } from 'zod';
 import { SHA256, type PictureManifest, type PictureRef } from '../themePackage/bundle.ts';
 import { ThemeSlug } from '../themePackage/contractParts.ts';
-import { LookSettings } from '../themePackage/customLook.ts';
+import { LookPath, LookSettings } from '../themePackage/customLook.ts';
 import { HexColor, Sounds, Typography } from '../themePackage/schema.ts';
 import { ThemeOutlineSchema } from '../themePackage/frame.ts';
 import { MASCOT_SLOTS, PICTURE_SLOTS, SPRITE_SLOTS } from '../themePackage/slots.ts';
@@ -201,7 +201,8 @@ export const updateThemeBuild = endpoint({
       artPalette: LookSettings.shape.artPalette.nullable(), outline: LookSettings.shape.outline.nullable(),
       scheme: LookSettings.shape.scheme.nullable(),
     }).partial().optional(),
-    version: z.number().int().positive().optional() }), output: ThemeBuild,
+    version: z.number().int().positive().optional(), lookVersion: z.number().int().positive().optional() }),
+  output: ThemeBuild.extend({ keptPins: z.array(LookPath).optional() }),
 });
 /** Extra words for one picture, or what the theme uses for it. */
 export const updateBuildPicture = endpoint({

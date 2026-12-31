@@ -1935,7 +1935,7 @@ export const themeDesigns = sqliteTable('theme_designs', {
     | { pkg: ThemePackage; texts: BuildTexts; mascot: { en: string; tr: string }; adaptation: { en: string; tr: string } | null;
         lookVersion?: number; lookHistory?: import('../../shared/themePackage/customLook.ts').LookHistory }
     | { pkg?: never; target: import('../../shared/contracts/themeDesigns.ts').LookTarget;
-        look?: import('../../shared/themePackage/customLook.ts').LookSettings; changed?: string[]; keptPins?: string[] }
+        look?: import('../../shared/themePackage/customLook.ts').LookSettings; changed?: string[]; keptPins?: string[]; blockingPins?: string[] }
   >(),
   startOpId: text('start_op_id'),
   failure: text('failure'),

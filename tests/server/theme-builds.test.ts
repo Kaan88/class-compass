@@ -411,6 +411,9 @@ describe('S61 theme build server', () => {
     await ok(s.admin.req('DELETE', themePath, { confirm: b.key }));
     const name = { en: 'Replacement draft', tr: 'Yeni taslak' };
     await ok(s.admin.post('/api/admin/themes', { source: source(b.key, { name }) }));
+    const lookPath = `${route(b.id)}/look`;
+    const look = await ok(s.admin.get(lookPath));
+    await ok(s.admin.patch(lookPath, { version: look.version, edit: { kind: 'set', look: { ...look.look, patternOpacity: 0 } } }));
     const refused = await save();
     expect(refused.status).toBe(409);
     expect(refused.body).toMatchObject({ error: { details: { reason: 'THEME_REVISION_CHANGED', revision: 3 } } });
@@ -1163,6 +1166,10 @@ describe('S61 theme build server', () => {
     const routes = new Map(registeredEndpoints.filter((e) => e.path.startsWith(PREFIX)).map((e) => [`${e.method} ${e.path}`, e]));
     expect(routes.size).toBe(25);
     expect([...routes.values()].every((e) => e.access === 'admin' && !e.mcp)).toBe(true);
+    const teacherLookRoutes = [...new Set(registeredEndpoints.filter((e) => e.path.startsWith('/api/teacher/theme-builds/') &&
+      (e.path.endsWith('/look') || e.path.includes('/design/words'))))];
+    expect(teacherLookRoutes).toHaveLength(8);
+    expect(teacherLookRoutes.every((e) => e.access === 'teacher' && !e.mcp)).toBe(true);
     const signedOut = new Client(env);
     expect((await signedOut.get(PREFIX)).status).toBe(401);
     expect((await s.teacherA.get(PREFIX)).status).toBe(403);

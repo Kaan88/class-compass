@@ -127,6 +127,9 @@
 .cc-simple-way .cc-student-tile__icon svg {
   width: 2.1rem;
   height: 2.1rem;
+  color: var(--cc-accent-text);
+}
+.cc-simple-way .cc-student-tile__icon:is([data-way='camera'], [data-way='voice'], [data-way='text'], [data-way='video']) svg {
   color: var(--cc-on-strong);
 }
 .cc-simple-way .cc-student-tile__icon[data-way='camera'] {

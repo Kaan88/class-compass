@@ -10,7 +10,7 @@ import { SOUND_STYLES } from '../../../../shared/themePackage/tokens.ts';
 import { makeSoundPack, SOUND_SCALES, soundPackProblems } from '../../../../shared/themePackage/sound.ts';
 import { ThemePackage } from '../../../../shared/themePackage/schema.ts';
 import type { DesignChoices } from '../../../../shared/themePackage/customLook.ts';
-import { checkPalettePins, fitPalettePins } from '../../../../shared/themePackage/customPalette.ts';
+import { checkPalettePins, deriveThemePalette, fitPalettePins } from '../../../../shared/themePackage/customPalette.ts';
 
 function signature(pkg: ThemePackage) {
   return {
@@ -67,16 +67,19 @@ export function designDirection(db: Db, choices: DesignChoices | undefined, rand
 }
 
 const template = ThemePackage.parse(readExample('harbour'));
+const darkColors = deriveThemePalette(template, {}, {}, 'dark').colors;
 const colorPins = (choices?: DesignChoices) => ({ ...choices?.mainColors, ...choices?.exact?.colors });
 export function initialPalette(choices: DesignChoices | undefined, scheme: 'light' | 'dark') {
   const pins = colorPins(choices);
-  if (!Object.keys(pins).length) return undefined;
-  return checkPalettePins({ ...template, scheme, avatar: choices?.exact?.avatar ?? template.avatar }, pins, choices?.exact?.avatar !== undefined);
+  if (!Object.keys(pins).length && !choices?.exact?.avatar) return undefined;
+  const dark = scheme === 'dark';
+  return checkPalettePins({ ...template, colors: dark ? darkColors : template.colors, scheme, avatar: choices?.exact?.avatar ?? template.avatar },
+    pins, choices?.exact?.avatar !== undefined, dark ? template.colors : darkColors);
 }
 
 /** Apply only choices made by a person. A model's incompatible choice is not a reason to ignore them. */
 export function applyDesignChoices(raw: Record<string, unknown>, choices: DesignChoices | undefined,
-  scheme: 'light' | 'dark', direction?: ReturnType<typeof designDirection>) {
+  scheme: 'light' | 'dark', direction?: ReturnType<typeof designDirection>, witness?: NonNullable<ReturnType<typeof initialPalette>>['witness']) {
   if (!choices) return { ...raw, scheme };
   const { colors: _colors, ...exact } = choices.exact ?? {};
   const input: Record<string, unknown> = { ...raw, scheme, ...exact };
@@ -126,11 +129,14 @@ export function applyDesignChoices(raw: Record<string, unknown>, choices: Design
     }
   }
   const pins = colorPins(choices);
-  if (Object.keys(pins).length) {
+  if (Object.keys(pins).length || exact.avatar) {
+    const fallback = witness ?? initialPalette(choices, scheme)?.witness;
     const merged = { ...(typeof raw.colors === 'object' && raw.colors ? raw.colors : {}), ...pins };
     const colors = ThemePackage.shape.colors.safeParse(raw.colors).data ?? ThemePackage.shape.colors.safeParse(merged).data;
     const avatar = ThemePackage.shape.avatar.safeParse(input.avatar).data;
-    input.colors = colors && avatar ? fitPalettePins({ colors, avatar, scheme }, pins) : merged;
+    const fitted = colors && avatar ? fitPalettePins({ colors, avatar, scheme }, pins, fallback) : fallback;
+    input.colors = fitted?.colors ?? merged;
+    if (fitted) input.avatar = fitted.avatar;
   }
   return input;
 }

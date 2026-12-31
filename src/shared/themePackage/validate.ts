@@ -194,12 +194,14 @@ export function validateThemeManifest(input: unknown, legacyRecolour = false, na
       });
     }
   }
-  // Only the celebration scrim can add a failure to the derived pairs below.
-  for (const f of derivedContrastFailures(colors, derivedOnlyColors(colors), true).filter((x) => x.bg === 'celebration-scrim'))
+  // The bar is handled separately above; check the celebration scrim and the derived pressed ink.
+  for (const f of derivedContrastFailures(colors, derivedOnlyColors(colors), true).filter((x) => x.bg !== 'band'))
     errors.push({
       code: 'CONTRAST',
       path: `colors.${f.fg}`,
-      message: `${f.pair}: contrast ${f.ratio}:1 at best, one of the two needs ${f.min}:1. celebration-scrim is made from bg (a dark shade over it): make surface lighter, or change border-strong.`,
+      message: f.bg === 'celebration-scrim' ?
+        `${f.pair}: contrast ${f.ratio}:1 at best, one of the two needs ${f.min}:1. celebration-scrim is made from bg (a dark shade over it): make surface lighter, or change border-strong.` :
+        `${f.pair}: contrast ${f.ratio}:1, needs ${f.min}:1.`,
       params: { fg: f.fg, ...(f.or ? { or: f.or } : {}), bg: f.bg, ratio: f.ratio, min: f.min },
     });
   if (knownBase) {

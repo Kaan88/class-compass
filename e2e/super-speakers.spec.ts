@@ -8,8 +8,13 @@
  * students, long names) and turn its pages: every name and class appears, large, whole and on nothing else, on
  * wide, upright and phone screens (D-365). Fictional demo data only.
  */
+import { readFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { type Browser, type BrowserContext, devices, expect, type Locator, type Page, test } from '@playwright/test';
-import { api, login } from './helpers.ts';
+import { deriveThemePalette } from '../src/shared/themePackage/customPalette.ts';
+import type { ThemePackage } from '../src/shared/themePackage/schema.ts';
+import { contrast, parseHex, type Rgb } from '../src/shared/themePackage/wcag.ts';
+import { api, ensurePin, login, putClassTheme, studentLinkUrl } from './helpers.ts';
 import { setServerClockOffset } from './run-files.ts';
 
 /** Milliseconds from now until a minute after the next Monday 00:00 in Istanbul (UTC+3, no DST). */
@@ -321,6 +326,136 @@ const SCREENS = [
   { width: 1080, height: 1920 },
   { width: 390, height: 844 },
 ];
+/** Resolve the actual CSS (including color-mix) to opaque sRGB, not to a package token. */
+async function drawnPair(locator: Locator, icon = false) {
+  await expect(locator).toBeVisible();
+  return locator.evaluate((el, icon) => {
+    const canvas = document.createElement('canvas').getContext('2d')!;
+    const pixel = (value: string) => {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = value;
+      canvas.fillRect(0, 0, 1, 1);
+      return Array.from(canvas.getImageData(0, 0, 1, 1).data);
+    };
+    return { ink: pixel(getComputedStyle(icon ? el.querySelector('svg')! : el).color), fill: pixel(getComputedStyle(el).backgroundColor) };
+  }, icon);
+}
+
+async function expectReadable(locator: Locator, what: string, fill: string, icon = false) {
+  const { ink, fill: drawn } = await drawnPair(locator, icon);
+  expect(ink.at(3), what).toBe(255);
+  expect(drawn, what).toEqual([...parseHex(fill), 255]);
+  expect.soft(contrast(ink.slice(0, 3) as Rgb, drawn.slice(0, 3) as Rgb), what).toBeGreaterThanOrEqual(4.5);
+}
+
+test('THM-15: a bright orange theme keeps pressed labels, hall scores and student icons readable', async ({ page, browser }) => {
+  const link = await displayLink(page, 'Orange contrast');
+  const key = 'orange-on-cream';
+  const theme = '/api/admin/themes/' + key;
+  const pkg = JSON.parse(readFileSync(new URL('../docs/examples/harbour.theme.json', import.meta.url), 'utf8')) as ThemePackage;
+  const main = { bg: '#fff4dc', accent: '#f28a1e' };
+  const overrides = { 'accent-strong': '#73410b', 'accent-text': '#3a3a3a', 'on-strong': '#ffffff' };
+  const palette = deriveThemePalette(pkg, main, overrides, 'light');
+  expect(palette.colors).toMatchObject({ ...main, ...overrides });
+  const source = JSON.stringify({ ...pkg, key, name: { en: 'Orange on cream', tr: 'Krem üstüne turuncu' }, colors: palette.colors });
+  const studentContext = await browser.newContext({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce' });
+  try {
+    await ensurePin(page);
+    expect((await api(page, 'POST', '/api/admin/themes', { source })).status).toBe(200);
+    expect((await api(page, 'POST', theme + '/enable')).status).toBe(200);
+    const data = { ...boardWith([1, 1, 1], 4), theme: key };
+    const { ctx, board } = await openBoard(browser, link.url, data, SCREENS[0]!, { reducedMotion: 'reduce' });
+    try {
+      await expect(board.locator('html')).toHaveAttribute('data-theme', key);
+      for (const label of ['title', 'subtitle'])
+        await expectReadable(board.locator('.cc-board__' + label), label, overrides['accent-strong']);
+
+      for (const place of [1, 2, 3]) {
+        const placeBox = board.getByTestId('board-place-' + place);
+        const score = placeBox.locator('.cc-board__points > b');
+        await expect(score).toBeVisible();
+        const { ink } = await drawnPair(score);
+        expect(ink.at(3)).toBe(255);
+        const box = (await score.boundingBox())!;
+        // Hide just the words while sampling the pixels behind the score. The plinth's tint
+        // and both gradients are still painted by Chromium in their actual positions.
+        const picture = await board.screenshot({
+          clip: { x: Math.ceil(box.x), y: Math.ceil(box.y), width: Math.floor(box.width) - 1, height: Math.floor(box.height) - 1 },
+          style: '.cc-board__points { visibility: hidden }',
+          scale: 'css',
+        });
+        const pixels = await sharp(picture).removeAlpha().raw().toBuffer();
+        let ratio = Infinity;
+        for (let i = 0; i < pixels.length; i += 3)
+          ratio = Math.min(ratio, contrast(ink.slice(0, 3) as Rgb, [pixels[i]!, pixels[i + 1]!, pixels[i + 2]!]));
+        expect.soft(ratio, `place ${place} score on its plinth`).toBeGreaterThanOrEqual(4.5);
+      }
+    } finally {
+      await ctx.close();
+    }
+
+    const teacher = await studentContext.newPage();
+    await login(teacher, 'english');
+    await ensurePin(teacher);
+    const contexts = (await api(teacher, 'GET', '/api/teacher/contexts')).body.contexts as
+      Array<{ id: string; classId: string; className: string; subjectId: string; subjectName: { en: string }; theme: string }>;
+    for (const [className, layout] of [['3-A', 'standard'], ['2-D', 'simple']] as const) {
+      const target = contexts.find((c) => c.className === className && c.subjectName.en === 'English')!;
+      const roster = (await api(teacher, 'GET', `/api/classroom/contexts/${target.id}/roster`)).body.students as Array<{ id: string }>;
+      const url = await studentLinkUrl(teacher, target.classId, roster[0]!.id);
+      await putClassTheme(page, target.classId, key);
+      try {
+        const phone = await studentContext.newPage();
+        await phone.goto(url);
+        await expect(phone.locator('html')).toHaveAttribute('data-theme', key);
+        const tiles = phone.getByRole('navigation', { name: 'What do you want to do?' }).locator('.cc-student-tile__icon[data-tile]');
+        await expect(tiles.first()).toBeVisible();
+        const fills: Record<string, string> = {
+          newGoal: palette.colors['counter-leaf'], howIsItGoing: palette.colors['counter-plum'],
+          showMyWork: palette.colors['counter-rust'], achievements: palette.colors['counter-teal'],
+          avatar: palette.colors['counter-berry'],
+        };
+        let accentIcons = 0;
+        for (const tile of await tiles.all()) {
+          const name = (await tile.getAttribute('data-tile'))!;
+          const fill = fills[name] ?? main.accent;
+          if (fill === main.accent) accentIcons++;
+          await expectReadable(tile, `${layout} student icon: ${name}`, fill, true);
+        }
+        if (layout === 'standard') expect(accentIcons, 'a student icon must exercise the bright accent').toBeGreaterThan(0);
+        if (layout === 'simple') {
+          await expect(phone.getByTestId('student-page')).toHaveAttribute('data-layout', 'simple');
+          // Use the student journey's normal address, even if an earlier spec gave this learner a goal.
+          const newGoal = new URL('/s', phone.url());
+          newGoal.searchParams.set('screen', 'newGoal');
+          newGoal.searchParams.set('subject', target.subjectId);
+          await phone.goto(newGoal.href);
+          await phone.getByRole('button', { name: 'Reading', exact: true }).click();
+          const primary = phone.getByRole('button', { name: 'This is my goal', exact: true });
+          await primary.focus();
+          await phone.keyboard.down('Space');
+          try {
+            await expect(primary).toHaveAttribute('data-pressed', 'true');
+            // Reduced motion gives every property a tiny transition; wait for the pressed fill.
+            await expect(primary).toHaveCSS('background-color', `rgb(${parseHex(overrides['accent-strong']).join(', ')})`);
+            await expectReadable(primary, 'pressed primary button', overrides['accent-strong']);
+          } finally {
+            await phone.keyboard.up('Space');
+          }
+        }
+        await phone.close();
+      } finally {
+        await putClassTheme(page, target.classId, target.theme);
+      }
+    }
+  } finally {
+    await studentContext.close();
+    if ((await api(page, 'GET', theme)).status === 200)
+      expect((await api(page, 'DELETE', theme, { confirm: key })).status).toBe(200);
+    await link.revoke();
+  }
+});
+
 /** The smallest name on any screen, in canvas pixels: 2.6 % of a wide screen's height; a phone is in the hand. */
 const smallest = (size: { width: number; height: number }) => (size.width === 390 ? 15 : 28);
 

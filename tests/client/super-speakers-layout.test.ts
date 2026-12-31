@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { paperShare, plinthLook } from "../../src/client/board/BoardApp.tsx";
+import { paperShare, plinthInk, plinthLook } from "../../src/client/board/BoardApp.tsx";
 import { CHIPS_WRAP_MAX } from "../../src/client/scorer/ScorerApp.tsx";
 import { THEME_LIST } from "../../src/client/themes/registry.ts";
 import { AA, blendHex, pairContrast } from "../../src/shared/themePackage/contrast.ts";
@@ -28,16 +28,27 @@ describe("hall board plinths (D-365)", () => {
     const shadow = c["shadow-color"];
     const alpha = (shadow.length === 9 ? parseInt(shadow.slice(7), 16) / 255 : 1) * shade;
     const dark = blendHex(shadow.slice(0, 7), alpha, blendHex(shadow.slice(0, 7), alpha, plain));
-    return Math.min(pairContrast(c["accent-text"], plain), pairContrast(c["accent-text"], dark));
+    const ink = plinthInk(c, slot);
+    return Math.min(pairContrast(ink, plain), pairContrast(ink, dark));
   };
 
   it("every built-in theme keeps its tint, its shading and its tinted paper, and the points stay readable (AA)", () => {
     for (const { key, colors } of THEME_LIST) {
       expect(plinthLook(colors, 2), key).toEqual({ tint: 0.28, shade: 1 });
       expect(plinthLook(colors, 3), key).toEqual({ tint: 0.18, shade: 1 });
-      for (const slot of [1, 2, 3] as const) expect(worst(colors, slot), `${key}, place ${slot}`).toBeGreaterThanOrEqual(AA);
+      for (const slot of [1, 2, 3] as const) {
+        expect(plinthInk(colors, slot), `${key}, place ${slot}`).toBe(colors["accent-text"]);
+        expect(worst(colors, slot), `${key}, place ${slot}`).toBeGreaterThanOrEqual(AA);
+      }
       expect(paperShare(colors), key).toBe(0.24);
     }
+  });
+
+  it("a recolour whose accent ink is unreadable on the other plinth gets separate readable ink", () => {
+    const c = { ...THEME_LIST[0]!.colors, accent: "#f28a1e", "accent-text": "#3a3a3a", "accent-strong": "#73410b" };
+    expect(plinthInk(c, 1)).toBe(c["accent-text"]);
+    expect(plinthInk(c, 2)).toBe("#ffffff");
+    for (const slot of [1, 2, 3] as const) expect(worst(c, slot)).toBeGreaterThanOrEqual(AA);
   });
 
   it("a recolour whose decoration colour would hide the points gets the plain plinth", () => {

@@ -80,7 +80,9 @@ describe('accent hue rule (S56a, D-322)', () => {
   });
 });
 
-describe('derived-only tokens band and celebration-scrim (S56a, D-322)', () => {
+const inkPair = { 'accent-text': '#ffffff', 'accent-strong': '#123d78' };
+
+describe('derived-only tokens (S56a, D-322; S61, D-368)', () => {
   it('are not package tokens: no package or example becomes invalid', () => {
     for (const t of DERIVED_ONLY_TOKENS) {
       expect(COLOR_TOKENS as readonly string[]).not.toContain(t);
@@ -89,7 +91,7 @@ describe('derived-only tokens band and celebration-scrim (S56a, D-322)', () => {
   });
 
   it('band is the surface colour and the scrim a dark shade of the theme’s own bg at 0.55 opacity', () => {
-    const d = derivedOnlyColors({ bg: '#eaf6f8', surface: '#fafdfd' });
+    const d = derivedOnlyColors({ ...inkPair, bg: '#eaf6f8', surface: '#fafdfd' });
     expect(d.band).toBe('#fafdfd');
     expect(d['celebration-scrim']).toMatch(/^#[0-9a-f]{6}8c$/u);
     const shade = toOklch(d['celebration-scrim'].slice(0, 7));
@@ -97,17 +99,30 @@ describe('derived-only tokens band and celebration-scrim (S56a, D-322)', () => {
     expect(shade.c).toBeLessThanOrEqual(CELEBRATION_SCRIM.maxChroma + 0.005);
     expect(hueDistance(shade.h, toOklch('#eaf6f8').h)).toBeLessThan(8);
     // Not the grey `overlay`: a grey bg gives a grey shade, a tinted bg a tinted one.
-    expect(toOklch(derivedOnlyColors({ bg: '#808080', surface: '#ffffff' })['celebration-scrim'].slice(0, 7)).c).toBeLessThan(0.002);
+    expect(toOklch(derivedOnlyColors({ ...inkPair, bg: '#808080', surface: '#ffffff' })['celebration-scrim'].slice(0, 7)).c).toBeLessThan(0.002);
+  });
+
+  it('uses readable pressed ink without changing the ordinary button ink', () => {
+    const colors = { bg: '#fff4dc', surface: '#fffdf8', 'accent-text': '#3a3a3a', 'accent-strong': '#73410b' };
+    const pressed = derivedOnlyColors(colors)['accent-strong-text'];
+    expect(pairContrast(colors['accent-text'], colors['accent-strong'])).toBeLessThan(4.5);
+    expect(pressed).toBe('#ffffff');
+    expect(pairContrast(pressed, colors['accent-strong'])).toBeGreaterThanOrEqual(4.5);
+    const bright = { ...colors, 'accent-text': '#ffffff', 'accent-strong': '#ffe08a' };
+    expect(derivedOnlyColors(bright)['accent-strong-text']).toBe('#000000');
+    expect(pairContrast('#000000', bright['accent-strong'])).toBeGreaterThanOrEqual(4.5);
   });
 
   it('takes a built-in’s overrides', () => {
-    expect(derivedOnlyColors({ bg: '#ffffff', surface: '#ffffff' }, { band: '#eeeeee' }).band).toBe('#eeeeee');
-    expect(derivedOnlyColors({ bg: '#ffffff', surface: '#ffffff' }, { 'celebration-scrim': '#10203080' })['celebration-scrim']).toBe('#10203080');
+    expect(derivedOnlyColors({ ...inkPair, bg: '#ffffff', surface: '#ffffff' }, { band: '#eeeeee' }).band).toBe('#eeeeee');
+    expect(derivedOnlyColors({ ...inkPair, bg: '#ffffff', surface: '#ffffff' }, { 'celebration-scrim': '#10203080' })['celebration-scrim']).toBe('#10203080');
   });
 
-  it('every built-in emits both tokens and passes their contrast pairs', () => {
+  it('every built-in emits the derived tokens, retaining the same primary ink and passing their contrast pairs', () => {
     for (const def of THEME_LIST) {
       const tokens = new Map(themeTokens(def));
+      expect(tokens.get('--cc-accent-strong-text'), def.key).toBe(def.colors['accent-text']);
+      expect(def.colors['on-strong'], def.key).toBe(def.colors['accent-text']);
       expect(tokens.get('--cc-band'), def.key).toMatch(/^#[0-9a-f]{6}$/u);
       expect(tokens.get('--cc-celebration-scrim'), def.key).toMatch(/^#[0-9a-f]{8}$/u);
       expect(derivedContrastFailures(def.colors, derivedOnlyColors(def.colors, def.derivedTokens)), def.key).toEqual([]);
@@ -121,9 +136,21 @@ describe('derived-only tokens band and celebration-scrim (S56a, D-322)', () => {
       const pkg = JSON.parse(readFileSync(join(EXAMPLES, f), 'utf8'));
       const colors = packageColors(pkg);
       expect(contrastFailures(colors, pkg.avatar), f).toEqual([]);
-      expect(derivedContrastFailures(colors, derivedOnlyColors(colors)), f).toEqual([]);
+      const derived = derivedOnlyColors(colors);
+      expect(derived['accent-strong-text'], f).toBe(colors['accent-text']);
+      expect(derivedContrastFailures(colors, derived), f).toEqual([]);
     }
   });
+});
+
+it('THM-15: pressed labels and student accent icons use the ink checked for their fill', () => {
+  const style = (path: string) => readFileSync(join(ROOT, 'src/client', path), 'utf8');
+  expect(style('styles/app.css')).toMatch(/\.cc-btn--primary\[data-pressed\]\s*\{\s*background: var\(--cc-accent-strong\);\s*color: var\(--cc-accent-strong-text\)/u);
+  expect(style('styles/app.css')).toMatch(/\.cc-student-tile__icon[^}]*background: var\(--cc-accent\);\s*color: var\(--cc-accent-text\)/u);
+  expect(style('student/simple/simple.css')).toMatch(/\.cc-simple-way \.cc-student-tile__icon svg\s*\{[^}]*color: var\(--cc-accent-text\)/u);
+  const board = style('board/board.css');
+  for (const selector of ['title', 'subtitle'])
+    expect(board).toMatch(new RegExp(`\\.cc-board__${selector}\\s*\\{[^}]*color: var\\(--cc-accent-strong-text\\);\\s*background: var\\(--cc-accent-strong\\)`, 'u'));
 });
 
 describe('OKLCH maths (S56a)', () => {
@@ -142,7 +169,7 @@ describe('OKLCH maths (S56a)', () => {
   it('never loops on a colour that did not parse (the stylesheet computes the scrim for every package)', () => {
     expect(oklchToHex({ l: Number.NaN, c: Number.NaN, h: Number.NaN })).toBe('#000000');
     expect(oklchToHex({ l: 0.5, c: Number.POSITIVE_INFINITY, h: 10 })).toBe('#000000');
-    const d = derivedOnlyColors({ bg: 'not-a-colour', surface: '#ffffff' });
+    const d = derivedOnlyColors({ ...inkPair, bg: 'not-a-colour', surface: '#ffffff' });
     expect(d['celebration-scrim']).toMatch(/^#[0-9a-f]{8}$/u);
   });
 });
