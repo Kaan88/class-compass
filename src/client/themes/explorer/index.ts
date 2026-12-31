@@ -40,7 +40,7 @@ export const explorerTheme: ThemeDefinition = {
   ambientArt: [{ facing: 'right' }, null, { facing: 'right', hinge: 'bird' }],
   motion: {
     // A hop with a little wobble, like reaching the top of a hill.
-    celebrate: presetMotion('celebrate', { preset: 'hop', durationMs: 900, easing: 'ease-in-out' }),
+    celebrate: presetMotion('celebrate', { preset: 'doubleJump', durationMs: 900, easing: 'ease-in-out' }),
     // Slides in from the side like a map being unrolled.
     threshold: presetMotion('threshold', { preset: 'slideIn', durationMs: 600, easing: 'ease-out' }),
   },

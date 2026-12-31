@@ -570,6 +570,14 @@ describe('celebration of a picture theme (S56c, D-326; THM-8)', () => {
     for (const s of layer.querySelectorAll<HTMLElement>('.cc-celebration__sprite')) expect(s.style.animationDelay).toBe('');
   });
 
+  it('S61 Balanced keeps a single still mascot even when class animations are enabled (THM-5)', () => {
+    pictureTheme('balanced');
+    const layer = start(<Box at={LEFT_HALF} />).getByTestId('celebration');
+    expect(layer.hasAttribute('data-still')).toBe(true);
+    expect(layer.querySelector<HTMLElement>('.cc-mascot')?.dataset.animate).toBe('false');
+    expect(layer.querySelector('[data-beat-pair]')).toBeNull();
+  });
+
   it('Calm and Simple look: the banner alone, no mascot, no sprites (THM-7)', () => {
     pictureTheme('full');
     setDisplay({ simpleLook: true });

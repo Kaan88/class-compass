@@ -71,7 +71,13 @@ export const MASCOT_MAX = 260;
 export const MASCOT_MIN = 140;
 const MASCOT_STEP = 20;
 /** Room the mascot's own motion needs (hop, sway, wobble; `shared/themePackage/motion.ts`), as parts of its size. */
+export interface MascotRoom { top: number; side: number; bottom: number }
 export const MASCOT_ROOM = { top: 0.12, side: 0.05, bottom: 0.04 } as const;
+export const BEAT_ROOMS = {
+  doubleJump: { ...MASCOT_ROOM, top: 0.22 },
+  dance: { ...MASCOT_ROOM, side: 0.19 },
+  wiggle: { ...MASCOT_ROOM, side: 0.17 },
+} as const satisfies Record<string, MascotRoom>;
 /** Between the mascot and its banner. */
 export const GROUP_GAP = 12;
 /** Kept clear around every solid box (along the region's edge it is one grid cell). */
@@ -89,11 +95,11 @@ export interface Placement {
 }
 
 /** The largest mascot and layout that fit a free space of `w`×`h`, or null. */
-function fitGroup(w: number, h: number, banner: Size, mascot: boolean): { w: number; h: number; mascot: number; side: boolean } | null {
+function fitGroup(w: number, h: number, banner: Size, mascot: boolean, room: MascotRoom): { w: number; h: number; mascot: number; side: boolean } | null {
   if (!mascot) return banner.w <= w && banner.h <= h ? { ...banner, mascot: 0, side: false } : null;
   for (let m = MASCOT_MAX; m >= MASCOT_MIN; m -= MASCOT_STEP) {
-    const mw = Math.ceil(m * (1 + 2 * MASCOT_ROOM.side));
-    const mh = Math.ceil(m * (1 + MASCOT_ROOM.top + MASCOT_ROOM.bottom));
+    const mw = Math.ceil(m * (1 + 2 * room.side));
+    const mh = Math.ceil(m * (1 + room.top + room.bottom));
     const under = { w: Math.max(mw, banner.w), h: mh + GROUP_GAP + banner.h };
     if (under.w <= w && under.h <= h) return { ...under, mascot: m, side: false };
     const beside = { w: mw + GROUP_GAP + banner.w, h: Math.max(mh, banner.h) };
@@ -108,8 +114,8 @@ function fitGroup(w: number, h: number, banner: Size, mascot: boolean): { w: num
  * over the whole screen instead. Every maximal free rectangle is looked at once (a histogram per grid row),
  * so the largest is never missed for a nearer, smaller one.
  */
-export function findFreeSpot(input: { region: Size; solids: readonly Rect[]; banner: Size; mascot: boolean }): Placement | null {
-  const { region, solids, banner, mascot } = input;
+export function findFreeSpot(input: { region: Size; solids: readonly Rect[]; banner: Size; mascot: boolean; mascotRoom?: MascotRoom }): Placement | null {
+  const { region, solids, banner, mascot, mascotRoom = MASCOT_ROOM } = input;
   const cols = Math.floor(region.w / GRID);
   const rows = Math.floor(region.h / GRID);
   if (cols < 1 || rows < 1) return null;
@@ -133,7 +139,7 @@ export function findFreeSpot(input: { region: Size; solids: readonly Rect[]; ban
     if (best && w * h < best.w * best.h) return;
     const off = Math.hypot(x + w / 2 - region.w / 2, y + h / 2 - region.h / 2);
     if (best && w * h === best.w * best.h && off >= best.off) return;
-    if (fitGroup(w, h, banner, mascot)) found.best = { x, y, w, h, off };
+    if (fitGroup(w, h, banner, mascot, mascotRoom)) found.best = { x, y, w, h, off };
   };
   // Free cells above and including this row, per column; the stack gives each maximal rectangle ending here.
   const height = new Int32Array(cols + 1);
@@ -152,7 +158,7 @@ export function findFreeSpot(input: { region: Size; solids: readonly Rect[]; ban
   }
   if (!found.best) return null;
   const { x, y, w, h } = found.best;
-  const g = fitGroup(w, h, banner, mascot)!;
+  const g = fitGroup(w, h, banner, mascot, mascotRoom)!;
   return { group: { x: Math.round(x + (w - g.w) / 2), y: Math.round(y + (h - g.h) / 2), w: g.w, h: g.h }, mascot: g.mascot, side: g.side, area: { x, y, w, h } };
 }
 
@@ -186,11 +192,11 @@ export function fontSteps(font: number, min: number): number[] {
  * The moment's words and mascot in a region: the words whole, inside the region and at the largest font that
  * allows it (wider lines before smaller letters); the mascot gets the height that is left, or is left out.
  */
-export function fitMoment(input: { region: Size; font: number; lineWidth: number; measure: MeasureWords; mascot: boolean }): WordsStyle & { mascot: number } {
-  const { region, font, lineWidth, measure, mascot } = input;
+export function fitMoment(input: { region: Size; font: number; lineWidth: number; measure: MeasureWords; mascot: boolean; mascotRoom?: MascotRoom }): WordsStyle & { mascot: number } {
+  const { region, font, lineWidth, measure, mascot, mascotRoom = MASCOT_ROOM } = input;
   const room = { w: Math.max(1, region.w - 2 * MOMENT_EDGE), h: region.h - 2 * MOMENT_EDGE };
   const mascotFor = (words: number) => {
-    const size = Math.floor(Math.min(MASCOT_MAX, region.w * 0.6, region.h * 0.45, (room.h - GROUP_GAP - words) / (1 + MASCOT_ROOM.top + MASCOT_ROOM.bottom)));
+    const size = Math.floor(Math.min(MASCOT_MAX, region.w * 0.6, region.h * 0.45, (room.h - GROUP_GAP - words) / (1 + mascotRoom.top + mascotRoom.bottom), room.w / (1 + 2 * mascotRoom.side)));
     return mascot && size >= MOMENT_MASCOT_MIN ? size : 0;
   };
   const widths = [...new Set([Math.min(lineWidth, room.w), room.w])];
@@ -209,13 +215,13 @@ export function fitMoment(input: { region: Size; font: number; lineWidth: number
  * A free place for the words and the mascot: as short lines first, then longer ones, then a little smaller
  * (never below `minFont`, so that a placed celebration stays easy to read from the back). Null: the moment.
  */
-export function fitPlace(input: { region: Size; solids: readonly Rect[]; font: number; minFont: number; lineWidths: readonly number[]; measure: MeasureWords; mascot: boolean }): (WordsStyle & { place: Placement }) | null {
-  const { region, solids, font, minFont, lineWidths, measure, mascot } = input;
+export function fitPlace(input: { region: Size; solids: readonly Rect[]; font: number; minFont: number; lineWidths: readonly number[]; measure: MeasureWords; mascot: boolean; mascotRoom?: MascotRoom }): (WordsStyle & { place: Placement }) | null {
+  const { region, solids, font, minFont, lineWidths, measure, mascot, mascotRoom } = input;
   const widths = [...new Set(lineWidths.map((w) => Math.min(w, region.w - 2 * GRID)))].filter((w) => w > 0);
   for (const f of fontSteps(font, minFont))
     for (const maxWidth of widths) {
       const box = measure({ font: f, maxWidth });
-      const place = box.broken ? null : findFreeSpot({ region, solids, banner: { w: box.w, h: box.h }, mascot });
+      const place = box.broken ? null : findFreeSpot({ region, solids, banner: { w: box.w, h: box.h }, mascot, mascotRoom });
       if (place) return { font: f, maxWidth, place };
     }
   return null;
@@ -253,7 +259,7 @@ export function burstSpots(input: { region: Size; blocked: readonly Rect[]; coun
 }
 
 // ---------------------------------------------------------------- ambient
-/** A drifting sprite starts to fade this far from a box: at its speed it is gone before it gets there. */
+/** Minimum clearance between an ambient picture’s full motion envelope and a solid box. */
 export const SPRITE_CLEAR = 28;
 /** Whether a drifting sprite is far enough from every box to be shown (whole, never a slice between two boxes). */
 export const spriteIsClear = (sprite: Rect, solids: readonly Rect[]): boolean => !solids.some((s) => intersects(grow(sprite, SPRITE_CLEAR), s));

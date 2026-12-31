@@ -497,7 +497,7 @@ console.log(report.errors, report.warnings);
 | `avatar` | `saturation`, `lightness` and `lightnessSmall` of the circles with initials |
 | `icons` | `strokeWidth`, `linecap`, `linejoin` |
 | `patternOpacity` | How strongly the base's pattern is drawn; 0 hides it |
-| `motion` | `celebrate` (`hop`, `squash`, `pop`, `sway`, `grow`) and `threshold` (`slideIn`, `rise`, `settle`, `grow`, `fade`), each with `durationMs` and `easing` (`ease`, `ease-in`, `ease-out`, `ease-in-out`, `linear`) |
+| `motion` | `celebrate` (`hop`, `squash`, `pop`, `sway`, `grow`, `doubleJump`, `dance`, `wiggle`) and `threshold` (`slideIn`, `rise`, `settle`, `grow`, `fade`), each with `durationMs` and `easing` (`ease`, `ease-in`, `ease-out`, `ease-in-out`, `linear`) |
 | `sounds` | `null` (silent) or `{ root, wave, style?, scale, gain, tempo, overrides? }`; see "Sound" |
 | `celebration.colors` | 2–8 colour tokens. Kept in the format; nothing draws them |
 | `level` (optional) | `calm`, `balanced` or `full`; default: the base's |
@@ -515,6 +515,14 @@ both wings spread and the body in the middle. The build's new picture for ambien
 slot numbering). Density is a cap, not a promise: usually up to two, three or four on a wide screen, fewer on phones
 and previews. Travel moves use long clear strips when available, with movement speeds suited to the picture.
 Hover moves spend less time in a small pocket. Nothing is drawn when there is no room.
+
+For a class celebration, choose `doubleJump` for height, `dance` for a step and lean, or `wiggle` for an
+on-the-spot sway. Each ends back on the ground, with two beats in a placed celebration and one in the
+shorter full-screen moment. If the larger move alone cannot fit, a smaller hop can use the old free spot
+instead of darkening the screen. The app adjusts the beat time to the turn. Matching, already decoded
+`mascot.cheer` and `mascot.celebrate` take turns without blinking. The student page and hall board warm
+the built-in pair only when idle after the first view; imported art there, or a missing, mixed or not-ready
+pair anywhere, uses the same motion with one picture. Older presets and reduced motion keep their behaviour.
 
 **Fields of older packages** (`art`, `scene`, `frame`, legacy drawing presets under `ambient`, `mascotName`, `sets.mascotFrom`, `decoOpacity`) are
 left out with a warning and never stored. A base that is not one of the six is the error `BASE_REMOVED`.

@@ -180,6 +180,8 @@ export interface ThemeDefinition {
   ambientArt?: readonly (AmbientArt | null)[];
   ambientDensity?: AmbientDensity;
   ambientPackage?: ThemePackage['ambient'];
+  /** A custom theme's two celebration pose slots are known to come from the same art source. */
+  mascotPair?: boolean;
   scheme?: 'light' | 'dark';
   borrowedRim?: boolean;
   illustrationMascots?: ThemePackage['illustrationMascots'];

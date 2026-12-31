@@ -35,7 +35,7 @@ export const popstageTheme: ThemeDefinition = {
   ambientPaths: ['sway', 'rise', 'twinkle'],
   motion: {
     // A dance step on the spot.
-    celebrate: presetMotion('celebrate', { preset: 'hop', durationMs: 900, easing: 'ease-in-out' }),
+    celebrate: presetMotion('celebrate', { preset: 'dance', durationMs: 900, easing: 'ease-in-out' }),
     threshold: presetMotion('threshold', { preset: 'slideIn', durationMs: 600, easing: 'ease-out' }),
   },
   // Clear little bells in D major, like the start of a song.

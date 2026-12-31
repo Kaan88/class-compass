@@ -31,7 +31,7 @@ export const arenaTheme: ThemeDefinition = {
   ambientPaths: ['flap', 'spin', 'drift'],
   motion: {
     // A springboard hop.
-    celebrate: presetMotion('celebrate', { preset: 'hop', durationMs: 900, easing: 'ease-in-out' }),
+    celebrate: presetMotion('celebrate', { preset: 'doubleJump', durationMs: 900, easing: 'ease-in-out' }),
     threshold: presetMotion('threshold', { preset: 'slideIn', durationMs: 600, easing: 'ease-out' }),
   },
   // Quick, bright notes in C major, like a game's score board.

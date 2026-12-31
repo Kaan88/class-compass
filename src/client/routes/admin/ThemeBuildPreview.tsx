@@ -75,8 +75,13 @@ export function buildPreview(base: ThemeDefinition, id: string, work: BuildPictu
   const { sceneEdges, derivedTokens, stripStrength, stripPosition, ...def } = base;
   const hasOwnScene = own.has(pictures['scene.back'] ?? '') || own.has(pictures['scene.strip'] ?? '');
   const band = chosen.get('topBand')?.choice === 'own' ? bandColor : derivedTokens?.band;
+  const cheer = pictures['mascot.cheer'], celebrate = pictures['mascot.celebrate'];
+  const mascotPair = Boolean(cheer && celebrate && (
+    own.has(cheer) && own.has(celebrate) || [base, fallback].some((theme) => theme &&
+      (!theme.custom || theme.mascotPair) && theme.pictures['mascot.cheer'] === cheer && theme.pictures['mascot.celebrate'] === celebrate)
+  ));
   return {
-    ...def, pictures, ambientPaths, ambientArt,
+    ...def, pictures, mascotPair, ambientPaths, ambientArt,
     ...(!hasOwnScene && stripStrength !== undefined ? { stripStrength } : {}),
     ...(!hasOwnScene && stripPosition !== undefined ? { stripPosition } : {}),
     ...(sceneEdges && pictures['scene.back'] && chosen.get('scene.back')?.choice === 'base' ? { sceneEdges } : {}),

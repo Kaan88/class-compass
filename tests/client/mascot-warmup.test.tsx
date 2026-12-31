@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Warming the mascot pictures (S52, D-305): the layer every app root mounts (`CelebrationLayer`) fetches
- * them when idle: all five poses in the staff app; the student page and the board fetch the celebration pose only
- * when a celebration fires (S56a).
+ * them when idle: all five poses in the staff app; only the size-checked built-in pair on the student
+ * page and hall board (D-370).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,8 +18,10 @@ const read = (p: string) => readFileSync(join(SRC, p), 'utf8');
 
 describe('mascot warm-up', () => {
   let loaded: string[];
+  let idle: (() => void)[];
   beforeEach(() => {
     loaded = [];
+    idle = [];
     vi.stubGlobal(
       'Image',
       class {
@@ -29,8 +31,7 @@ describe('mascot warm-up', () => {
       },
     );
     vi.stubGlobal('requestIdleCallback', (cb: () => void) => {
-      cb();
-      return 1;
+      return idle.push(cb);
     });
     vi.stubGlobal('cancelIdleCallback', () => undefined);
   });
@@ -41,14 +42,20 @@ describe('mascot warm-up', () => {
 
   it('the staff app (warm="all") loads the five poses of the active theme', () => {
     render(<CelebrationLayer warm="all" />);
+    expect(loaded).toEqual([]);
+    idle.forEach((cb) => cb());
     const { pictures } = themeOf(DEFAULT_THEME);
     expect(new Set(loaded)).toEqual(new Set(MASCOT_POSES.map((p) => pictures[`mascot.${p}`])));
     expect(loaded).toHaveLength(MASCOT_POSES.length);
   });
 
-  it('the default (student page, board) loads no mascot picture ahead of a celebration', () => {
+  it('the default (student page, board) loads nothing before idle, then only the budgeted built-in pair', () => {
     render(<CelebrationLayer />);
     expect(loaded).toEqual([]);
+    expect(idle).toHaveLength(1);
+    idle.forEach((cb) => cb());
+    const { pictures } = themeOf(DEFAULT_THEME);
+    expect(loaded).toEqual([pictures['mascot.cheer'], pictures['mascot.celebrate']]);
   });
 
   it('the real roots mount the layer: staff with all poses, student page and board with the default', () => {

@@ -37,7 +37,7 @@ export const strawberryMilkTheme: ThemeDefinition = {
   ambientPaths: ['fall', 'bob', 'twinkle'],
   // Motion, sounds, celebration colours and sets of the teacher's own package.
   motion: {
-    celebrate: presetMotion('celebrate', { preset: 'hop', durationMs: 900, easing: 'ease-out' }),
+    celebrate: presetMotion('celebrate', { preset: 'wiggle', durationMs: 900, easing: 'ease-out' }),
     threshold: presetMotion('threshold', { preset: 'rise', durationMs: 600, easing: 'ease-out' }),
   },
   ...themeSounds({ root: 523, wave: 'sine', style: 'musicBox', scale: 'pentatonic', gain: 0.09, tempo: 0.9 }),

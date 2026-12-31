@@ -140,7 +140,7 @@ export function themeCss(def: ThemeDefinition): string {
 /** The stylesheet for every registered theme. The default theme comes first so later themes win on equal specificity. */
 export function allThemesCss(): string {
   const ordered = [...allThemeDefinitions()].sort((a, b) => Number(b.key === DEFAULT_THEME) - Number(a.key === DEFAULT_THEME));
-  return ordered.map(themeCss).join('\n');
+  return `@keyframes cc-celebration-original-hop { ${MOTION_PRESETS.celebrate.hop} }\n${ordered.map(themeCss).join('\n')}`;
 }
 
 let stopWatching: (() => void) | null = null;

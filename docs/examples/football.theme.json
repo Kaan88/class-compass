@@ -152,7 +152,7 @@
   "patternOpacity": 0.15,
   "motion": {
     "celebrate": {
-      "preset": "hop",
+      "preset": "dance",
       "durationMs": 900,
       "easing": "ease-in-out"
     },

@@ -1344,6 +1344,50 @@ test('S61: built-in wings beat and glide, and a new opening does not reuse the o
   }
 });
 
+test('S61: the celebration changes pose, lands twice and stays clear for the full placed turn (THM-5, THM-8)', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await login(page, 'english');
+  await startLesson(page);
+  const ctx = await browser.newContext({ ...BOARD, viewport: { width: 1920, height: 1080 } });
+  try {
+    const d = await openBoard(ctx);
+    await hideStudents(d);
+    await d.waitForTimeout(1500); // Staff idle decode; the test asserts the pair really appears.
+    const sample = d.evaluate((solid) => new Promise<{ changes: string[]; heights: number[]; touches: number; both: number }>((resolve) => {
+      const changes: string[] = [];
+      const heights: number[] = [];
+      let touches = 0, both = 0;
+      const start = performance.now();
+      const frame = () => {
+        const m = document.querySelector('.cc-celebration[data-layout="placed"] .cc-mascot--beat');
+        if (m) {
+          const air = m.getBoundingClientRect();
+          const boxes = [...document.querySelectorAll(solid)].filter((el) => el.checkVisibility({ visibilityProperty: true }))
+            .map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
+          if (boxes.some((b) => air.left < b.right && b.left < air.right && air.top < b.bottom && b.top < air.bottom)) touches++;
+          const poses = [...m.querySelectorAll('img')].filter((el) => getComputedStyle(el).visibility === 'visible');
+          if (poses.length !== 1 || !(poses[0] as HTMLImageElement | undefined)?.naturalWidth) both++;
+          const shown = poses[0]?.getAttribute('data-pose');
+          if (shown && shown !== changes.at(-1)) changes.push(shown);
+          heights.push(air.bottom);
+        }
+        if (performance.now() - start > 4000 || heights.length && !m) resolve({ changes, heights, touches, both });
+        else requestAnimationFrame(frame);
+      };
+      frame();
+    }), SOLID_SELECTOR);
+    await celebrateOn(d);
+    const { changes, heights, touches, both } = await sample;
+    expect(changes).toEqual(['cheer', 'celebrate', 'cheer', 'celebrate', 'cheer']);
+    expect(touches).toBe(0);
+    expect(both).toBe(0);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(5);
+    expect(Math.abs(heights[0]! - heights.at(-1)!)).toBeLessThan(2);
+  } finally {
+    await ctx.close();
+  }
+});
+
 /** The built-in themes; the slots each fills come from its acceptance data. */
 const FINISHED = THEME_KEYS;
 const SPRITES = new Set(['ambient.sprites', 'celebration.sprites']);

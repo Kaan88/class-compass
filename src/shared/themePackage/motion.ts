@@ -21,6 +21,23 @@ export const FADE_IN: Animation = { keyframes: '0% { opacity: 0; } 100% { opacit
 export const EASINGS = ['ease', 'ease-in', 'ease-out', 'ease-in-out', 'linear'] as const;
 export type Easing = (typeof EASINGS)[number];
 
+/** Foot-relative motion (D-370), shared by the paired and one-picture mascot. */
+const beat = (frames: readonly (readonly [number, number, number, number, number, number])[]) =>
+  [[0, 0, 0, 0, 1, 1], ...frames, [100, 0, 0, 0, 1, 1]].map(([at, x, y, lean, w, h]) =>
+    `${at}% { transform: translate(${x}%, ${y}%) skewX(${lean}deg) scale(${w}, ${h}); }`).join(' ');
+
+export const CELEBRATION_BEATS = {
+  // Gather, rise 52 px on a 260 px mascot, land on the original baseline.
+  doubleJump: beat([[16, 0, 0, 0, 1.04, 0.91], [26, 0, -4, 0, 1, 1], [45, 0, -20, 0, 1, 1],
+    [64, 0, 0, 0, 1, 1], [74, 0, 0, 0, 1.04, 0.92], [89, 0, 0, 0, 1, 1]]),
+  // A grounded lean, a step across, then a lean over the other foot; never mirror the art.
+  dance: beat([[22, -7, 0, 6, 1, 0.97], [36, -3, -3, 3, 1, 1], [53, 7, -3, -6, 1, 1],
+    [64, 7, 0, -6, 1, 0.96], [82, 4, 0, -3, 1, 1]]),
+  // A quick shoulder wiggle, two unequal accents, always on the floor.
+  wiggle: beat([[13, -1.5, 0, 5, 1, 0.94], [31, 1.5, 0, -8, 1, 1], [53, -1, 0, 7, 1, 0.96],
+    [73, 1.5, 0, -6, 1, 1], [88, 0, 0, 2, 1, 0.99]]),
+} as const;
+
 /**
  * Keyframes of each preset, per motion. `celebrate` plays on the mascot and illustrations when a class
  * celebrates; `threshold` when the class counter bar fills.
@@ -37,6 +54,7 @@ export const MOTION_PRESETS = {
     sway: '0% { transform: rotate(0); } 30% { transform: rotate(-5deg); } 65% { transform: rotate(4deg); } 100% { transform: none; }',
     /** Grows in from slightly smaller. */
     grow: '0% { transform: scale(0.85); opacity: 0; } 100% { transform: none; opacity: 1; }',
+    ...CELEBRATION_BEATS,
   },
   threshold: {
     /** Slides in from the side like a map being unrolled (Explorer). */
@@ -72,6 +90,19 @@ export function presetMotion<M extends MotionName>(motion: M, choice: MotionChoi
 export function presetOf(motion: MotionName, keyframes: string): string | null {
   const hit = Object.entries(MOTION_PRESETS[motion]).find(([, kf]) => kf === keyframes);
   return hit ? hit[0] : null;
+}
+
+/** These presets only change the full celebration; other illustrations keep their original hop. */
+export type CelebrationBeat = keyof typeof CELEBRATION_BEATS;
+export const celebrationBeat = (keyframes: string) =>
+  (Object.keys(CELEBRATION_BEATS) as CelebrationBeat[]).find((name) => CELEBRATION_BEATS[name] === keyframes);
+export const isCelebrationBeat = (keyframes: string): boolean => celebrationBeat(keyframes) !== undefined;
+
+/** End back on the ground before the screen fades. A beat never swaps pictures faster than four times a second. */
+export function celebrationBeatTiming(duration: number, available: number, moment: boolean) {
+  const times = moment ? 1 : 2;
+  const ms = Math.min(Math.floor(available / times), Math.max(970, duration + 220));
+  return { times, ms };
 }
 
 /** How often the opacity changes direction in keyframes (no flashing: at most once, MOTION_LIMITS). */

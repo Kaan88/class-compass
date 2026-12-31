@@ -155,6 +155,11 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
     for (const tile of tilesLeftOut(pkg.base, colors, pkg.patternOpacity)) delete pictures[tile];
     if (!band) delete pictures.topBand;
   }
+  const cheer = pkg.pictures?.['mascot.cheer'];
+  const celebrate = pkg.pictures?.['mascot.celebrate'];
+  const mascotPair = !pkg.pictures || Boolean(cheer && celebrate && (
+    'from' in cheer ? 'from' in celebrate && cheer.from === celebrate.from : 'file' in celebrate
+  ));
   const outline = pkg.outline ?? base.outline;
   const ambientRefs = pkg.pictures?.['ambient.sprites'];
   const sourceAt = (i: number) => {
@@ -184,6 +189,7 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
     ...(sceneEdges && pictures['scene.back'] ? { sceneEdges } : {}),
     ambientPaths,
     ambientArt,
+    mascotPair,
     ...(pkg.ambient ? { ambientPackage: pkg.ambient, ...(pkg.ambient.density ? { ambientDensity: pkg.ambient.density } : {}) } : {}),
   };
 }

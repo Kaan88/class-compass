@@ -8,6 +8,7 @@ import type { ThemeKey } from '../../shared/themes.ts';
 import { getDisplay, motionAllowed, soundsAllowed, useDisplay, type DisplayState } from '../lib/display.ts';
 import { useI18n } from '../lib/i18n.tsx';
 import { whenIdle } from '../lib/whenIdle.ts';
+import { isCelebrationBeat } from '../../shared/themePackage/motion.ts';
 import { drawsAt, ILLUSTRATION_POSE_FALLBACK, minLevel, SLOTS, type DecoLevel, type PictureSlot } from '../../shared/themePackage/slots.ts';
 import { MASCOT_POSES } from '../../shared/themePackage/tokens.ts';
 import { animationName, isThemePictureUrl } from './css.ts';
@@ -109,7 +110,7 @@ export function useThemeMotion(name: MotionName, play: boolean, explicit?: Theme
   const reduced = mode === 'reduced';
   const a = reduced ? theme.motion[name].reduced : theme.motion[name].full;
   return {
-    style: { animation: `${animationName(theme.key, name, reduced)} ${a.durationMs}ms ${a.easing} 1 both` },
+    style: { animation: `${name === 'celebrate' && isCelebrationBeat(a.keyframes) ? 'cc-celebration-original-hop' : animationName(theme.key, name, reduced)} ${a.durationMs}ms ${a.easing} 1 both` },
     // The reduced variant only fades; it is exempt from the global "stop all animation" rule.
     className: reduced ? 'cc-motion-reduced' : undefined,
   };
@@ -207,15 +208,16 @@ export function Mascot({
 /**
  * Fetches the pictures of the theme's mascot once the browser is idle (S52, D-305), so the first celebration,
  * drumroll or lock screen does not draw an empty box: the poses its level draws (none at Calm or under Simple look,
- * only trusted URLs), and only in the staff app (`all`). The student page and the hall board (`celebrate`) load the
- * celebration pose when a celebration fires (brief 4.2: celebration pictures are lazy and outside the student home
- * budget). Called by `CelebrationLayer`, which every app root mounts. This is for the first draw only;
+ * only trusted URLs), and only in the staff app (`all`). In the student and hall entries the separate beat
+ * loader may idle-decode the budgeted built-in pair; other art loads on demand. This is for the first draw only;
  * `useKeepPictures` keeps a theme's pictures for offline (S56e).
  */
-export function useWarmMascot(which: 'all' | 'celebrate' = 'all', theme?: ThemeKey): void {
-  const def = useTheme(theme);
-  const level = useDecoLevel(theme);
-  const srcs = which === 'all' ? MASCOT_POSES.map((p) => slotPicture(def, `mascot.${p}`, level)).filter((s): s is string => Boolean(s)) : [];
+export function useWarmMascot(which: 'all' | 'celebrate', pairHandled = false): void {
+  const def = useTheme();
+  const level = useDecoLevel();
+  const srcs = which === 'all' ? MASCOT_POSES
+    .filter((p) => !pairHandled || (p !== 'cheer' && p !== 'celebrate'))
+    .map((p) => slotPicture(def, `mascot.${p}`, level)).filter((s): s is string => Boolean(s)) : [];
   const key = srcs.join(' ');
   useEffect(() => {
     if (!key || typeof window === 'undefined') return;

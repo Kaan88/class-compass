@@ -83,6 +83,31 @@
   flex: none;
   max-width: none;
 }
+.cc-mascot--beat[data-beat-pair] {
+  position: relative;
+  overflow: clip;
+}
+.cc-mascot__beat-pose {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation-duration: var(--cc-beat-time);
+  animation-timing-function: step-end;
+  animation-iteration-count: var(--cc-beat-count);
+  animation-fill-mode: both;
+}
+.cc-mascot__beat-pose[data-pose='cheer'] { animation-name: cc-beat-ground; }
+.cc-mascot__beat-pose[data-pose='celebrate'] { animation-name: cc-beat-air; }
+@keyframes cc-beat-ground {
+  0%, 64%, 100% { visibility: visible; }
+  26% { visibility: hidden; }
+}
+@keyframes cc-beat-air {
+  0%, 64%, 100% { visibility: hidden; }
+  26% { visibility: visible; }
+}
+
 .cc-celebration__group > .cc-celebration__message {
   flex: none;
   /* The font and the longest line come from measuring (`fitPlace`, `fitMoment`). */
@@ -273,14 +298,22 @@
 @media (forced-colors: active) {
   .cc-top-band,
   .cc-ambient.cc-ambient--pictures,
-  .cc-celebration__sprite {
+  .cc-celebration__sprite,
+  .cc-mascot__beat-pose[data-pose='cheer'] {
     display: none;
+  }
+  .cc-celebration--picture,
+  .cc-celebration-preview--picture,
+  :is(.cc-celebration--picture, .cc-celebration-preview--picture) .cc-mascot,
+  .cc-mascot__beat-pose {
+    animation: none !important;
   }
 }
 @media print {
   .cc-top-band,
   .cc-ambient.cc-ambient--pictures,
-  .cc-celebration.cc-celebration--picture {
+  .cc-celebration.cc-celebration--picture,
+  .cc-celebration-preview.cc-celebration-preview--picture {
     display: none;
   }
 }
