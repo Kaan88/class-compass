@@ -1875,7 +1875,7 @@ export const themeBuilds = sqliteTable('theme_builds', {
   id: text('id').primaryKey(),
   key: text('key').notNull().unique(),
   packageJson: text('package_json', { mode: 'json' }).$type<ThemePackage>().notNull(),
-  textsJson: text('texts_json', { mode: 'json' }).$type<BuildTexts>().notNull(),
+  textsJson: text('texts_json', { mode: 'json' }).$type<BuildTexts & { lookHistory?: import('../../shared/themePackage/customLook.ts').LookHistory }>().notNull(),
   version: integer('version').notNull().default(1),
   savedRevision: integer('saved_revision'),
   // Null marks an administrator build. Keep a removed teacher's id until the normal purge; the
@@ -1931,7 +1931,12 @@ export const themeDesigns = sqliteTable('theme_designs', {
   id: text('id').primaryKey(),
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   state: text('state', { enum: ['designing', 'ready', 'failed', 'started'] }).notNull(),
-  resultJson: text('result_json', { mode: 'json' }).$type<{ pkg: ThemePackage; texts: BuildTexts; mascot: { en: string; tr: string }; adaptation: { en: string; tr: string } | null }>(),
+  resultJson: text('result_json', { mode: 'json' }).$type<
+    | { pkg: ThemePackage; texts: BuildTexts; mascot: { en: string; tr: string }; adaptation: { en: string; tr: string } | null;
+        lookVersion?: number; lookHistory?: import('../../shared/themePackage/customLook.ts').LookHistory }
+    | { pkg?: never; target: import('../../shared/contracts/themeDesigns.ts').LookTarget;
+        look?: import('../../shared/themePackage/customLook.ts').LookSettings; changed?: string[]; keptPins?: string[] }
+  >(),
   startOpId: text('start_op_id'),
   failure: text('failure'),
   createdAt: integer('created_at').notNull(),

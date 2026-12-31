@@ -137,13 +137,17 @@ export function avatarFeatureFailures(colors: Pick<ThemeColors, ColorToken>): Co
 }
 
 /** Every failing pair of a theme's colours (empty = all pass). */
-export function contrastFailures(colors: ThemeColors, avatar: AvatarTone): ContrastFailure[] {
+export function contrastFailures(colors: ThemeColors, avatar: AvatarTone, token?: ColorToken): ContrastFailure[] {
   const out: ContrastFailure[] = [];
   for (const p of CONTRAST_PAIRS) {
+    if (token && p.fg !== token && p.bg !== token && !(token === 'surface' && p.bg === 'scene-scrim')) continue;
     const ratio = pairContrast(colors[p.fg], colors[p.bg]);
     if (ratio < p.min) out.push({ pair: `${p.fg} on ${p.bg} (${p.why})`, fg: p.fg, bg: p.bg, ratio: Math.round(ratio * 100) / 100, min: p.min });
   }
-  out.push(...avatarFeatureFailures(colors));
+  if (!token || token === AVATAR_FEATURE_INK || token === AVATAR_FEATURE_RIM || AVATAR_BODY_TOKENS.includes(token)) {
+    out.push(...avatarFeatureFailures(colors));
+  }
+  if (token && token !== 'avatar-text') return out;
   // Avatars: initials on every hue. Big avatars carry large bold initials (3:1), small ones 4.5:1.
   if (!isOpaqueHex(colors['avatar-text'])) {
     out.push({ pair: 'avatar-text on avatar circles (translucent)', fg: 'avatar-text', bg: 'avatar-circles', avatar: { size: 'all' }, ratio: 1, min: AA });

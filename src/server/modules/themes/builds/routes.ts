@@ -1,14 +1,16 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as C from '../../../../shared/contracts/themeBuilds.ts';
 import * as D from '../../../../shared/contracts/themeDesigns.ts';
-import { confirmDesign, designAvailability, designResult, guidedDesignIds, registerDesignRunner, startDesign } from './design.ts';
+import * as L from '../../../../shared/contracts/themeLooks.ts';
+import { acceptWords, changeDesignLook, confirmDesign, designAvailability, designLook, designResult, guidedDesignIds,
+  latestWords, registerDesignRunner, startDesign, startWords, wordsResult } from './design.ts';
 import { BUNDLE_LIMITS } from '../../../../shared/themePackage/bundle.ts';
 import type { AppDeps } from '../../../lib/context.ts';
 import { AppError, invalid } from '../../../lib/errors.ts';
 import { rawRoute, route } from '../../../lib/http.ts';
 import { hashThemeAsset } from '../../files/themePicture.ts';
 import {
-  cancelBuildPictures, createThemeBuild, deleteThemeBuild, getThemeBuild, listThemeBuilds,
+  buildLook, changeBuildLook, cancelBuildPictures, createThemeBuild, deleteThemeBuild, getThemeBuild, listThemeBuilds,
   makeBuildPictures, readBuildPicture, readRefusedBuildPicture, resumeThemeBuild, saveThemeBuild, startThemeBuildRunner,
   getTeacherThemeBuild, listTeacherThemeBuilds, queueBuildPictures, updateBuildPicture, updateThemeBuild, uploadBuildPicture,
 } from './service.ts';
@@ -35,6 +37,22 @@ export function registerThemeBuildRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, D.teacherDesignResult, (ctx, input, meta) => conditional(designResult(ctx, input), meta));
   route(app, deps, D.adminStartDesign, (ctx, input) => getThemeBuild(ctx, { id: confirmDesign(ctx, input) }));
   route(app, deps, D.teacherStartDesign, (ctx, input) => getTeacherThemeBuild(ctx, { id: confirmDesign(ctx, input) }));
+  route(app, deps, D.adminDesignLook, designLook);
+  route(app, deps, D.teacherDesignLook, designLook);
+  route(app, deps, D.adminEditDesignLook, (ctx, input) => changeDesignLook(ctx, input));
+  route(app, deps, D.teacherEditDesignLook, (ctx, input) => changeDesignLook(ctx, input));
+  route(app, deps, L.adminBuildLook, buildLook);
+  route(app, deps, L.teacherBuildLook, buildLook);
+  route(app, deps, L.adminEditBuildLook, (ctx, input) => changeBuildLook(ctx, input));
+  route(app, deps, L.teacherEditBuildLook, (ctx, input) => changeBuildLook(ctx, input));
+  route(app, deps, D.adminWords, startWords);
+  route(app, deps, D.teacherWords, startWords);
+  route(app, deps, D.adminWordsResult, wordsResult);
+  route(app, deps, D.teacherWordsResult, wordsResult);
+  route(app, deps, D.adminLatestWords, latestWords);
+  route(app, deps, D.teacherLatestWords, latestWords);
+  route(app, deps, D.adminAcceptWords, acceptWords);
+  route(app, deps, D.teacherAcceptWords, acceptWords);
   route(app, deps, C.listThemeBuilds, (ctx) => listThemeBuilds(ctx, guidedDesignIds(ctx.db)));
   route(app, deps, C.getThemeBuild, async (ctx, input, meta) => conditional(await getThemeBuild(ctx, input), meta));
   route(app, deps, C.createThemeBuild, createThemeBuild);

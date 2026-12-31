@@ -226,8 +226,8 @@ const validateTheme = handTool({
 });
 
 /** The validator's first errors in a line the model can act on, or null when the package can be saved (S27d). */
-function packageErrors(input: { package: z.infer<typeof PackageInput> }, tool = 'import_theme_draft'): string | null {
-  const { report } = validateThemePackage(packageText(input.package));
+function packageErrors(input: { package: z.infer<typeof PackageInput> }, tool = 'import_theme_draft', nativeLook = false): string | null {
+  const { report } = validateThemePackage(packageText(input.package), { nativeLook });
   if (report.ok) return null;
   const list = report.errors.slice(0, 10).map((e) => `${e.path || '(package)'}: ${e.message}`).join('; ');
   return `Not done: the theme package has ${report.errors.length} validation error(s). Fix them (validate_theme shows the full report) and call ${tool} again: ${list}`;
@@ -655,7 +655,8 @@ const themeBuildMake = handTool({
   },
 });
 
-export const BUILD_APPEARANCE = ['colors', 'artPalette', 'typography', 'shape', 'outline', 'sounds', 'scheme'] as const;
+export const BUILD_APPEARANCE = ['colors', 'artPalette', 'typography', 'shape', 'outline', 'sounds', 'scheme',
+  'avatar', 'icons', 'patternOpacity', 'motion', 'celebration', 'sets', 'level', 'stickerRim', 'ambient', 'illustrationMascots'] as const;
 const ChangeRequest = z.union([
   z.strictObject({ id: buildId, texts: buildTexts.optional(), package: PackageInput.optional() })
     .refine((x) => x.texts !== undefined || x.package !== undefined, 'Supply picture descriptions or a new appearance'),
@@ -668,17 +669,18 @@ const themeBuildChange = handTool({
   readOnly: false,
   input: ChangeRequest,
   output: buildSummary,
-  precheck: (input) => 'package' in input && input.package ? packageErrors({ package: input.package }, 'theme_build_change') : null,
+  precheck: (input) => 'package' in input && input.package ? packageErrors({ package: input.package }, 'theme_build_change', true) : null,
   run: async (env, input) => {
     if ('picture' in input) return summarizeBuild(await buildEndpoint(env, B.updateBuildPicture, input));
     const { id, texts, package: appearance } = input;
     if (!appearance) return summarizeBuild(await buildEndpoint(env, B.updateThemeBuild, { id, texts }));
-    const { pkg } = validateThemePackage(packageText(appearance));
+    const { pkg } = validateThemePackage(packageText(appearance), { nativeLook: true });
     if (!pkg) throw new AppError('VALIDATION', 'The look did not pass validation. Check it with validate_theme.');
     const current = await buildEndpoint(env, B.getThemeBuild, { id });
-    const source = { ...current.package, ...Object.fromEntries(BUILD_APPEARANCE.map((key) => [key, pkg[key]])) };
-    for (const field of BUNDLE_ONLY_FIELDS) delete source[field];
-    return summarizeBuild(await buildEndpoint(env, B.updateThemeBuild, { id, texts, source: JSON.stringify(source) }));
+    const clearable = ['artPalette', 'outline', 'scheme'];
+    const appearancePatch = B.updateThemeBuild.input.shape.appearance.parse(Object.fromEntries(
+      BUILD_APPEARANCE.filter((key) => pkg[key] !== undefined || clearable.includes(key)).map((key) => [key, pkg[key] ?? null])));
+    return summarizeBuild(await buildEndpoint(env, B.updateThemeBuild, { id, texts, version: current.version, appearance: appearancePatch }));
   },
 });
 

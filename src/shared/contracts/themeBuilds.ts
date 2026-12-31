@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import { SHA256, type PictureManifest, type PictureRef } from '../themePackage/bundle.ts';
 import { ThemeSlug } from '../themePackage/contractParts.ts';
+import { LookSettings } from '../themePackage/customLook.ts';
 import { HexColor, Sounds, Typography } from '../themePackage/schema.ts';
 import { ThemeOutlineSchema } from '../themePackage/frame.ts';
 import { MASCOT_SLOTS, PICTURE_SLOTS, SPRITE_SLOTS } from '../themePackage/slots.ts';
@@ -190,12 +191,17 @@ export const getThemeBuild = endpoint({ method: 'GET', path: '/api/admin/theme-b
 export const createThemeBuild = endpoint({ method: 'POST', path: '/api/admin/theme-builds', access: 'admin', input: z.object({ source: Source, texts: BuildTexts }), output: ThemeBuild });
 export const resumeThemeBuild = endpoint({
   method: 'POST', path: '/api/admin/theme-builds/resume', access: 'admin',
-  input: z.object({ key: ThemeSlug, revision: z.number().int().positive() }), output: ThemeBuild,
+  input: z.object({ key: ThemeSlug, revision: z.number().int().positive(), lookOnly: z.boolean().optional() }), output: ThemeBuild,
 });
 export const updateThemeBuild = endpoint({
   method: 'PATCH', path: '/api/admin/theme-builds/:id', access: 'admin',
   // `was`: the texts the person started from; 409 `BUILD_TEXTS_CHANGED` when the stored ones differ.
-  input: Id.extend({ source: Source.optional(), texts: BuildTexts.optional(), was: BuildTexts.optional() }), output: ThemeBuild,
+  input: Id.extend({ source: Source.optional(), texts: BuildTexts.optional(), was: BuildTexts.optional(),
+    appearance: LookSettings.omit({ name: true, description: true, base: true }).extend({
+      artPalette: LookSettings.shape.artPalette.nullable(), outline: LookSettings.shape.outline.nullable(),
+      scheme: LookSettings.shape.scheme.nullable(),
+    }).partial().optional(),
+    version: z.number().int().positive().optional() }), output: ThemeBuild,
 });
 /** Extra words for one picture, or what the theme uses for it. */
 export const updateBuildPicture = endpoint({

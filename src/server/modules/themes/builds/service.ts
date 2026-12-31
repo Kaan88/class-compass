@@ -4,6 +4,9 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import sharp from 'sharp';
 import type { z } from 'zod';
 import * as C from '../../../../shared/contracts/themeBuilds.ts';
+import type { LookState } from '../../../../shared/contracts/themeLooks.ts';
+import { LOOK_FIELDS, lookSettings, scopedLook, LookSettings, withLook, type LookHistory } from '../../../../shared/themePackage/customLook.ts';
+import { revisedLook, type Edit } from './lookEdits.ts';
 import { bundlePictures, pictureFile } from '../../../../shared/themePackage/bundle.ts';
 import type { PictureManifest, PictureRef } from '../../../../shared/themePackage/bundle.ts';
 import { PICTURE_SLOTS, SPRITE_SLOTS } from '../../../../shared/themePackage/slots.ts';
@@ -188,7 +191,7 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
     id, key: row.key, name: pkg.name, version: row.version, createdAt: row.createdAt, updatedAt: row.updatedAt, savedRevision: row.savedRevision,
     ready: counted.filter((p) => p.sha !== null).length,
     working: slots.filter((p) => p.state === 'queued' || p.state === 'making').length,
-    total: counted.length, package: pkg, texts, pictures: slots, used,
+    total: counted.length, package: pkg, texts: C.BuildTexts.parse(texts), pictures: slots, used,
     limit: connectionSettings(ctx.db).pictureBuildLimit, left: pictureAllowance(ctx, used, true),
     maker: ready.ready && canMake ? makerTag(ready) : null,
   };
@@ -289,13 +292,13 @@ export function createThemeBuild(ctx: RequestContext, input: In<typeof C.createT
 }
 
 /** Insert a validated package, in the caller's transaction. The guided forms share this with imports. */
-export function insertThemeBuild(ctx: RequestContext, pkg: ThemePackage, texts: C.BuildTexts, id = newId()) {
+export function insertThemeBuild(ctx: RequestContext, pkg: ThemePackage, texts: C.BuildTexts, id = newId(), lookHistory?: LookHistory) {
   const user = buildActor(ctx);
   promptGuard(ctx.db)(textWords(texts));
   assertFreeKey(ctx.db, pkg.key);
   const now = ctx.now();
   ctx.db.insert(themeBuilds).values({ id, key: pkg.key, packageJson: pkg, textsJson: texts,
-    ownerUserId: user.role === 'teacher' ? user.id : null, createdAt: now, updatedAt: now }).run();
+    ...(lookHistory ? { textsJson: { ...texts, lookHistory } } : {}), ownerUserId: user.role === 'teacher' ? user.id : null, createdAt: now, updatedAt: now }).run();
   ctx.db.insert(themeBuildPictures).values(C.BUILD_PICTURES.map((picture) => ({ buildId: id, picture }))).run();
   logChange(ctx, id, 'create');
   return id;
@@ -317,7 +320,7 @@ export function resumeThemeBuild(ctx: RequestContext, input: In<typeof C.resumeT
   const { assetHashes: _hashes, revision: _revision, ...manifest } = selected.package as Record<string, unknown>;
   const parsed = ThemePackage.safeParse(manifest);
   const owned = parsed.success ? bundlePictures(parsed.data.pictures) : [];
-  if (!parsed.success || !owned.length) throw invalid('This theme has no saved pictures to restore', { reason: 'BUILD_NO_SAVED_PICTURES' });
+  if (!parsed.success || (!owned.length && !input.lookOnly)) throw invalid('This theme has no saved pictures to restore', { reason: 'BUILD_NO_SAVED_PICTURES' });
   const pkg = parsed.data;
   const contents = assetBytes(ctx, input.key, input.revision);
   const id = newId(), now = ctx.now();
@@ -333,7 +336,7 @@ export function resumeThemeBuild(ctx: RequestContext, input: In<typeof C.resumeT
       const texts = { mascot: 'a friendly character', scene: 'a simple setting', style: 'clear shapes and soft colours' };
       ctx.db.insert(themeBuilds).values({ id, key: pkg.key, packageJson: pkg, textsJson: texts, savedRevision: input.revision, createdAt: now, updatedAt: now }).run();
       ctx.db.insert(themeBuildPictures).values(C.BUILD_PICTURES.map((picture) => ({
-        buildId: id, picture, choice: C.savedPictureChoice(C.savedPictureRef(pkg.pictures, picture)), ...pictures.get(picture),
+        buildId: id, picture, choice: pkg.pictures ? C.savedPictureChoice(C.savedPictureRef(pkg.pictures, picture)) : null, ...pictures.get(picture),
       }))).run();
       logChange(ctx, id, 'resume', { revision: input.revision });
     });
@@ -347,19 +350,70 @@ export function resumeThemeBuild(ctx: RequestContext, input: In<typeof C.resumeT
 const textWords = ({ mascot, scene, style }: C.BuildTexts) => [mascot, scene, style];
 const sameTexts = (a: C.BuildTexts, b: C.BuildTexts) => a.mascot === b.mascot && a.scene === b.scene && a.style === b.style;
 
+const waiting = (ctx: RequestContext, row: Build) =>
+  row.ownerUserId !== null && proposalReview(ctx.db, row.key, row.savedRevision).state === 'waiting';
+
+export function buildLook(ctx: RequestContext, { id }: { id: string }): z.infer<typeof LookState> {
+  const row = accessBuild(ctx, id);
+  const pkg = row.packageJson;
+  const pictures = picturesOf(ctx.db, id);
+  const history = row.textsJson.lookHistory;
+  const lastReady = new Map(ctx.db.select().from(themeBuildJobs)
+    .where(and(eq(themeBuildJobs.buildId, id), eq(themeBuildJobs.state, 'ready'))).orderBy(themeBuildJobs.seq).all()
+    .map((job) => [job.picture, job]));
+  const stalePictures = C.BUILD_PICTURES.filter((id) => {
+    const slot = id === STRIP ? SCENE : id;
+    const picture = pictures.get(slot);
+    const job = lastReady.get(slot);
+    if (!picture?.sha || !pictures.get(id)?.sha || picture.origin !== 'generated' || !job?.prompt || job.seq <= picture.uploadedAfterSeq) return false;
+    if (id === STRIP && pictures.get(id)?.origin !== 'derived') return false;
+    // Prompts are frozen as single lines; match the palette and optional band ground, not their prose.
+    const palettePart = /\bPalette: #[0-9a-f]{6}(?:, #[0-9a-f]{6})*\.(?: Use #[0-9a-f]{6} as the flat ground colour\.)?/iu;
+    const previous = palettePart.exec(job.prompt)?.[0];
+    return previous !== undefined && previous !== palettePart.exec(buildPrompt(slot, pkg, row.textsJson, '', { reference: false }).prompt)?.[0];
+  });
+  return { id, version: row.version, look: lookSettings(pkg), original: history?.original ?? null, previous: history?.previous ?? null,
+    editable: (row.ownerUserId === null || row.ownerUserId === ctx.user?.id) && !waiting(ctx, row),
+    pins: history?.locked ?? [], locked: history?.locked ?? [], stalePictures };
+}
+
+export function changeBuildLook(ctx: RequestContext, input: { id: string; version: number; edit: Edit }, manual = true) {
+  tx(ctx.db, () => {
+    const row = editableBuild(ctx, input.id);
+    if (row.version !== input.version) throw conflict('Reload the build before changing its look', { reason: 'BUILD_CHANGED' });
+    if (waiting(ctx, row)) throw conflict('Wait for the review before changing the look', { reason: 'THEME_LOOK_WAITING' });
+    const { next, history } = revisedLook(ctx.db, lookSettings(row.packageJson), row.textsJson.lookHistory, input.edit, manual);
+    bump(ctx, row.id, { packageJson: withLook(row.packageJson, next), textsJson: { ...row.textsJson, lookHistory: { ...history, dirty: true } } });
+    logChange(ctx, row.id, 'look');
+  });
+  return buildLook(ctx, input);
+}
+
 export function updateThemeBuild(ctx: RequestContext, input: In<typeof C.updateThemeBuild>) {
   tx(ctx.db, () => {
     const row = editableBuild(ctx, input.id, 'admin');
     if (input.texts && input.was && !sameTexts(row.textsJson, input.was)) {
       throw conflict('Reload the build before changing its texts', { reason: 'BUILD_TEXTS_CHANGED' });
     }
-    const texts = input.texts ?? row.textsJson;
+    let texts = { ...row.textsJson, ...input.texts };
     if (input.texts) promptGuard(ctx.db)(textWords(texts));
     const stored = row.packageJson;
-    const pkg = input.source === undefined ? stored : {
+    let pkg = input.source === undefined ? stored : {
       ...validOrThrow(input.source).pkg, ...(stored.pictures ? { pictures: stored.pictures,
         ...(stored.bandColor ? { bandColor: stored.bandColor } : {}), ...(stored.sceneEdges ? { sceneEdges: stored.sceneEdges } : {}) } : {}),
     };
+    if (input.appearance) {
+      if (input.version !== row.version) throw conflict('Reload the build before changing its look', { reason: 'BUILD_CHANGED' });
+      if (waiting(ctx, row)) throw conflict('Wait for the review before changing the look', { reason: 'THEME_LOOK_WAITING' });
+      const before = lookSettings(stored);
+      const look = LookSettings.parse(scopedLook(before, input.appearance, LOOK_FIELDS, texts.lookHistory?.locked ?? []));
+      const { next, history } = revisedLook(ctx.db, before, texts.lookHistory, { kind: 'set', look }, false);
+      pkg = withLook(stored, next);
+      texts = { ...texts, lookHistory: { ...history, dirty: true } };
+      logChange(ctx, row.id, 'look');
+    } else if (input.source !== undefined && waiting(ctx, row)) {
+      throw conflict('Wait for the review before changing the look', { reason: 'THEME_LOOK_WAITING' });
+    }
     if (pkg.key !== row.key) assertFreeKey(ctx.db, pkg.key);
     bump(ctx, row.id, { packageJson: pkg, key: pkg.key, textsJson: texts, savedRevision: pkg.key === row.key ? row.savedRevision : null });
     if (!sameTexts(row.textsJson, texts)) logChange(ctx, row.id, 'texts');
@@ -710,6 +764,10 @@ export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.sav
   let key = pkg.key;
   let current = currentThemeRevision(ctx.db, key);
   const review = proposalReview(ctx.db, key, build.savedRevision).state;
+  const history = build.textsJson.lookHistory;
+  if (history?.dirty && build.savedRevision !== null && (waiting(ctx, build) || current !== build.savedRevision)) {
+    throw conflict('Reload the theme and resolve its review before submitting a changed look', { reason: 'THEME_REVISION_CHANGED' });
+  }
   // The teacher explicitly resends an obsolete theme as a new proposal; never replace another revision.
   if (user.role === 'teacher' && current !== undefined && (build.savedRevision === null || review === 'superseded')) {
     key = freeThemeKey(ctx.db, key);
@@ -722,7 +780,8 @@ export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.sav
     throw conflict('Reload the theme before replacing it', { reason: 'THEME_REVISION_CHANGED', revision: current ?? null });
   }
   const theme = saveBundleDraft(ctx, { ...pkg, key }, report, assets.map((a) => ({ ...a, origin: origins.get(a.id) })), expected, (saved) => {
-    bump(ctx, build.id, { key, packageJson: { ...build.packageJson, key }, savedRevision: saved.revision });
+    bump(ctx, build.id, { key, packageJson: { ...build.packageJson, key }, savedRevision: saved.revision,
+      ...(history ? { textsJson: { ...build.textsJson, lookHistory: { ...history, dirty: false } } } : {}) });
     logChange(ctx, build.id, 'save', { revision: saved.revision });
   });
   return { theme, report };

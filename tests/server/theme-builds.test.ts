@@ -1159,9 +1159,9 @@ describe('S61 theme build server', () => {
     }
   });
 
-  it('registers seventeen admin-only build and design endpoints and refuses an anonymous or teacher session', async () => {
+  it('registers twenty-five admin-only build, design and look endpoints and refuses an anonymous or teacher session', async () => {
     const routes = new Map(registeredEndpoints.filter((e) => e.path.startsWith(PREFIX)).map((e) => [`${e.method} ${e.path}`, e]));
-    expect(routes.size).toBe(17);
+    expect(routes.size).toBe(25);
     expect([...routes.values()].every((e) => e.access === 'admin' && !e.mcp)).toBe(true);
     const signedOut = new Client(env);
     expect((await signedOut.get(PREFIX)).status).toBe(401);

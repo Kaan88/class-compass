@@ -14,9 +14,14 @@ import { usageOf } from '../../src/server/modules/aiConnections/service.ts';
 import type { ChatRequest, PictureRequest } from '../../src/server/modules/aiConnections/provider.ts';
 import { themeEmailsIdle } from '../../src/server/modules/notifications/themeEmails.ts';
 import { DesignSentence } from '../../src/shared/contracts/themeDesigns.ts';
-import { BUILD_PICTURES, BUILD_TEXT_LIMITS } from '../../src/shared/contracts/themeBuilds.ts';
+import { BUILD_PICTURES, BUILD_TEXT_LIMITS, updateThemeBuild } from '../../src/shared/contracts/themeBuilds.ts';
+import { LookSettings } from '../../src/shared/themePackage/customLook.ts';
+import { BUILD_APPEARANCE } from '../../src/server/modules/mcp/tools.ts';
+import { assistantPrivacy, assistantTools, runAssistantTool } from '../../src/server/modules/mcp/assistant.ts';
 import { validateThemeBundle } from '../../src/server/modules/themes/bundle.ts';
 import { promptGuard } from '../../src/server/modules/themes/builds/privacy.ts';
+import { deriveThemePalette } from '../../src/shared/themePackage/customPalette.ts';
+import { designDirection, initialPalette } from '../../src/server/modules/themes/builds/designChoices.ts';
 import { DESIGN_LIMITS, DESIGN_SYSTEM, parseDesignReply } from '../../src/server/modules/themes/builds/design.ts';
 import { saveBundleDraft } from '../../src/server/modules/themes/service.ts';
 import { readExample } from '../../src/server/modules/mcp/resources.ts';
@@ -115,6 +120,257 @@ function modelReply(value: unknown) {
     yield { type: 'done' as const, stop: 'end' as const };
   };
 }
+
+it('THM-15: all Assistant appearance keys are editable look settings, not identity or picture fields', () => {
+  expect(BUILD_APPEARANCE).toHaveLength(17);
+  expect(Object.keys(updateThemeBuild.input.shape.appearance.unwrap().shape).sort()).toEqual([...BUILD_APPEARANCE].sort());
+  expect(Object.keys(LookSettings.shape)).toEqual(expect.arrayContaining([...BUILD_APPEARANCE]));
+});
+
+it('THM-15: Assistant edits keep native v2 ambient settings and do not replace a manual pin', async () => {
+  const b = await ok(school.admin.post(ADMIN, { source: JSON.stringify({ ...BASE, key: 'assistant-look' }), texts: TEXTS }));
+  const url = `${ADMIN}/${b.id}/look`;
+  const initial = await ok(school.admin.get(url));
+  const pinned = await ok(school.admin.patch(url, { version: initial.version, edit: { kind: 'set',
+    look: { ...initial.look, patternOpacity: 0 }, pins: ['patternOpacity'] } }));
+  const user = env.db.select().from(users).where(eq(users.id, school.adminUser.id)).get()!;
+  const ctx = { ...env.deps, user, session: null, student: null, ip: '', actor: { type: 'user', id: user.id, role: 'admin' } as const };
+  const tool = assistantTools('admin').find(({ name }) => name === 'theme_build_change')!;
+  const appearance = { ...BASE, ambient: { behaviour: 'rise' } };
+  expect(validateThemePackage(appearance).pkg?.ambient).toBeUndefined(); // Standalone import keeps its legacy meaning.
+  const result = await runAssistantTool({ app: env.app, ctx }, tool, { id: b.id, package: appearance }, assistantPrivacy(env.db, user, 0));
+  expect(result.isError, result.content).toBe(false);
+  expect(await ok(school.admin.get(url))).toMatchObject({ version: pinned.version + 1, pins: ['patternOpacity'],
+    look: { patternOpacity: 0, ambient: appearance.ambient } });
+  expect(jobs(b.id)).toEqual([]);
+});
+
+it('THM-15: open directions are spread, carry only enum values and numbers, and honour explicit choices', () => {
+  let seed = 20261231;
+  const random = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32);
+  const directions = Array.from({ length: 80 }, () => designDirection(env.db, undefined, random));
+  expect(new Set(directions.map(({ suggest }) => suggest.edge)).size).toBe(4);
+  expect(new Set(directions.map(({ suggest }) => suggest.root)).size).toBeGreaterThanOrEqual(8);
+  expect(new Set(directions.map(({ suggest }) => suggest.scale)).size).toBe(2);
+  expect(new Set(directions.map(({ suggest }) => suggest.instrument)).size).toBeGreaterThanOrEqual(4);
+  expect(directions[0]!.used.length).toBeGreaterThanOrEqual(6);
+  for (const item of directions[0]!.used) {
+    expect(Object.keys(item)).toEqual(['edge', 'trim', 'body', 'display', 'instrument', 'scale', 'root', 'celebrate', 'threshold']);
+  }
+  expect(designDirection(env.db, { edge: 'straight', instrument: 'bells' }, random).suggest)
+    .toMatchObject({ edge: 'straight', instrument: 'bells' });
+  const calm = designDirection(env.db, { liveliness: 'calm' }, () => 0).suggest;
+  const lively = designDirection(env.db, { liveliness: 'lively' }, () => 0).suggest;
+  expect(calm.ambient).toBe('drift');
+  expect(lively.ambient).toBe('fall');
+  expect(calm.celebrate).not.toBe(lively.celebrate);
+});
+
+it('THM-15: design choices beat the fake model; pre-picture edits are durable and invalidate an old paid confirmation', async () => {
+  await enableChat();
+  await switchPictures(true);
+  try {
+    hooks.chat.mockImplementation(modelReply({ ...design, package: { ...design.package, version: 1 } }));
+    const choices = { letters: 'book', edge: 'straight', corners: 'square', liveliness: 'calm',
+      exact: { sounds: null, name: { en: 'Copper Bench', tr: 'Bakır Tezgâh' }, ambient: { behaviour: 'rise' } } };
+    const begun = await ok(school.teacherA.post(`${TEACHER}/design`, { ...WORDS, choices }));
+    const result = await finishDesign(begun.id);
+    expect(result).toMatchObject({ state: 'ready', version: 1, preview: { name: choices.exact.name,
+      sounds: null, letters: { body: 'book', display: 'book' }, frame: { edge: 'straight', radius: 0 } } });
+    expect(JSON.parse(hooks.chat.mock.calls[0]![0].messages[0]!.content)).toMatchObject({ choices, direction: { suggest: { edge: 'straight' } } });
+    const url = `${TEACHER}/design/${begun.id}/look`;
+    const initial = await ok(school.teacherA.get(url));
+    expect(initial.look).toMatchObject({ shape: { radiusRem: 0 },
+      motion: { celebrate: { preset: expect.stringMatching(/sway|grow/u), durationMs: 1000 }, threshold: { durationMs: 1000 } },
+      ambient: { behaviour: 'rise' } });
+    expect(initial.locked).toEqual(expect.arrayContaining(['name', 'sounds', 'outline.edge']));
+    expect((await school.teacherB.get(url)).status).toBe(404);
+    const adminUrl = `${ADMIN}/design/${begun.id}/look`;
+    expect((await school.admin.get(adminUrl)).status).toBe(404);
+    expect((await school.admin.patch(adminUrl, { version: 1, edit: { kind: 'reset' } })).status).toBe(404);
+    const edited = await ok(school.teacherA.patch(url, { version: 1, edit: { kind: 'set', look: {
+      ...initial.look, description: { en: 'A workshop with warm copper', tr: 'Sıcak bakır tonlarında bir atölye' },
+    } } }));
+    expect(edited.version).toBe(2);
+    expect((await ok(school.teacherA.get(url))).previous).toEqual(initial.look);
+    expect((await school.teacherA.post(`${TEACHER}/design/${begun.id}/start`,
+      { version: 1, count: 1, maker: result.maker, opId: randomUUID() })).status).toBe(409);
+    const undo = await ok(school.teacherA.patch(url, { version: edited.version, edit: { kind: 'undo' } }));
+    expect(undo.look).toEqual(initial.look);
+    expect(undo.pins).toEqual(initial.pins);
+    const redo = await ok(school.teacherA.patch(url, { version: undo.version, edit: { kind: 'undo' } }));
+    expect(redo.look).toEqual(edited.look);
+    const reset = await ok(school.teacherA.patch(url, { version: redo.version, edit: { kind: 'reset' } }));
+    expect(reset.look).toEqual(initial.look);
+    expect(reset.pins).toEqual(initial.pins);
+    expect(env.db.select().from(themeBuildJobs).all()).toEqual([]);
+    expect(hooks.picture).not.toHaveBeenCalled();
+  } finally { await switchPictures(false); }
+});
+
+it('THM-15: private build look is allow-listed, versioned and guarded; undo and reset retain edits across reads', async () => {
+  const b = await seedBuild();
+  const url = `${TEACHER}/${b.id}/look`;
+  const initial = await ok(school.teacherA.get(url));
+  expect(initial).not.toHaveProperty('package');
+  expect(initial.look).not.toHaveProperty('key');
+  expect(initial.look).not.toHaveProperty('pictures');
+  expect((await school.teacherB.get(url)).status).toBe(404);
+  expect((await school.admin.patch(`${ADMIN}/${b.id}/look`, { version: initial.version, edit: { kind: 'reset' } })).status).toBe(403);
+  const changed = { ...initial.look, typography: { ...initial.look.typography, weightBody: 550 } };
+  const edit = (version: number, look: unknown, pins?: string[]) => school.teacherA.patch(url, { version, edit: { kind: 'set', look, pins } });
+  const rosterName = env.db.select().from(users).where(eq(users.id, school.ayse.id)).get()!.displayName;
+  expect((await edit(initial.version, { ...initial.look, name: { en: rosterName, tr: rosterName } })).status).toBe(400);
+  expect((await edit(initial.version, { ...initial.look, colors: { ...initial.look.colors, text: initial.look.colors.bg } })).status).toBe(400);
+  expect((await edit(initial.version, { ...initial.look, pictures: { topBand: { file: 'secret.png' } } })).status).toBe(400);
+  const saved = await ok(edit(initial.version, changed, ['typography.weightBody']));
+  expect(saved.locked).toContain('typography.weightBody');
+  expect((await edit(initial.version, initial.look)).status).toBe(409);
+  const undo = await ok(school.teacherA.patch(url, { version: saved.version, edit: { kind: 'undo' } }));
+  expect(undo.look).toEqual(initial.look);
+  expect(undo.previous).toEqual(changed);
+  const reset = await ok(school.teacherA.patch(url, { version: undo.version, edit: { kind: 'reset' } }));
+  expect(reset.look).toEqual(initial.look);
+  expect(reset.locked).toEqual([]);
+  expect(hooks.picture).not.toHaveBeenCalled();
+  expect(hooks.chat).not.toHaveBeenCalled();
+});
+
+it('THM-15: words are a private proposal; exact scope and hand-set values win, and stale acceptance does not write', async () => {
+  await enableChat();
+  await switchPictures(true);
+  try {
+    const b = await seedBuild();
+    const url = `${TEACHER}/${b.id}/look`, words = `${TEACHER}/design/words`;
+    const initial = await ok(school.teacherA.get(url));
+    const current = await ok(school.teacherA.patch(url, { version: initial.version, edit: { kind: 'set', pins: ['typography.weightBody'], look:
+      { ...initial.look, typography: { ...initial.look.typography, weightBody: 550 } } } }));
+    hooks.chat.mockImplementation(modelReply({ typography: { body: 'book', weightBody: 900 },
+      name: { en: 'Not Requested', tr: 'İstenmedi' }, package: { pictures: ['never-accepted'] } }));
+    const request = { target: { id: b.id, kind: 'build', version: current.version }, description: 'Use a book font', fields: ['typography'] };
+    const requestChange = async () => {
+      const begun = await ok(school.teacherA.post(words, request));
+      const result = await vi.waitFor(async () => {
+        const reply = await ok(school.teacherA.get(`${words}/${begun.id}`));
+        expect(reply.state).not.toBe('designing');
+        return reply;
+      });
+      expect(result).toMatchObject({ state: 'ready', changed: ['typography.body'], look: { name: current.look.name,
+        typography: { body: 'book', weightBody: 550 } } });
+      return begun.id;
+    };
+    const id = await requestChange();
+    const adminWords = `${ADMIN}/design/words`;
+    expect((await school.admin.post(adminWords, request)).body)
+      .toMatchObject({ error: { details: { reason: 'THEME_LOOK_READ_ONLY' } } });
+    expect(await ok(school.admin.get(`${adminWords}?kind=build&id=${b.id}`))).toEqual({ id: null });
+    expect((await school.admin.get(`${adminWords}/${id}`)).status).toBe(404);
+    expect((await school.admin.post(`${adminWords}/${id}/accept`, {})).status).toBe(404);
+    expect((await ok(school.teacherA.get(url))).look).toEqual(current.look);
+    expect(JSON.parse(hooks.chat.mock.calls[0]![0].messages[0]!.content).currentLook).not.toHaveProperty('name');
+    expect((await school.teacherB.post(`${words}/${id}/accept`, {})).status).toBe(404);
+    const stale = await requestChange();
+    const accepted = await ok(school.teacherA.post(`${words}/${id}/accept`, {}));
+    expect(accepted.look.typography).toMatchObject({ body: 'book', weightBody: 550 });
+    expect((await school.teacherA.post(`${words}/${stale}/accept`, {})).status).toBe(409);
+    expect((await ok(school.teacherA.get(url))).look).toEqual(accepted.look);
+    expect(hooks.picture).not.toHaveBeenCalled();
+  } finally { await switchPictures(false); }
+});
+
+it('THM-15: model grounds and avatar survive the same pinned accent in two designs', async () => {
+  await enableChat();
+  await switchPictures(true);
+  try {
+    const accent = '#274a85';
+    const bodies = ['#fff4de', '#ecf6fb'];
+    const pinned = { ...WORDS, choices: { mainColors: { accent } } };
+    for (const [index, bg] of bodies.entries()) {
+      const avatar = { ...BASE.avatar, saturation: BASE.avatar.saturation - index };
+      hooks.chat.mockImplementation(modelReply({ ...design, package: { ...design.package, avatar,
+        colors: { ...design.package.colors, bg } } }));
+      const { id } = await ok(school.teacherA.post(`${TEACHER}/design`, pinned));
+      const ready = await finishDesign(id);
+      expect(ready).toMatchObject({ state: 'ready', preview: { sample: { bg, button: accent } } });
+      const stored = env.db.select().from(themeDesigns).where(eq(themeDesigns.id, id)).get()?.resultJson?.pkg;
+      expect(stored?.avatar).toEqual(avatar);
+      expect(validateThemePackage(stored).report.errors).toEqual([]);
+    }
+    expect(hooks.picture).not.toHaveBeenCalled();
+  } finally { await switchPictures(false); }
+});
+
+it('THM-15: exact-only impossible colours get a checked correction before the design sends anything', async () => {
+  await enableChat();
+  await switchPictures(true);
+  try {
+    const request = (bg: string) => school.teacherA.post(`${TEACHER}/design`, { ...WORDS,
+      choices: { exact: { colors: { bg, text: '#ffffff' } } } });
+    const refused = await request('#777777');
+    expect(refused.status).toBe(400);
+    expect(refused.body).toMatchObject({ error: { details: { reason: 'THEME_LOOK_PALETTE',
+      adjustments: expect.arrayContaining([expect.objectContaining({ token: 'bg', nearest: expect.stringMatching(/^#[0-9a-f]{6}$/iu) })]) } } });
+    const { nearest } = refused.body.error.details.adjustments.find((adjustment: { token: string }) => adjustment.token === 'bg');
+    expect(initialPalette({ exact: { colors: { bg: nearest, text: '#ffffff' } } }, 'light')?.issues).toEqual([]);
+    expect(hooks.chat).not.toHaveBeenCalled();
+  } finally { await switchPictures(false); }
+});
+
+it('THM-15: explicit pins survive reload and re-derivation; words can change derived colours and explain or override pins', async () => {
+  await enableChat();
+  await switchPictures(true);
+  try {
+    const b = await seedBuild();
+    const lookUrl = `${TEACHER}/${b.id}/look`, wordsUrl = `${TEACHER}/design/words`;
+    const previous = await ok(school.teacherA.get(lookUrl));
+    const save = (version: number, edit: Record<string, unknown>) => school.teacherA.patch(lookUrl, { version, edit });
+    const first = deriveThemePalette(previous.look, { 'deco-1': '#da791f' }, { 'deco-3': '#295853' });
+    const setFirst = { kind: 'set', look: { ...previous.look, colors: first.colors,
+      sounds: { ...previous.look.sounds, style: 'chimes' } }, pins: ['colors.deco-1', 'colors.deco-3'] };
+    expect((await save(previous.version, { ...setFirst, pins: ['typography.body'] })).status).toBe(400);
+    await ok(save(previous.version, setFirst));
+    const loaded = await ok(school.teacherA.get(lookUrl));
+    expect(loaded.pins).toEqual(['colors.deco-1', 'colors.deco-3']);
+    const pins = Object.fromEntries(loaded.pins.map((path: string) => [path.slice(7), loaded.look.colors[path.slice(7)]]));
+    const second = deriveThemePalette(loaded.look, { 'deco-2': '#2222ff' }, pins);
+    const current = await ok(save(loaded.version, { kind: 'set', look: { ...loaded.look, colors: second.colors }, pins: ['colors.deco-2'] }));
+    expect(current.pins).toEqual(['colors.deco-1', 'colors.deco-3', 'colors.deco-2']);
+    expect(current.look.colors).toMatchObject({ 'deco-1': '#da791f', 'deco-2': '#2222ff', 'deco-3': '#295853' });
+    expect(current.look.colors['art-ground']).not.toBe(loaded.look.colors['art-ground']);
+
+    hooks.chat.mockImplementation(modelReply({ fields: ['colors.deco-1', 'colors.art-ground', 'sounds.style', 'name.en'],
+      patch: { colors: { 'deco-1': '#bb3000', 'art-ground': '#bd8832', 'deco-3': '#123456' },
+        sounds: { style: 'bells' }, name: { en: 'Do not rename' } } }));
+    const propose = async (version: number, allowPinned = false) => {
+      const { id } = await ok(school.teacherA.post(wordsUrl, { target: { kind: 'build', id: b.id, version },
+        description: 'Warmer ground and first decoration, and bells instead of chimes', ...(allowPinned ? { allowPinned } : {}) }));
+      return vi.waitFor(async () => {
+        const result = await ok(school.teacherA.get(`${wordsUrl}/${id}`));
+        expect(result.state).toBe('ready');
+        return result;
+      });
+    };
+    const candidate = await propose(current.version);
+    expect(candidate).toMatchObject({ changed: ['colors.art-ground', 'sounds.style'], keptPins: ['colors.deco-1'],
+      look: { name: current.look.name, colors: { 'deco-1': '#da791f', 'deco-3': '#295853', 'art-ground': '#bd8832' },
+        sounds: { ...current.look.sounds, style: 'bells' } } });
+    const content = JSON.parse(hooks.chat.mock.calls.at(-1)![0].messages[0]!.content);
+    expect(content.currentLook).not.toHaveProperty('name');
+    expect(content.currentLook).not.toHaveProperty('description');
+    expect((await ok(school.teacherA.get(lookUrl))).look).toEqual(current.look);
+    const accepted = await ok(school.teacherA.post(`${wordsUrl}/${candidate.id}/accept`, {}));
+    const override = await propose(accepted.version, true);
+    expect(override).toMatchObject({ changed: ['colors.deco-1'], keptPins: [], look: { colors: { 'deco-1': '#bb3000' } } });
+    const overridden = await ok(school.teacherA.post(`${wordsUrl}/${override.id}/accept`, {}));
+    expect(overridden.pins).toEqual(current.pins);
+    const released = await ok(save(overridden.version, { kind: 'set', look: overridden.look, releasePins: ['colors.deco-3'] }));
+    expect(released.pins).not.toContain('colors.deco-3');
+    const undo = await ok(save(released.version, { kind: 'undo' }));
+    expect(undo.pins).toEqual(current.pins);
+    expect((await ok(save(undo.version, { kind: 'reset' }))).pins).toEqual([]);
+    expect(hooks.picture).not.toHaveBeenCalled();
+  } finally { await switchPictures(false); }
+});
 
 it('THM-10: the design prompt specifies the reply shape, its schema limits and the unchanged job limits', () => {
   const line = DESIGN_SYSTEM.split('\n').find((part) => part.startsWith('Reply schema: '));
@@ -284,8 +540,8 @@ it('THM-10 review 7: the prompt schema and stated rules produce accepted boundar
   }, schema as Node);
   expect(nodeAt('outline', 'edge').enum).toEqual(OUTLINE_EDGES);
   expect(nodeAt('outline', 'trim', 'preset').enum).toEqual(OUTLINE_TRIMS);
-  for (const key of ['ambient', 'illustrationMascots', 'stickerRim', 'pictures', 'bandColor', 'sceneEdges']) expect(schema.properties).not.toHaveProperty(key);
-  expect(schema.properties).toHaveProperty('artPalette');
+  for (const key of ['pictures', 'bandColor', 'sceneEdges']) expect(schema.properties).not.toHaveProperty(key);
+  for (const key of ['ambient', 'illustrationMascots', 'stickerRim', 'artPalette']) expect(schema.properties).toHaveProperty(key);
   expect(DESIGN_SYSTEM).toContain('USE_OTHER_WORDS means');
   expect(DESIGN_SYSTEM).not.toContain('NAME_IN_PROMPT');
   expect(DESIGN_SYSTEM).toContain('write clearly fewer characters than max');
@@ -381,9 +637,12 @@ it('THM-10 N6: withheld fields never enter the correction copy', () => {
     stickerRim: 'none', artPalette: ['#666666', '#777777', '#888888', '#999999', '#aaaaaa'],
   };
   expect(parseReply({ ...design, package: packageInput })).toHaveProperty('result');
-  const reply = parseReply({ ...design, package: packageInput, texts: { ...design.texts, scene: 's'.repeat(301) } });
-  expect(reply).toMatchObject({ failure: 'invalid', previousReply: { package: { artPalette: expect.any(Array) } } });
-  for (const key of ['ambient', 'illustrationMascots', 'stickerRim']) {
+  const reply = parseReply({ ...design,
+    package: { ...packageInput, pictures: { topBand: { file: 'private.webp' } }, bandColor: '#aabbcc', sceneEdges: {} },
+    texts: { ...design.texts, scene: 's'.repeat(301) } });
+  const { ambient, illustrationMascots, stickerRim, artPalette } = packageInput;
+  expect(reply).toMatchObject({ failure: 'invalid', previousReply: { package: { ambient, illustrationMascots, stickerRim, artPalette } } });
+  for (const key of ['pictures', 'bandColor', 'sceneEdges']) {
     expect(reply).not.toHaveProperty('previousReply.package.' + key);
   }
 });
@@ -753,7 +1012,8 @@ it('THM-10: a full fenced package, large thinking usage and third-round contrast
   expect(payload.errors).toContainEqual(expect.objectContaining({ code: 'CONTRAST', path: 'colors.text',
     details: expect.arrayContaining([expect.objectContaining({ fg: 'text', bg: 'surface', ratio: 1, min: expect.any(Number) })]) }));
   expect(usageOf(env.deps, connection, school.ayse.id)).toMatchObject({ todayMessages: 1, monthOutputTokens: 30_600 });
-  expect(env.db.select().from(themeDesigns).where(eq(themeDesigns.id, start.id)).get()?.resultJson?.texts.mascot).toBe(full.texts.mascot.toLowerCase());
+  const stored = env.db.select().from(themeDesigns).where(eq(themeDesigns.id, start.id)).get()?.resultJson;
+  expect(stored).toMatchObject({ texts: { mascot: full.texts.mascot.toLowerCase() } });
   const another = await ok(school.teacherA.post(TEACHER + '/design', WORDS));
   expect(await finishDesign(another.id)).toMatchObject({ state: 'failed', failure: 'budget' });
   expect(hooks.chat).toHaveBeenCalledTimes(3);
@@ -819,6 +1079,96 @@ it('THM-10: a restart ends a durable pending design instead of resending it', as
   await env.app.ready();
   expect(await latest(id)).toMatchObject({ state: 'failed', failure: 'interrupted' });
   expect(hooks.chat).not.toHaveBeenCalled();
+});
+
+it('THM-15: a published look gets a new candidate; a waiting one cannot be edited', async () => {
+  const b = await seedBuild();
+  const lookUrl = `${TEACHER}/${b.id}/look`, themeUrl = '/api/admin/themes/teacher-work';
+  const submit = async () => ok(school.teacherA.post(`${TEACHER}/${b.id}/save`, { version: (await get(b.id)).version }));
+  await submit();
+  const waiting = await ok(school.teacherA.get(lookUrl));
+  expect(waiting.editable).toBe(false);
+  const change = (version: number) => school.teacherA.patch(lookUrl, { version, edit: { kind: 'set',
+    look: { ...waiting.look, patternOpacity: 0 } } });
+  expect((await change(waiting.version)).status).toBe(409);
+  const first = await ok(school.admin.get(themeUrl));
+  await ok(school.admin.post(themeUrl + '/publish', { revision: first.selectedRevision, reviewed: true, reviewDigest: first.reviewDigest }));
+  const live = await ok(school.teacherA.get(lookUrl));
+  expect(live.editable).toBe(true);
+  const adminLook = `${ADMIN}/${b.id}/look`;
+  expect(await ok(school.admin.get(adminLook))).toMatchObject({ editable: false, look: live.look });
+  expect((await school.admin.patch(adminLook, { version: live.version, edit: { kind: 'set',
+    look: { ...live.look, patternOpacity: 0 } } })).status).toBe(403);
+  expect((await school.admin.patch(`${ADMIN}/${b.id}`, { version: live.version, appearance: { patternOpacity: 0 } })).status).toBe(403);
+  expect((await school.admin.post(`${ADMIN}/${b.id}/save`, {})).status).toBe(403);
+  expect((await school.admin.post(`${ADMIN}/resume`, { key: 'teacher-work', revision: first.selectedRevision, lookOnly: true })).status).toBe(403);
+  await ok(change(live.version));
+  expect((await ok(school.admin.get(themeUrl))).package).toEqual(first.package);
+  await submit();
+  const second = await ok(school.admin.get(themeUrl));
+  expect(second.selectedRevision).toBeGreaterThan(first.selectedRevision);
+  expect(second.summary.publishedRevision).toBe(first.selectedRevision);
+  expect(hooks.picture).not.toHaveBeenCalled();
+});
+
+it('THM-15: an admin resumes a live recolour just for its look and saves a separate draft', async () => {
+  const key = 'recolour-work';
+  const themeUrl = `/api/admin/themes/${key}`;
+  const created = await ok(school.admin.post(ADMIN, { source: JSON.stringify({ ...BASE, key }), texts: TEXTS }));
+  const path = `${ADMIN}/${created.id}`;
+  await ok(school.admin.post(path + '/save', {}));
+  const first = await ok(school.admin.get(themeUrl));
+  await ok(school.admin.post(themeUrl + '/publish', { revision: first.selectedRevision, reviewed: true, reviewDigest: first.reviewDigest }));
+  await ok(school.admin.del(path));
+  expect((await school.admin.post(ADMIN + '/resume', { key, revision: first.selectedRevision })).body)
+    .toMatchObject({ error: { details: { reason: 'BUILD_NO_SAVED_PICTURES' } } });
+  const resumed = await ok(school.admin.post(ADMIN + '/resume', { key, revision: first.selectedRevision, lookOnly: true }));
+  const lookUrl = `${ADMIN}/${resumed.id}/look`;
+  expect((await school.admin.post(ADMIN + '/resume', { key, revision: first.selectedRevision + 1, lookOnly: true })).status).toBe(409);
+  const initial = await ok(school.admin.get(lookUrl));
+  await ok(school.admin.patch(lookUrl, { version: initial.version, edit: { kind: 'set',
+    look: { ...initial.look, patternOpacity: 0 }, pins: ['patternOpacity'] } }));
+  const saved = await ok(school.admin.post(`${ADMIN}/${resumed.id}/save`, {}));
+  expect(saved.theme).toMatchObject({ revision: first.selectedRevision + 1, publishedRevision: first.selectedRevision });
+  expect((await ok(school.admin.get(themeUrl))).package.patternOpacity).toBe(0);
+  expect(jobs(resumed.id)).toEqual([]);
+  expect(hooks.picture).not.toHaveBeenCalled();
+});
+
+it('THM-15: a colour edit flags generated art without buying, queuing, stopping, deleting or remaking pictures', async () => {
+  await switchPictures(true);
+  const gate = Promise.withResolvers<void>();
+  try {
+    const b = await seedBuild();
+    await ok(make(await get(b.id), ['mascot.idle']));
+    await flush(b.id);
+    const sent = vi.fn();
+    hooks.picture.mockImplementationOnce(async (req) => {
+      req.beforeSend?.();
+      sent();
+      await gate.promise;
+      return paidImage;
+    });
+    await ok(make(await get(b.id), ['counter.empty']));
+    await vi.waitFor(() => expect(sent).toHaveBeenCalledOnce());
+    const url = `${TEACHER}/${b.id}/look`, initial = await ok(school.teacherA.get(url));
+    expect(initial.stalePictures).toEqual([]);
+    const beforeJobs = jobs(b.id), beforePaid = paid();
+    const beforePicture = (await get(b.id)).pictures.find((p: { id: string }) => p.id === 'mascot.idle');
+    const edited = await ok(school.teacherA.patch(url, { version: initial.version, edit: { kind: 'set', look: {
+      ...initial.look, artPalette: ['#192a3c', '#344d62', '#576f8a', '#8ea7be', '#dfebf2'],
+    } } }));
+    expect(edited.stalePictures).toContain('mascot.idle');
+    expect((await get(b.id)).pictures.find((p: { id: string }) => p.id === 'mascot.idle')).toEqual(beforePicture);
+    expect(jobs(b.id)).toEqual(beforeJobs);
+    expect(paid()).toBe(beforePaid);
+    expect(hooks.picture).toHaveBeenCalledTimes(2);
+    const picture = await school.teacherA.get(`${TEACHER}/${b.id}/pictures/mascot.idle/${beforePicture.sha}.webp`);
+    expect(picture.status).toBe(200);
+    gate.resolve();
+    await flush(b.id);
+    expect(jobs(b.id).map((job) => job.state)).toEqual(['ready', 'ready']);
+  } finally { gate.resolve(); await switchPictures(false); }
 });
 
 it('THM-10: a returned teacher draft can be revised; publish and send back cannot both decide a revision', async () => {
