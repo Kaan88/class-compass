@@ -48,6 +48,8 @@ export const SOUNDS = SOUND_EVENTS;
 export interface AmbientArt {
   facing?: 'left' | 'right';
   hinge?: 'bird';
+  /** Prefer a clearer authored cutout when choosing an unused picture. */
+  priority?: number;
 }
 
 export interface ThemeTypography {

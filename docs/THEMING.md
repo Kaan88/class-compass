@@ -511,10 +511,13 @@ Ambient example: `"ambient": { "density": "many", "moves": ["flap", "automatic",
 Moves: `automatic`, `drift`, `rise`, `fall`, `twinkle`, `flap`, `swim`, `pulse`, `sway`, `spin`, `bob`.
 An absent entry takes the old `behaviour`, then Automatic. Automatic uses the known move for borrowed built-in art
 or a gentle non-folding move for a picture of your own. For `flap`, use a single front- or top-view cutout with
-both wings spread and the body in the middle. The build's new picture for ambient slot 1 follows this recipe (zero-based
-slot numbering). Density is a cap, not a promise: usually up to two, three or four on a wide screen, fewer on phones
-and previews. Travel moves use long clear strips when available, with movement speeds suited to the picture.
-Hover moves spend less time in a small pocket. Nothing is drawn when there is no room.
+both wings spread and the body in the middle. The build's generated picture for ambient slot 1 follows this recipe
+(zero-based). Automatic flap is saved on that file, not on the slot; replacing the file loses its automatic flap.
+A named move chosen in `moves` overrides the file setting. Density is a cap, not a promise: two, three or four
+on a wide classroom display, one, one or two on phones, one, two or three in a preview. The classroom sample
+reserves room for the motion preview. Travel uses clear strips at speeds suited to each move. Hover moves stay
+local. Sprites are normally 36–80 px on wide screens (at most 48 px on phones). Only if no regular flight fits an empty
+wide board can one sprite be as small as 32 px, with the same clearance. No sprite is drawn if it cannot fit.
 
 For a class celebration, choose `doubleJump` for height, `dance` for a step and lean, or `wiggle` for an
 on-the-spot sway. Each ends back on the ground, with two beats in a placed celebration and one in the

@@ -1915,6 +1915,10 @@ html[data-scene] .cc-lesson-box[data-box='core.students'] .cc-students-box__head
   background: var(--cc-bg);
   container-type: inline-size;
 }
+/* Leave a clear strip so the motion sample can show travel even when sample cards fill every row. */
+.cc-theme-sample:has(> .cc-ambient) {
+  padding-bottom: 192px;
+}
 /* S14i (usability crawl): on a phone the classroom sample is narrow; the name gets the whole row
    beside the avatar (it showed one letter per line) and the counter bar wraps its count. */
 @container (max-width: 22rem) {

@@ -36,5 +36,6 @@ export const acceptance: ThemeAcceptance = {
   motion: { celebrate: { preset: 'wiggle', durationMs: 900, easing: 'ease-out' }, threshold: { durationMs: 600, easing: 'ease-out' } },
   patternOpacity: 0.2,
   ambientPaths: ['fall', 'bob', 'twinkle'],
+  ambientArt: [null, { priority: 1 }, { priority: 2 }],
   strip: { strength: 1, position: 85 },
 };

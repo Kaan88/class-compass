@@ -6,7 +6,7 @@ const DECORATION = '.cc-ambient, .cc-scene, .cc-outline, .cc-top-band, .cc-celeb
 const PAINT_ONLY = /^(?:offset|computedOffset|easing|composite|opacity|visibility|color|fill|stroke|filter|background\w*|boxShadow|textShadow|outline\w*|border\w*Color)$/u;
 const MOVING_MS = 48;
 // These React Aria interaction flags only paint, except a pressed button can translate 1 px.
-// Focus/press are inside the 28 px flight clearance (and the fade keeps an extra pixel).
+// Ignore these mutations: focus/press fit the reserved clearance. Real geometry still has its own observers.
 const BOUNDED_ATTRIBUTES = new Set(['data-hovered', 'data-pressed', 'data-focused', 'data-focus-visible']);
 type Sweep = { left: number; right: number; up: number; down: number };
 
@@ -60,8 +60,10 @@ export function watchAmbientLayout(layer: HTMLElement, update: (geometry: Ambien
   let moving: KeyframeEffect[] = [];
   const watched = new Set<Element>();
 
+  const scope = layer.classList.contains('cc-ambient--contained') ? layer.parentElement : null;
   const follow = () => {
-    elements = [...document.querySelectorAll(AMBIENT_SOLIDS)].filter((el) => !el.contains(layer));
+    // The preview clips to its parent and scrolls with it; outside controls cannot enter it.
+    elements = [...(scope ?? document).querySelectorAll(AMBIENT_SOLIDS)].filter((el) => !el.contains(layer));
     if (!resize) return;
     const next = new Set([layer, document.body, ...elements]);
     for (const el of watched) if (!next.has(el)) { resize.unobserve(el); watched.delete(el); }
@@ -107,7 +109,7 @@ export function watchAmbientLayout(layer: HTMLElement, update: (geometry: Ambien
       // Reserve positions that can be reached even by programmatic scroll between two samples.
       // A scrollport with only a few pixels of overflow does not make the whole board solid.
       for (let parent: Element | null = el; parent && parent !== root; parent = parent.parentElement) {
-        if (parent === layer.parentElement && layer.classList.contains('cc-ambient--contained')) { fixed = true; break; }
+        if (parent === scope) { fixed = true; break; }
         const css = style(parent);
         if (css.position === 'fixed') { fixed = true; break; }
         sticky ||= css.position === 'sticky';
@@ -165,13 +167,12 @@ export function watchAmbientLayout(layer: HTMLElement, update: (geometry: Ambien
   const refresh = () => { follow(); run(); };
   const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(run) : undefined;
   const changed = new MutationObserver((changes) => {
-    const relevant = changes.filter((m) => !layer.contains(m.target) &&
+    const relevant = changes.filter((m) => (!scope || scope.contains(m.target) || m.target.contains(scope)) && !layer.contains(m.target) &&
       !(m.target instanceof Element && m.target.closest(DECORATION)));
     // Clock/timer text alone cannot move boxes without changing a measured size. Observe the sizes,
     // not every tick; DOM insertions and attribute changes can move a box without changing its size.
     if (relevant.some((m) => m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].some((n) => n instanceof Element))) refresh();
     else if (relevant.some((m) => m.type === 'attributes' && !BOUNDED_ATTRIBUTES.has(m.attributeName ?? ''))) refresh();
-    else if (relevant.some((m) => m.type === 'attributes')) schedule();
   });
   changed.observe(document.documentElement, { subtree: true, attributes: true, childList: true });
   const motion = ['animationstart', 'animationend', 'animationcancel', 'transitionrun', 'transitionend', 'transitioncancel'] as const;

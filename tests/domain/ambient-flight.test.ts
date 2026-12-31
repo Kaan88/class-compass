@@ -58,7 +58,7 @@ describe('S61 ambient flights (THM-1, THM-8)', () => {
   });
 
   it('crosses a long strip at travel speed, starts at a free edge and can time-share a swept corridor', () => {
-    const region = { w: 1000, h: 186 };
+    const region = { w: 1040, h: 186 };
     const [first] = fillFlights({ region, solids: [], density: 'few', contained: true, active: [],
       pictures: [{ move: 'flap', facing: 'right' }], random: seededRandom(91), nextId: 0 });
     expect(first).toBeDefined();
@@ -74,6 +74,14 @@ describe('S61 ambient flights (THM-1, THM-8)', () => {
     expect(flightSweep(first!, 0, first!.duration)).toHaveLength(4);
   });
 
+  it('S61 prefers the clearer unused cutout and uses large free space rather than drawing specks', () => {
+    const planned = fillFlights({ region: sizes[1]!, solids: [], density: 'few', contained: true,
+      pictures: [{ move: 'bob' }, { move: 'twinkle', priority: 2 }], active: [], nextId: 0, random: () => 0.99 });
+    expect(planned).toHaveLength(1);
+    expect(planned[0]).toMatchObject({ picture: 1, size: 80, move: 'twinkle' });
+    expect(flightIsClear(planned[0]!, sizes[1]!, [])).toBe(true);
+  });
+
   it('tries another picture and a non-travel move when the first cannot traverse the only gap', () => {
     const region = { w: 80, h: 80 };
     const plan = (random: () => number) => fillFlights({ region, solids: [], density: 'normal', contained: false,
@@ -84,18 +92,38 @@ describe('S61 ambient flights (THM-1, THM-8)', () => {
     expect(flight?.duration).toBeLessThan(8000);
   });
 
+  it('S61 uses one smaller, whole sprite only when a full-size flight cannot fit (THM-1, THM-8)', () => {
+    const region = { w: 1536, h: 90 };
+    const plan = (solids: Rect[]) => fillFlights({
+      region, solids, density: 'many', contained: false, pictures: [{ move: 'twinkle' }],
+      active: [], nextId: 0, random: seededRandom(19),
+    });
+    // The only open strip is 56 px wide after clearance. A 36 px envelope needs 61 px.
+    const solids = [{ x: 0, y: 0, w: region.w - 84, h: region.h }];
+    const flights = plan(solids);
+    expect(flights).toHaveLength(1);
+    expect(flights[0]?.size).toBe(32);
+    expect(flightIsClear(flights[0]!, region, solids)).toBe(true);
+    const regular = plan([{ ...solids[0]!, w: region.w - 92 }]);
+    expect(regular).toHaveLength(1);
+    expect(regular[0]?.size).toBeGreaterThanOrEqual(36);
+    expect(plan([{ ...solids[0]!, w: region.w - 78 }])).toEqual([]);
+  });
+
   it('nothing with no room; small gaps get fewer, wholly contained flights', () => {
     const region = sizes[0]!;
     const plan = (solids: Rect[]) => fillFlights({
       region, solids, density: 'many', contained: false, pictures, active: [], nextId: 0, random: seededRandom(7),
     });
     expect(plan([{ x: 0, y: 0, ...region }])).toEqual([]);
-    const gap = plan([{ x: 0, y: 0, w: region.w - 78, h: region.h }, { x: 0, y: 110, w: region.w, h: region.h }]);
-    expect(gap).toHaveLength(1);
-    expect(gap[0]!.size).toBeLessThan(30);
+    const gap = (width: number) => plan([{ x: 0, y: 0, w: region.w - width, h: region.h }, { x: 0, y: 110, w: region.w, h: region.h }]);
+    expect(gap(78)).toEqual([]); // No tiny sprite just to fill the gap.
+    const [fit, ...others] = gap(91);
+    expect(others).toEqual([]);
+    expect(fit?.size).toBeGreaterThanOrEqual(36);
     expect(flightCap(region, 'few', false)).toBeLessThan(flightCap(region, 'normal', false));
     expect(flightCap(region, 'many', false)).toBeGreaterThan(flightCap(region, 'normal', false));
     expect(flightCap(sizes[2]!, 'normal', false)).toBe(1);
-    expect(flightCap(region, 'many', true)).toBe(1);
+    expect(['few', 'normal', 'many'].map((d) => flightCap(region, d as 'few' | 'normal' | 'many', true))).toEqual([1, 2, 3]);
   });
 });

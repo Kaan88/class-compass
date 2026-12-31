@@ -210,6 +210,28 @@ async function tapTargets(page: Page) {
   });
 }
 
+test('S61: the contained preview draws one loaded drift at Few density (THM-1, THM-8)', async ({ page }) => {
+  await login(page, 'admin');
+  await page.goto('/admin/themes');
+  const withMotion = JSON.stringify({ ...JSON.parse(HARBOUR), ambient: { density: 'few', moves: ['drift', 'drift', 'drift'] } });
+  await page.getByTestId('theme-file').setInputFiles({ name: 'drift-preview.theme.json', mimeType: 'application/json', buffer: Buffer.from(withMotion) });
+  await page.getByRole('button', { name: 'Check package' }).click();
+  await expect(page.getByTestId('theme-report')).toContainText('No errors.');
+  const preview = page.getByTestId('theme-package-preview');
+  await preview.getByRole('button', { name: 'Motion off' }).click();
+  const layer = preview.getByTestId('theme-sample-classroom').getByTestId('theme-ambient');
+  await expect(layer).toHaveCount(0);
+  await preview.getByRole('button', { name: 'Motion on' }).click();
+  await expect(layer).toHaveAttribute('data-running', 'true');
+  const flights = layer.locator('.cc-ambient__sprite');
+  await expect(flights).toHaveCount(1);
+  await expect(flights).toHaveAttribute('data-move', 'drift');
+  await expect.poll(() => flights.evaluate((sprite) => {
+    const img = sprite.querySelector('img');
+    return Boolean(img?.complete && img.naturalWidth) && Number(getComputedStyle(sprite).opacity) >= 0.6;
+  })).toBe(true);
+});
+
 test('Harbour: its base’s pictures and its own frame at the classroom display sizes, still with reduced motion (D-166, D-338)', async ({ browser }) => {
   test.setTimeout(300_000);
   mkdirSync('test-results/theme-engine', { recursive: true });

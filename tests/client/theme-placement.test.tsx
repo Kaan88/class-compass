@@ -762,6 +762,38 @@ describe('picture ambient (S56c, D-327; THM-5, THM-8)', () => {
     expect(layer.children.length).toBeGreaterThan(0);
   });
 
+  it('recovers when the page was hidden while an empty-plan retry was due (THM-1)', () => {
+    pictureTheme('full');
+    const fill = vi.spyOn(flightPlanner, 'fillFlights').mockReturnValueOnce([]);
+    const layer = render(<ThemeAmbient />).getByTestId('theme-ambient');
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    act(() => void vi.advanceTimersByTime(flightPlanner.FLIGHT_RETRY_MS * 3));
+    expect(fill).toHaveBeenCalledTimes(1);
+    expect(layer.children).toHaveLength(0);
+    state.mockReturnValue('visible');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(fill).toHaveBeenCalledTimes(2);
+    expect(layer.children.length).toBeGreaterThan(0);
+  });
+
+  it('clears pending work and detaches geometry sources on unmount (THM-8)', () => {
+    pictureTheme('full');
+    const fill = vi.spyOn(flightPlanner, 'fillFlights').mockReturnValueOnce([]);
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+    const view = render(<ThemeAmbient />);
+    expect(fill).toHaveBeenCalledTimes(1);
+    view.unmount();
+    expect(disconnect).toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.advanceTimersByTime(flightPlanner.FLIGHT_RETRY_MS * 3);
+    });
+    expect(fill).toHaveBeenCalledTimes(1);
+  });
+
   it('pauses while the page is hidden', () => {
     pictureTheme('full');
     const layer = render(<ThemeAmbient />).getByTestId('theme-ambient');
@@ -775,6 +807,18 @@ describe('picture ambient (S56c, D-327; THM-5, THM-8)', () => {
 });
 
 describe('watching the page (S56c, D-326)', () => {
+  it('S61 a contained preview keeps its own solid and ignores a wide, scrolling page control (THM-8)', () => {
+    const view = render(<>
+      <Box at="0 0 1536 703" />
+      <section><div className="cc-ambient--contained" data-testid="preview-layer" /><Box at="50 100 40 40" /></section>
+    </>);
+    const update = vi.fn();
+    const stop = watchAmbientLayout(view.getByTestId('preview-layer'), update);
+    try {
+      expect(update).toHaveBeenLastCalledWith({ solids: [{ x: 50, y: 100, w: 40, h: 40 }], guards: [] });
+    } finally { stop(); }
+  });
+
   it('S61 reserves all of a slightly overflowing board’s scroll travel, without losing the whole board (THM-8)', () => {
     const view = render(<><div data-testid="probe-layer" />
       <div data-testid="port" style={{ overflowY: 'auto' }}><Box at="50 100 40 40" /></div></>);
@@ -791,7 +835,7 @@ describe('watching the page (S56c, D-326)', () => {
     } finally { stop(); }
   });
 
-  it('S61 coalesces bounded interaction changes but measures an unbounded move immediately (THM-8)', async () => {
+  it('S61 ignores bounded interaction changes but measures an unbounded move immediately (THM-8)', async () => {
     const view = render(<><div data-testid="probe-layer" /><Box at="50 100 40 40" /></>);
     const layer = view.getByTestId('probe-layer');
     const solid = view.container.querySelector('[data-rect]')!;
@@ -804,10 +848,10 @@ describe('watching the page (S56c, D-326)', () => {
         vi.advanceTimersByTime(20);
       }
       expect(update).toHaveBeenCalledTimes(1);
-      vi.advanceTimersByTime(MEASURE_THROTTLE_MS - 100);
-      expect(update).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(MEASURE_THROTTLE_MS);
+      expect(update).toHaveBeenCalledTimes(1);
       await act(async () => { solid.setAttribute('data-rect', '500 100 40 40'); });
-      expect(update).toHaveBeenCalledTimes(3);
+      expect(update).toHaveBeenCalledTimes(2);
       expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ solids: [{ x: 500, y: 100, w: 40, h: 40 }] }));
     } finally { stop(); }
   });

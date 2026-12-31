@@ -61,7 +61,8 @@ export function buildPreview(base: ThemeDefinition, id: string, work: BuildPictu
         if (slot === 'ambient.sprites') {
           const source = [base, fallback].find((theme) => theme?.pictures[slot]?.[i] === url);
           const move = base.ambientPackage?.moves?.[i] ?? base.ambientPackage?.behaviour;
-          ambientPaths.push(move && move !== 'automatic' ? move : source?.ambientPaths?.[i] ?? 'automatic');
+          const ownFlap = own.has(url) && chosen.get(key)?.autoFlap ? 'flap' : undefined;
+          ambientPaths.push(move && move !== 'automatic' ? move : ownFlap ?? source?.ambientPaths?.[i] ?? 'automatic');
           ambientArt.push(source?.ambientArt?.[i] ?? null);
         }
         return [url];

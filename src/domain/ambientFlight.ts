@@ -7,7 +7,8 @@ type Move = Exclude<AmbientMove, 'automatic'>;
 // Rotation of a square reaches sqrt(2)/2; body motion adds at most 0.08 of its width.
 // Hinged pieces never grow beyond the same envelope (including the Explorer bird's angled seam).
 const REACH = 0.82;
-const MIN_SIZE = 26;
+const MIN_SIZE = 36;
+const EMPTY_BOARD_SIZE = 32;
 export const CLIP_CLEAR = 8;
 const AUTO = ['drift', 'bob', 'sway', 'rise', 'fall', 'twinkle'] as const;
 export const FLIGHT_RETRY_MS = 1200;
@@ -73,7 +74,7 @@ export function flightSweep(f: Flight, from: number, through: number): Rect[] {
 }
 
 export function flightCap(region: Size, density: AmbientDensity, contained: boolean): number {
-  if (contained) return 1;
+  if (contained) return density === 'many' ? 3 : density === 'normal' ? 2 : 1;
   if (region.w < 640) return density === 'many' ? 2 : 1;
   if (density === 'few') return 2;
   return density === 'many' && region.w >= 1200 ? 4 : 3;
@@ -82,22 +83,25 @@ export function flightCap(region: Size, density: AmbientDensity, contained: bool
 function planFlight(input: {
   region: Size; rooms: readonly Rect[]; solids: readonly Rect[]; active: readonly Flight[];
   previous?: Flight; picture: number; move: Move; facing?: 'left' | 'right'; id: number; delay: number; now: number;
-  random: () => number;
+  random: () => number; minSize: number;
 }): Flight | null {
-  const { region, rooms, solids, active, previous, picture, move, facing, id, delay, now, random } = input;
+  const { region, rooms, solids, active, previous, picture, move, facing, id, delay, now, random, minSize } = input;
   let best: { score: number; flight: Flight } | undefined;
   for (const room of rooms) {
-    const largest = Math.min(region.w < 640 ? 44 : 62, Math.floor((Math.min(room.w, room.h) - 2) / (2 * REACH)));
-    if (largest < MIN_SIZE) continue;
-    const size = Math.round(Math.max(MIN_SIZE, largest * (0.72 + random() * 0.28)));
+    const speed = SPEED[move];
+    const hover = speed === 0;
+    const travel = hover ? 0 : speed >= 30 ? 75 : 47; // leave at least the minimum path after variation
+    const rising = move === 'rise' || move === 'pulse';
+    const falling = move === 'fall';
+    const vertical = rising || falling || (!facing && !hover && room.h > 1.8 * room.w);
+    const width = room.w - (vertical ? 0 : travel);
+    const height = room.h - (vertical ? travel : 0);
+    const largest = Math.min(region.w < 640 ? 48 : 80, Math.floor((Math.min(width, height) - 2) / (2 * REACH)));
+    if (largest < minSize) continue;
+    const size = Math.round(Math.max(minSize, largest * (0.9 + random() * 0.1)));
     const reach = Math.ceil(size * REACH);
     const roomX = room.w - 2 * reach, roomY = room.h - 2 * reach;
     if (roomX < 0 || roomY < 0) continue;
-    const rising = move === 'rise' || move === 'pulse';
-    const falling = move === 'fall';
-    const speed = SPEED[move];
-    const hover = speed === 0;
-    const vertical = rising || falling || (!facing && !hover && roomY > 1.8 * roomX);
     const span = vertical ? roomY : roomX;
     // Use the whole safe strip when it meets an edge; elsewhere vary the start and end.
     const lo = vertical ? room.y : room.x;
@@ -132,7 +136,7 @@ function planFlight(input: {
     // (and the entire art envelope at that point), not just sampled animation frames.
     if (!flightIsClear(flight, region, solids)) continue;
     const elsewhere = previous ? Math.min(1, Math.hypot(x - previous.bounds.x - reach, y - previous.bounds.y - reach) / 180) : 1;
-    const score = random() * 0.35 + elsewhere * 0.5 + size / 140 +
+    const score = random() * 0.35 + elsewhere * 0.5 + size / 48 +
       (hover ? 0 : Math.min(distance, 700) / 490) - (departure - delay) / 3000;
     if (!best || score > best.score) best = { score, flight };
   }
@@ -144,7 +148,7 @@ export interface FlightPlanner {
   solids: readonly Rect[];
   density: AmbientDensity;
   contained: boolean;
-  pictures: readonly { move?: AmbientMove; facing?: 'left' | 'right' }[];
+  pictures: readonly { move?: AmbientMove; facing?: 'left' | 'right'; priority?: number }[];
   random: () => number;
   active: readonly Flight[];
   previous?: Flight;
@@ -169,26 +173,36 @@ export function fillFlights(input: FlightPlanner): Flight[] {
     const adjacent = new Set(active.map((f) => f.picture));
     const choices = pictures.map((_, k) => ({ k, order: random() }))
       .sort((a, b) => Number(adjacent.has(a.k)) - Number(adjacent.has(b.k)) ||
-        Number(a.k === previous?.picture) - Number(b.k === previous?.picture) || a.order - b.order);
+        Number(a.k === previous?.picture) - Number(b.k === previous?.picture) ||
+        (pictures[b.k]?.priority ?? 0) - (pictures[a.k]?.priority ?? 0) || a.order - b.order);
     const rooms = active.length ? [...open, ...roomsFor([...protectedBoxes, ...active.map((f) => pad(f.bounds, 12))])] : open;
     const base = Math.round((previous ? 400 : 60) + (i - input.active.length) * 720 + random() * (previous ? 1100 : 210));
     const delay = Math.max(base, (active.at(-1)?.start ?? -Infinity) + 450 - (input.now ?? 0));
-    let flight: Flight | null = null;
-    for (const { k } of choices) {
-      const spec = pictures[k]!;
-      const moves = !spec.move || spec.move === 'automatic'
-        ? AUTO.map((move) => ({ move, order: random() })).sort((a, b) => a.order - b.order).map(({ move }) => move)
-        : [spec.move];
-      for (const move of moves) {
-        flight = planFlight({
-          region, rooms, solids, active, previous, move, picture: k, facing: spec.facing, random,
-          id: input.nextId + i - input.active.length, delay, now: input.now ?? 0,
-        });
-        if (flight) break;
+    const choose = (minSize: number) => {
+      for (const { k } of choices) {
+        const spec = pictures[k]!;
+        const moves = !spec.move || spec.move === 'automatic'
+          ? AUTO.map((move) => ({ move, order: random() })).sort((a, b) => a.order - b.order).map(({ move }) => move)
+          : [spec.move];
+        for (const move of moves) {
+          const flight = planFlight({
+            region, rooms, solids, active, previous, move, picture: k, facing: spec.facing, random, minSize,
+            id: input.nextId + i - input.active.length, delay, now: input.now ?? 0,
+          });
+          if (flight) return flight;
+        }
       }
-      if (flight) break;
+      return null;
+    };
+    const flight = choose(MIN_SIZE);
+    if (!flight) {
+      // One modestly smaller sprite is better than a bare board, but never at the cost of clearance.
+      if (active.length === 0 && region.w >= 640 && !contained) {
+        const small = choose(EMPTY_BOARD_SIZE);
+        if (small) active.push(small);
+      }
+      break;
     }
-    if (!flight) break;
     active.push(flight);
   }
   return active;

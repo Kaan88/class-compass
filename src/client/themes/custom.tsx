@@ -169,7 +169,9 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
   };
   const ambientPaths = ambientIndices.map((i) => {
     const move = pkg.ambient?.moves?.[i] ?? pkg.ambient?.behaviour;
-    return move && move !== 'automatic' ? move : sourceAt(i)?.ambientPaths?.[i] ?? 'automatic';
+    const ref = Array.isArray(ambientRefs) ? ambientRefs[i] : undefined;
+    return move && move !== 'automatic' ? move :
+      (ref && 'file' in ref ? ref.autoMove : sourceAt(i)?.ambientPaths?.[i]) ?? 'automatic';
   });
   const ambientArt = ambientIndices.map((i) => sourceAt(i)?.ambientArt?.[i] ?? null);
   const scene = pkg.pictures?.['scene.back'];

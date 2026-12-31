@@ -14,7 +14,7 @@ export const BUNDLE_LIMITS = {
 export const SHA256 = /^[a-f0-9]{64}$/u;
 export const pictureFile = (slot: string) => `assets/${slot}.webp`;
 const Reference = z.union([
-  z.strictObject({ file: z.string().regex(/^assets\/[A-Za-z0-9.]+\.webp$/u), rimApplied: z.literal(true).optional() }),
+  z.strictObject({ file: z.string().regex(/^assets\/[A-Za-z0-9.]+\.webp$/u), rimApplied: z.literal(true).optional(), autoMove: z.literal('flap').optional() }),
   z.strictObject({ from: z.enum(THEME_KEYS) }),
 ]);
 export const PictureManifest = z.strictObject(Object.fromEntries(PICTURE_SLOTS.map((slot) => {
@@ -23,6 +23,9 @@ export const PictureManifest = z.strictObject(Object.fromEntries(PICTURE_SLOTS.m
 }))).superRefine((value, ctx) => {
   for (const [slot, entry] of Object.entries(value)) {
     for (const [i, ref] of (Array.isArray(entry) ? entry : [entry]).entries()) {
+      if (ref && 'file' in ref && ref.autoMove && slot !== 'ambient.sprites') {
+        ctx.addIssue({ code: 'custom', path: [slot], message: 'Automatic wing motion is for ambient sprites only' });
+      }
       if (ref && 'file' in ref && ref.file !== pictureFile(Array.isArray(entry) ? `${slot}.${i}` : slot)) {
         ctx.addIssue({ code: 'custom', path: [slot], message: 'Use the exact file name for this slot' });
       }

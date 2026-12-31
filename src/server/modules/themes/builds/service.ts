@@ -129,6 +129,20 @@ const usedPictures = (db: Db, id: string) => db.select({ n: sql<number>`count(*)
 const activeJobs = (db: Db, id: string) => db.select({ picture: themeBuildJobs.picture }).from(themeBuildJobs)
   .where(and(eq(themeBuildJobs.buildId, id), inArray(themeBuildJobs.state, WORKING))).all();
 
+/** Automatic motion is tied to the exact accepted cutout, not the position of its slot. */
+function hasAutomaticFlap(ctx: RequestContext, build: Build, id: string, p: { sha: string | null; origin: string | null }, savedSha?: string) {
+  if (!p.sha || !id.startsWith('ambient.sprites.')) return false;
+  const saved = C.savedPictureRef(build.packageJson.pictures, id);
+  if (saved && 'file' in saved && saved.autoMove === 'flap' && build.savedRevision) {
+    const sha = savedSha ?? revisionAssets(ctx.db, build.key, build.savedRevision).find(({ asset }) => asset.slot === id)?.asset.sha256;
+    if (p.sha === sha) return true;
+  }
+  return id === 'ambient.sprites.1' && p.origin === 'generated' &&
+    ctx.db.select({ prompt: themeBuildJobs.prompt }).from(themeBuildJobs).where(and(
+      eq(themeBuildJobs.buildId, build.id), eq(themeBuildJobs.picture, id), eq(themeBuildJobs.state, 'ready'),
+    )).orderBy(desc(themeBuildJobs.seq)).get()?.prompt?.includes(WINGED_AMBIENT_DIRECTION) === true;
+}
+
 function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.ThemeBuild, 'bandColor'> {
   const { id, packageJson: pkg, textsJson: texts } = row;
   const look = { scheme: pkg.scheme ?? 'light' } as const;
@@ -172,6 +186,7 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
     return {
       id: picture, state, choice: p.choice === 'none' ? 'none' : exists ? p.choice ?? 'own' : 'base',
       sha: exists ? p.sha : null, origin: exists ? p.origin : null,
+      ...(exists && p.choice !== 'base' && p.choice !== 'none' && hasAutomaticFlap(ctx, row, picture, p) ? { autoFlap: true as const } : {}),
       failure: state === 'failed' ? j?.job.failure ?? null : null,
       repeatedRefusal: withPrompts && state === 'failed' && j?.lastPaid === j?.job && j && Boolean(
         j.previousPaid && j.previousPaid.seq > p.uploadedAfterSeq && j.previousPaid.failure === j.job.failure &&
@@ -644,7 +659,8 @@ async function buildBundle(ctx: RequestContext, build: Build) {
     // A resumed picture cannot be a provider reference, but keeps its saved provenance.
     origins.set(compiledId, sameSavedPicture ? stored.origin :
       p.origin === 'generated' || p.origin === 'derived' && rows.get(SCENE)?.origin === 'generated' ? 'generated' : 'uploaded');
-    return { file, ...(saved && 'file' in saved && saved.rimApplied && sameSavedPicture ? { rimApplied: true as const } : {}) };
+    return { file, ...(saved && 'file' in saved && saved.rimApplied && sameSavedPicture ? { rimApplied: true as const } : {}),
+      ...(hasAutomaticFlap(ctx, build, id, rows.get(id)!, stored?.sha256) ? { autoMove: 'flap' as const } : {}) };
   };
   const pictures: PictureManifest = {};
   const moves: NonNullable<NonNullable<ThemePackage['ambient']>['moves']> = [];
@@ -657,13 +673,7 @@ async function buildBundle(ctx: RequestContext, build: Build) {
         if (!r) continue;
         refs.push(r);
         if (slot !== 'ambient.sprites') continue;
-        const choice = pkg.ambient?.moves?.[i];
-        const winged = !choice && !pkg.ambient?.behaviour && i === 1 && 'file' in r &&
-          choices.get('ambient.sprites.1')?.origin === 'generated' &&
-          ctx.db.select({ prompt: themeBuildJobs.prompt }).from(themeBuildJobs).where(and(
-            eq(themeBuildJobs.buildId, build.id), eq(themeBuildJobs.picture, 'ambient.sprites.1'), eq(themeBuildJobs.state, 'ready'),
-          )).orderBy(desc(themeBuildJobs.seq)).get()?.prompt?.includes(WINGED_AMBIENT_DIRECTION);
-        const move = choice ?? (winged ? 'flap' : undefined);
+        const move = pkg.ambient?.moves?.[i];
         indexedMoves ||= move !== undefined;
         moves.push(move ?? pkg.ambient?.behaviour ?? 'automatic');
       }

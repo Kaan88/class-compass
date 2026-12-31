@@ -101,6 +101,19 @@ const hashes = () => env.db.select().from(themeAssets).all();
 const cookie = (client: Client) => [...client.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
 
 describe('S59 theme bundles', () => {
+  it.each([1, 2])('S61 imports a v%i bundle with the retired ambient drawing shape and its warning', async (version) => {
+    const content = await entries();
+    const manifest = JSON.parse(content.get('theme.json')!.toString());
+    content.set('theme.json', Buffer.from(JSON.stringify({ ...manifest, version,
+      ambient: { preset: 'bubbles', density: 20, speed: 'slow', size: 'medium', color: 'accent' },
+    })));
+    await ok(importZip(writeBundleZip(content)));
+    const draft = await ok(preview(1));
+    expect(draft.package).toMatchObject({ version: 2, pictures: { 'scene.strip': { file: asset } } });
+    expect(draft.package).not.toHaveProperty('ambient');
+    expect(draft.report.warnings).toContainEqual(expect.objectContaining({ code: 'AMBIENT_DROPPED', path: 'ambient' }));
+  });
+
   it('D4 rejects an approval and conditional GET for different content at the same revision after restore', async () => {
     await ok(importZip(writeBundleZip(await entries())));
     const old = await ok(preview(1));

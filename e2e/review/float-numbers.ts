@@ -29,7 +29,7 @@ export function visibilityNumbers(key: BuiltinThemeKey, acceptance: ThemeAccepta
   const oldOpacity = (i: number, t: number) =>
     mix(oldLastOpacity[i]!, oldGoal[i]!, Math.min(1, (t - oldToggleAt[i]!) / 600));
   const random = seededRandom(369);
-  const art = acceptance.ambientPaths!.map((move, i) => ({ move, facing: acceptance.ambientArt?.[i]?.facing }));
+  const art = acceptance.ambientPaths!.map((move, i) => ({ move, facing: acceptance.ambientArt?.[i]?.facing, priority: acceptance.ambientArt?.[i]?.priority }));
   let nextId = 0, live: Live[] = [];
   const times: number[] = [];
   const byMove = () => new Map<string, { way: number; speed: number }[]>();

@@ -35,6 +35,7 @@ export const strawberryMilkTheme: ThemeDefinition = {
   sceneEdges,
   // The daisy and the sparkle are carried across; the heart floats up (the order of `ambient.sprites`).
   ambientPaths: ['fall', 'bob', 'twinkle'],
+  ambientArt: [null, { priority: 1 }, { priority: 2 }],
   // Motion, sounds, celebration colours and sets of the teacher's own package.
   motion: {
     celebrate: presetMotion('celebrate', { preset: 'wiggle', durationMs: 900, easing: 'ease-out' }),

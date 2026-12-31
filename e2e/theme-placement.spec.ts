@@ -1388,6 +1388,64 @@ test('S61: the celebration changes pose, lands twice and stays clear for the ful
   }
 });
 
+for (const change of ['dialog', 'turned phone', '200% text'] as const) {
+  test(`S61: flights keep the focus margin clear during ${change} (THM-5, THM-8)`, async ({ page, browser }) => {
+    await login(page, 'english');
+    await startLesson(page);
+    const ctx = await browser.newContext({ ...(change === 'turned phone' ? PHONE : BOARD), viewport: { width: 1920, height: 1080 } });
+    try {
+      const d = await openBoard(ctx);
+      // The dialog needs a student; the wide board also has enough room for a first flight.
+      if (change !== 'dialog') await hideStudents(d);
+      const layer = d.getByTestId('theme-ambient');
+      await expect.poll(() => layer.locator('.cc-ambient__sprite').evaluateAll((sprites) =>
+        sprites.some((s) => Number(getComputedStyle(s).opacity) >= 0.6))).toBe(true);
+      const sample = d.evaluate(async ({ selector, clear }) => {
+        const end = performance.now() + 2500;
+        const touched = new Set<string>();
+        let frames = 0, visible = 0;
+        let beforeChange = true;
+        const width = innerWidth;
+        for (;;) {
+          const changed = innerWidth !== width || document.documentElement.dataset.text === 'large' ||
+            Boolean(document.querySelector('.cc-modal'));
+          if (changed) beforeChange = false;
+          const boxes = [...document.querySelectorAll(selector)].filter((el) => el.checkVisibility({ visibilityProperty: true }))
+            .map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
+          for (const art of document.querySelectorAll('.cc-ambient__art')) {
+            const sprite = art.closest('.cc-ambient__sprite')!;
+            if (getComputedStyle(sprite).visibility !== 'visible' || Number(getComputedStyle(sprite).opacity) === 0) continue;
+            if (beforeChange) visible++;
+            const r = art.getBoundingClientRect();
+            if (boxes.some((b) => r.left < b.right + clear && b.left - clear < r.right && r.top < b.bottom + clear && b.top - clear < r.bottom)) {
+              touched.add(sprite.getAttribute('data-move') ?? 'unknown');
+            }
+          }
+          if (changed) frames++;
+          if (performance.now() >= end) return { frames, visible, touched: [...touched] };
+          await new Promise(requestAnimationFrame);
+        }
+      }, { selector: SOLID_SELECTOR, clear: CLIP_CLEAR });
+      if (change === 'dialog') {
+        await d.locator('.cc-student-card').first().getByTestId('student-card-name').click();
+        await expect(d.getByTestId('classroom-student-card')).toBeVisible();
+      } else if (change === 'turned phone') {
+        await d.setViewportSize({ width: 390, height: 844 });
+        await d.setViewportSize({ width: 844, height: 390 });
+      } else {
+        await setTextScale(d, 2);
+      }
+      const result = await sample;
+      expect(result.visible, 'art in flight before the change').toBeGreaterThan(0);
+      expect(result.frames, 'frames after the change').toBeGreaterThan(0);
+      expect(result.touched).toEqual([]);
+    } finally {
+      await ctx.close();
+      await endActiveLessons(page);
+    }
+  });
+}
+
 /** The built-in themes; the slots each fills come from its acceptance data. */
 const FINISHED = THEME_KEYS;
 const SPRITES = new Set(['ambient.sprites', 'celebration.sprites']);
