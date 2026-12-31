@@ -373,10 +373,13 @@ export function deleteTheme(ctx: RequestContext, input: In<typeof C.deleteCustom
 function legacyDisplayPackage(pkg: ReturnType<typeof activePackage>): typeof pkg {
   const parsed = StoredThemePackage.safeParse(pkg);
   if (!parsed.success) return pkg;
-  const { ambient, pictures, motion } = parsed.data;
+  const { ambient, pictures, motion, sounds } = parsed.data;
   const sprites = pictures?.['ambient.sprites'];
+  // Older packs require a non-empty, audible cue per event. Keep their cues intact.
+  const { muted, ...legacySounds } = sounds ?? {};
   return {
     ...pkg,
+    ...(muted && { sounds: legacySounds }),
     ...(ambient && { ambient: ambient.behaviour ? { behaviour: ambient.behaviour } : undefined }),
     ...(Array.isArray(sprites) && {
       pictures: { ...pictures, 'ambient.sprites': sprites.map((ref) => {

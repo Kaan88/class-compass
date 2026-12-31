@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import JSZip from 'jszip';
+import { z } from 'zod';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/server/app.ts';
 import { loadConfig } from '../../src/server/config.ts';
@@ -15,10 +16,10 @@ import { createBackup, restoreBackup, uploadKeys } from '../../src/server/ops/ba
 import { readBundleZip, writeBundleZip } from '../../src/server/modules/themes/bundleZip.ts';
 import { sweepDeletedFileBytes } from '../../src/server/modules/files/sweep.ts';
 import { makeSoundPack } from '../../src/shared/themePackage/sound.ts';
-import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
+import { Sounds, StoredThemePackage, ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { pruneThemeRevisions } from '../../src/server/modules/themes/assets.ts';
 import { hashThemeAsset } from '../../src/server/modules/files/themePicture.ts';
-import { BUNDLE_LIMITS } from '../../src/shared/themePackage/bundle.ts';
+import { BUNDLE_LIMITS, PictureManifest } from '../../src/shared/themePackage/bundle.ts';
 import { PICTURE_BUDGETS, SLOTS } from '../../src/shared/themePackage/slots.ts';
 import { idlePairFits } from '../../src/server/modules/themes/idleCelebration.ts';
 import { THEME_KEYS } from '../../src/shared/themes.ts';
@@ -26,6 +27,22 @@ import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
 import { Client, makeEnv, type TestEnv } from '../helpers.ts';
 import { addStudent, buildSchool, ok, type School } from '../school-fixture.ts';
 import { linkUrl, openLink } from '../student-helpers.ts';
+
+// Recreate the strict a8521b36 renderer boundaries that changed in S61.
+const legacyPictureRef = z.union([
+  z.strictObject({ file: z.string().regex(/^assets\/[A-Za-z0-9.]+\.webp$/u), rimApplied: z.literal(true).optional() }),
+  z.strictObject({ from: z.enum(THEME_KEYS) }),
+]);
+const legacyDisplay = StoredThemePackage.extend({
+  sounds: Sounds.unwrap().omit({ muted: true }).nullable(),
+  ambient: z.strictObject({ behaviour: z.enum(['fall', 'rise', 'drift', 'twinkle']) }).optional(),
+  pictures: PictureManifest.and(z.record(z.string(), z.union([legacyPictureRef, z.array(legacyPictureRef)]))).optional(),
+  motion: ThemePackage.shape.motion.extend({
+    celebrate: ThemePackage.shape.motion.shape.celebrate.extend({ preset: z.enum(['hop', 'squash', 'pop', 'sway', 'grow']) }),
+  }),
+});
+const legacyManifest = ({ assetHashes: _assets, revision: _revision, ...manifest }: Record<string, unknown>) =>
+  legacyDisplay.parse(manifest);
 
 const base = JSON.parse(fs.readFileSync(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8')) as Record<string, unknown>;
 const key = 'bundle-harbour';
@@ -118,6 +135,7 @@ describe('S59 theme bundles', () => {
   it('S61 the public manifest authorizes idle poses only while the published picture sizes are known', async () => {
     const content = await entries();
     const manifest = JSON.parse(content.get('theme.json')!.toString());
+    manifest.sounds.muted = ['lessonStart'];
     manifest.motion.celebrate.preset = 'dance';
     manifest.ambient = { behaviour: 'drift', density: 'many', moves: ['flap'] };
     const wings = 'assets/ambient.sprites.0.webp';
@@ -133,11 +151,15 @@ describe('S59 theme bundles', () => {
     const initial = await anon.get(url);
     const { idleCelebrationPair, ...oldShape } = initial.body;
     expect(idleCelebrationPair).toBe(true);
+    expect(oldShape.sounds.muted).toEqual(['lessonStart']);
+    expect(() => legacyManifest(oldShape)).toThrow();
+    const { muted: _muted, ...legacySounds } = manifest.sounds;
     const legacy = await anon.req('GET', plain, undefined, { 'if-none-match': initial.headers.etag! });
     expect(legacy.status).toBe(200);
     expect(legacy.body).toEqual({
       ...oldShape, motion: { ...manifest.motion, celebrate: { ...manifest.motion.celebrate, preset: 'hop' } },
       ambient: { behaviour: 'drift' },
+      sounds: legacySounds,
       pictures: { ...manifest.pictures, 'ambient.sprites': [{ file: wings }] },
     });
     expect((await anon.req('GET', url, undefined, { 'if-none-match': legacy.headers.etag! })).status).toBe(200);
@@ -145,8 +167,16 @@ describe('S59 theme bundles', () => {
     expect((await anon.req('GET', url, undefined, { 'if-none-match': initial.headers.etag! })).status).toBe(304);
     const oldList = await ok(school.admin.get('/api/themes/available'));
     const newList = await ok(school.admin.get('/api/themes/available?motion=1'));
-    expect(oldList.themes.find((p: { key: string }) => p.key === key)).toEqual(legacy.body);
+    const oldListEntry = oldList.themes.find((p: { key: string }) => p.key === key);
+    expect(oldListEntry).toEqual(legacy.body);
+    expect(legacyManifest(legacy.body).sounds).toEqual(legacySounds);
+    expect(legacyManifest(oldListEntry).sounds).toEqual(legacySounds);
+    // The mute alone would make the old renderer reject an otherwise compatible answer.
+    expect(() => legacyManifest({ ...legacy.body, sounds: manifest.sounds })).toThrow();
     expect(newList.themes.find((p: { key: string }) => p.key === key)).toEqual(oldShape);
+    const zip = await JSZip.loadAsync((await downloadBundle(key)).rawPayload);
+    const exported = ThemePackage.parse(JSON.parse(await zip.file('theme.json')!.async('string')));
+    expect(exported.sounds?.muted).toEqual(['lessonStart']);
     const row = hashes().find((row) => row.slot === 'scene.strip')!;
     env.db.update(files).set({ size: 0 }).where(eq(files.id, row.fileId)).run();
     const missing = await anon.req('GET', url, undefined, { 'if-none-match': initial.headers.etag! });

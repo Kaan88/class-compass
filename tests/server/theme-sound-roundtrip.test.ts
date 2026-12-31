@@ -121,6 +121,22 @@ describe('custom sounds from draft to a fresh installation (S58a, THM-7)', () =>
   });
 });
 
+it('THM-15: Admin and MCP exports retain event mutes even after a legacy display fetch', async () => {
+  const pkg = packageFor('harbour-muted');
+  pkg.sounds.muted = ['lessonStart'];
+  await ok(s.admin.post('/api/admin/themes', { source: JSON.stringify(pkg) }));
+  await ok(s.admin.post(`/api/admin/themes/${pkg.key}/enable`, {}));
+
+  const publicPath = `/api/themes/custom/${pkg.key}`;
+  const legacy = await ok(s.teacherA.get(publicPath));
+  expect(legacy.sounds).not.toHaveProperty('muted');
+  expect(played(legacy)).toEqual(played(pkg));
+  const current = await ok(s.teacherA.get(publicPath + '?pair=1'));
+  expect(current.sounds).toEqual(pkg.sounds);
+  expect((await ok(s.admin.get(`/api/admin/themes/${pkg.key}`))).package.sounds).toEqual(pkg.sounds);
+  expect((await admin.call('export_theme', { key: pkg.key })).data.package.sounds).toEqual(pkg.sounds);
+});
+
 describe('the name filter and a theme package (D-161)', () => {
   it('hides a student’s name in the names and descriptions, and nowhere else', async () => {
     const pkg: Record<string, any> = {
