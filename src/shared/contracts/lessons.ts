@@ -185,6 +185,8 @@ export const LessonSummary = z.object({
   autoEnded: z.boolean(),
   /** A late End Lesson (S37, D-218): the end steps (keys) that could no longer be applied. */
   notApplied: z.array(z.string().max(64).meta(pii('none'))).max(32).optional(),
+  /** A closed lesson can accept the versioned results only (D-230). */
+  skippedUnversionedResults: z.literal(true).optional(),
 });
 export type LessonSummary = z.infer<typeof LessonSummary>;
 export const lessonSummary = endpoint({
@@ -234,9 +236,9 @@ export const dismissLessonNotice = endpoint({ method: 'POST', path: '/api/teache
  * home's notice and the notification), never on the classroom board: the lesson state as its steps
  * read it (that lesson and its own day), the steps that can no longer be applied (`notAvailable`,
  * shown as such) and until when. Only the lesson's current teacher; a lesson that is not hers, did not
- * end by itself or was filled in already is not found; past `fillInUntil` CONFLICT with reason
- * LESSON_FILL_IN_CLOSED. The teacher menu can also reopen a refused end of the teacher's own running lesson
- * (`reopen=true`, with no end time). The answers go through the normal 'lesson.end' command. `teacher`
+ * end by itself or was filled in already is not found unless reopened; past `fillInUntil` gives
+ * LESSON_FILL_IN_CLOSED. The teacher menu can reopen a refused end (`reopen=true`) for its running lesson
+ * (no end time) or for a closed one (versioned results only). The answers go through the normal 'lesson.end' command. `teacher`
  * (behind the PIN gate). No `mcp` field.
  */
 export const lessonFillIn = endpoint({
@@ -255,6 +257,8 @@ export const lessonFillIn = endpoint({
     notAvailable: z.array(z.string().max(64)).max(32),
     /** The teacher ended the lesson with Finish later (D-356): only the teacher part is offered. */
     teacherPartOnly: z.boolean(),
+    /** Reopened after another device closed the lesson: only versioned results can still be applied. */
+    closedReview: z.literal(true).optional(),
   }),
 });
 
@@ -318,7 +322,8 @@ export const LessonCommands = {
    * lesson ends and its teacher part waits in the teacher area; the same command fills it in afterwards.
    * `fillIn`: sent by the teacher area's fill-in page only, with every save. While the PIN is locked such a save is refused
    * whole (LESSON_FILL_IN_LOCKED). An end without it was made on a lesson that was still running on that device (or by a
-   * client from before D-356): it is never lost to a lock, and an untouched reflection in it never closes a teacher part that waits.
+   * client from before D-356). An untouched reflection in it never closes a waiting teacher part. Versioned
+   * results that arrive during the window also require the PIN, including when the lesson is already closed.
    */
   'lesson.end': z.object({ ...LessonRef, steps: z.record(z.string(), z.unknown()).default({}), fillIn: z.boolean().optional() }),
   /** "Still teaching" (S37, D-218): the forgotten-lesson reminder's button, and End Lesson while open. Activity only. */

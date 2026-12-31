@@ -20,7 +20,7 @@ import type { LessonState, LessonSummary, TeacherLessonSummary } from '../../../
 import { formatDate, hasMessage, pickText, type Locale, type MessageKey } from '../../../shared/i18n/index.ts';
 import { call } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
-import { canOmitEndStep } from '../../lib/outbox.ts';
+import { canOmitEndStep, madeOrder, needsEndReview, type OutboxOp } from '../../lib/outbox.ts';
 import { getOutbox, useOutboxStatus } from '../../lib/outbox-client.ts';
 import { freshMe } from '../../lib/session.ts';
 import { showToast } from '../../lib/toast.ts';
@@ -143,7 +143,21 @@ export const endsOfThisVisit = new Set<string>();
 /** Where End Lesson is (D-356): the class part, the cover between the parts, the teacher part. */
 export type EndPart = 'class' | 'cover' | 'teacher';
 
-export type EndRefusal = { reason: string; step?: string | undefined };
+export type EndRefusal = { reason: string; step?: string | undefined; later?: boolean | undefined };
+export const wasFinishLater = (payload: unknown) => (payload as { steps?: EndDraft } | null)?.steps?.reflection === null;
+
+export function keptEndRefusal(op: OutboxOp | undefined): EndRefusal | null {
+  return op && needsEndReview(op) && op.error?.reason
+    ? { reason: op.error.reason, step: op.error.step, later: wasFinishLater(op.payload) }
+    : null;
+}
+
+/** Refused drafts are private to this visit on the display; older entries are recoverable in the teacher menu. */
+export function refusedEndsOnDisplay(rejected: readonly OutboxOp[], contextId: string, lessonId: string) {
+  const ends = rejected.filter((op) => op.type === 'lesson.end' && op.contextId === contextId && op.lessonId === lessonId);
+  const here = ends.filter((op) => endsOfThisVisit.has(op.opId)).sort((a, b) => madeOrder(a) - madeOrder(b));
+  return { draft: draftOfEnds(here.map((op) => op.payload)), refusal: keptEndRefusal(here.at(-1)), restored: here.map((o) => o.opId) };
+}
 export function endRefusal(err: unknown): EndRefusal {
   return err instanceof Error
     ? { reason: err.message, step: 'step' in err && typeof err.step === 'string' ? err.step : undefined }
@@ -165,6 +179,7 @@ export function EndLessonFlow({
   late,
   teacherRecovery = false,
   initialRefusal,
+  keptInTeacherMenu = false,
   part: startPart,
   onPart,
 }: {
@@ -184,7 +199,7 @@ export function EndLessonFlow({
   onCancel: () => void;
   onEnded: (summary: LessonSummary | null) => void;
   /** The end could not be sent now and waits in the outbox (S26b, D-190). */
-  onQueued: (opId: string) => void;
+  onQueued: (opId: string, later: boolean) => void;
   /** The lesson was cancelled (D-360), here or on another device: End Lesson has nothing left to do. Absent in the teacher area, where it is not offered. */
   onLessonCancelled?: ((restoreFocus: boolean) => void) | undefined;
   /** "Cancel this lesson" could not be sent now and waits in the outbox. */
@@ -194,16 +209,17 @@ export function EndLessonFlow({
    * ended and until when it can be filled in, and the steps that can no longer be applied
    * (`canApplyLate` false) shown as not available instead of offered.
    */
-  late?: { notAvailable: readonly string[]; endedAt: number; until: number; timezone: string; teacherPartOnly: boolean } | undefined;
+  late?: { notAvailable: readonly string[]; endedAt: number; until: number; timezone: string; teacherPartOnly: boolean; closedReview?: true | undefined } | undefined;
   /** A refused end reopened in the teacher menu for a lesson that is still running. */
   teacherRecovery?: boolean;
   initialRefusal?: EndRefusal | null | undefined;
+  keptInTeacherMenu?: boolean;
   /** The part this class was at (kept by the classroom page like the draft, LES-4); absent = the first one. */
   part?: EndPart | undefined;
   onPart?: ((part: EndPart) => void) | undefined;
 }) {
   const { t, locale } = useI18n();
-  const uis = endStepUis(lesson.endSteps);
+  const uis = endStepUis(late?.closedReview ? lesson.endSteps.filter((k) => k === 'secretStudents') : lesson.endSteps);
   const initial = (): EndDraft => Object.fromEntries(uis.map((u) => [u.key, u.initial()]));
   const values: EndDraft = { ...initial(), ...draft };
   // Input in the flow (S37, D-218): keeps the keep-alive going; after an idle spell it pings at once.
@@ -306,28 +322,31 @@ export function EndLessonFlow({
       // Offline (D-190): the end waits in the outbox and the classroom shows it as saved.
       const outcome = await awaitOrQueued(opId);
       if (outcome.queued) {
-        onQueued(opId);
+        onQueued(opId, later);
         return;
       }
       // From the teacher area (late) the note is teacher-area only; on the board it is classroom-safe.
-      showToast({ message: t('lesson.toast.ended', { cls: label }), kind: 'success', scope: late ? 'sensitive' : 'classroom' });
-      onEnded(outcome.result as LessonSummary | null);
+      const summary = outcome.result as LessonSummary | null;
+      const partial = Boolean(summary?.notApplied?.length);
+      showToast({ message: partial ? t('summary.partiallySaved') : t('lesson.toast.ended', { cls: label }), kind: partial ? 'info' : 'success', scope: late || teacherRecovery ? 'sensitive' : 'classroom' });
+      onEnded(summary);
     } catch (err) {
       const next = endRefusal(err);
       if (next.reason === 'SECRET_ANSWER_CHANGED') setReviewAttempt((n) => n + 1);
-      setRefused(next);
+      setRefused({ ...next, later });
       setBusy(false);
     }
   };
   // A refusal with a reason of its own (the fill-in window closed, S37; ended on another device) says so; anything else as before.
   const reason = refused?.reason;
+  const refusedLater = refused?.later === true;
   const unavailable = canOmitEndStep(reason);
   const reviewing = reason === 'SECRET_ANSWER_CHANGED';
   // Older refusals have no step key. Only offer omission if the outdated step can be identified unambiguously.
   const missing = unavailable && !refused?.step ? endStepUis(Object.keys(values)).filter((u) =>
     answered(u, values[u.key]) && (!uis.some((shown) => shown.key === u.key) || late?.notAvailable.includes(u.key))) : [];
   const unavailableKey = refused?.step ?? (missing.length === 1 ? missing[0]?.key : undefined);
-  const omittedStep = unavailable && unavailableKey && Object.hasOwn(values, unavailableKey) && values[unavailableKey] != null
+  const omittedStep = !late?.closedReview && unavailable && unavailableKey && Object.hasOwn(values, unavailableKey) && values[unavailableKey] != null
     ? endStepUis([unavailableKey])[0] : undefined;
   const refusedText = !reason ? null : part !== 'teacher' ? t('lesson.endReviewTeacherPart')
     : (late || !live || teacherRecovery || reviewing || unavailable) && hasMessage(`error.${reason}`)
@@ -349,11 +368,12 @@ export function EndLessonFlow({
     );
   const progress = (
     <>
+      {keptInTeacherMenu ? <p className="cc-offline-note" role="status" data-testid="end-kept-in-teacher-menu">{t('lessonFillIn.keptInTeacherMenu')}</p> : null}
       {refusedText ? (
         <div ref={refusedBox} className="cc-stack" data-testid="end-lesson-refused">
           <Alert>{refusedText}</Alert>
           {part === 'teacher' && omittedStep ? (
-            <InlineConfirmButton guarded isDisabled={locked} message={t('lesson.endOmitConfirm', { step: t(omittedStep.title) })} confirmLabel={t('lesson.endOmit')} cancelLabel={t('common.cancel')} onConfirm={() => void finish(false, omittedStep.key)}>
+            <InlineConfirmButton guarded isDisabled={locked} message={t('lesson.endOmitConfirm', { step: t(omittedStep.title) })} confirmLabel={t('lesson.endOmit')} cancelLabel={t('common.cancel')} onConfirm={() => void finish(refusedLater, omittedStep.key)}>
               {t('lesson.endOmit')}
             </InlineConfirmButton>
           ) : null}
@@ -374,7 +394,7 @@ export function EndLessonFlow({
           title={t('pin.title')}
           onUnlocked={() => {
             void freshMe(qc).catch(() => null);
-            void finish();
+            void finish(refusedLater);
           }}
         />
       ) : null}
@@ -470,7 +490,7 @@ export function EndLessonFlow({
         <p className="cc-offline-note" role="status" data-testid="end-lesson-fill-in">
           <IconClock />
           <span>
-            {t(late.teacherPartOnly ? 'lessonFillIn.laterIntro' : 'lessonFillIn.intro', {
+            {t(late.closedReview ? 'lessonFillIn.closedReview' : late.teacherPartOnly ? 'lessonFillIn.laterIntro' : 'lessonFillIn.intro', {
               time: formatDate(late.endedAt, locale, late.timezone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
               until: fillInDay(late.until, locale, late.timezone),
             })}
@@ -502,7 +522,7 @@ export function EndLessonFlow({
             <IconNext />
           </Button>
         ) : (
-          <Button size="big" variant={late?.teacherPartOnly ? 'primary' : 'danger'} className="cc-push-right" onPress={() => void finish()} isDisabled={locked}>
+          <Button size="big" variant={late?.teacherPartOnly ? 'primary' : 'danger'} className="cc-push-right" onPress={() => void finish()} isDisabled={locked || (late?.closedReview === true && (!uis.length || late.notAvailable.includes('secretStudents')))}>
             {late?.teacherPartOnly ? <IconCheck /> : <IconFlag />}
             {t(late?.teacherPartOnly ? 'common.save' : 'lesson.saveAndEnd')}
           </Button>
@@ -579,8 +599,10 @@ export function QueuedEndCard({ context, opId, onEnded, onTakenBack }: { context
     awaitCommand(opId).then(
       (summary) => {
         if (!live) return;
-        showToast({ message: t('lesson.toast.ended', { cls: label }), kind: 'success', scope: 'classroom' });
-        onEnded(summary as LessonSummary | null);
+        const receipt = summary as LessonSummary | null;
+        const partial = Boolean(receipt?.notApplied?.length);
+        showToast({ message: partial ? t('summary.partiallySaved') : t('lesson.toast.ended', { cls: label }), kind: partial ? 'info' : 'success', scope: 'classroom' });
+        onEnded(receipt);
       },
       // A refused end is listed in "Needs attention" (with the class), like any refused command.
       () => undefined,
@@ -666,12 +688,13 @@ export function LessonSummaryView({
   // What a late End Lesson could not save is known from its answer only.
   const s: LessonSummary | undefined = q.data && { ...q.data, ...(initial?.notApplied ? { notApplied: initial.notApplied } : {}) };
   const reflection: TeacherLessonSummary['reflection'] = (audience === 'teacher' && own.data?.reflection) || null;
+  const partial = Boolean(initial?.notApplied?.length || s?.notApplied?.length);
   const partState = audience === 'class' && s && !s.autoEnded && s.teacherPart !== null ? (s.teacherPart ?? 'saved') : null;
   const PartIcon = partState ? TEACHER_PART_ICON[partState] : null;
   return (
     <section className="cc-card cc-stack" aria-labelledby="cc-summary-title" data-testid="lesson-summary" data-cc-solid="">
       <h2 id="cc-summary-title" className="cc-h1">
-        {t('summary.title')}
+        {t(partial ? 'summary.ended' : 'summary.title')}
       </h2>
       {s?.autoEnded ? (
         <p className="cc-offline-note" role="status" data-testid="summary-auto-ended">
@@ -679,18 +702,24 @@ export function LessonSummaryView({
           <span>{t('summary.autoEndedNote')}</span>
         </p>
       ) : null}
-      {s?.notApplied?.filter((k) => k !== 'secretStudents').length ? (
+      {audience === 'class' && partial ? (
+        <p className="cc-offline-note" role="status" data-testid="summary-partially-saved">
+          <IconClock />
+          <span>{t('summary.partiallySaved')}</span>
+        </p>
+      ) : null}
+      {audience === 'teacher' && s?.notApplied?.filter((k) => k !== 'secretStudents').length ? (
         // S37 (D-218): a late End Lesson saved everything it could; these steps could not be saved any more.
         <p className="cc-offline-note" role="status" data-testid="summary-not-applied">
           <IconClock />
           <span>{t('summary.notApplied', { steps: endStepUis(s.notApplied.filter((k) => k !== 'secretStudents')).map((u) => t(u.title)).join(', ') })}</span>
         </p>
       ) : null}
-      {s?.notApplied?.includes('secretStudents') ? (
+      {audience === 'teacher' && s?.notApplied?.includes('secretStudents') ? (
         // S42 second review (D-230): the Secret Student results of a late End Lesson are saved only while this screen is unlocked and the time is open (a delayed end of the board, or one that arrived after the deadline).
         <p className="cc-offline-note" role="status" data-testid="summary-secret-not-saved">
           <IconClock />
-          <span>{t('summary.secretNotSaved')}</span>
+          <span>{t(initial && 'skippedUnversionedResults' in initial && initial.skippedUnversionedResults ? 'summary.secretUnversionedNotSaved' : 'summary.secretNotSaved')}</span>
         </p>
       ) : null}
       {s ? (
@@ -734,23 +763,27 @@ export function LessonSummaryView({
               </dd>
             </>
           ) : null}
-          <dt>{t(partState ? 'summary.teacherPart' : 'reflection.title')}</dt>
-          <dd className="cc-row" data-testid="summary-teacher-part">
-            {partState && PartIcon ? (
-              <span className="cc-row">
-                <PartIcon />
-                {t(`summary.teacherPart.${partState}`)}
-              </span>
-            ) : reflection?.rating ? (
-              <span className="cc-row">
-                <IconFace level={reflection.rating as 1 | 2 | 3 | 4} />
-                {t(`reflection.rating.${reflection.rating as 1 | 2 | 3 | 4}`)}
-              </span>
-            ) : (
-              <span className="cc-muted">{t('reflection.none')}</span>
-            )}
-            {reflection?.note ? <span>“{reflection.note}”</span> : null}
-          </dd>
+          {audience === 'teacher' || !partial || partState === 'waiting' || partState === 'closed' ? (
+            <>
+              <dt>{t(partState ? 'summary.teacherPart' : 'reflection.title')}</dt>
+              <dd className="cc-row" data-testid="summary-teacher-part">
+                {partState && PartIcon ? (
+                  <span className="cc-row">
+                    <PartIcon />
+                    {t(`summary.teacherPart.${partState}`)}
+                  </span>
+                ) : reflection?.rating ? (
+                  <span className="cc-row">
+                    <IconFace level={reflection.rating as 1 | 2 | 3 | 4} />
+                    {t(`reflection.rating.${reflection.rating as 1 | 2 | 3 | 4}`)}
+                  </span>
+                ) : (
+                  <span className="cc-muted">{t('reflection.none')}</span>
+                )}
+                {reflection?.note ? <span>“{reflection.note}”</span> : null}
+              </dd>
+            </>
+          ) : null}
         </dl>
       ) : (
         <p className="cc-muted">{q.isError ? t('summary.pending') : t('common.loading')}</p>

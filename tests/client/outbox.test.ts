@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommandEnvelope, CommandResult } from '../../src/shared/contracts/commands.ts';
 import { en as enMain } from '../../src/shared/i18n/en.ts';
 import { tr as trMain } from '../../src/shared/i18n/tr.ts';
+import { lessonInvalidation } from '../../src/client/modules/lessons/lessonClient.ts';
 import { backoffDelay,classifyFailure, createOutbox, isRetryable, needsUnlock, saveStateOf, type Outbox, type OutboxOptions } from '../../src/client/lib/outbox.ts';
 
 /** Fake /api/commands: idempotent by opId, records what was applied. */
@@ -569,6 +570,54 @@ describe('command outbox', () => {
       await box.flush();
       expect(notes(box)).toEqual(['typed', null]);
     });
+  });
+
+  it.each([false, true])('keeps refused typed answers across a reopen and settles them only with a complete save (R1; offline: %s)', async (offline) => {
+    let online = !offline;
+    let enabled = true;
+    let skip = false;
+    const server = new FakeServer();
+    const dbName = `test-outbox-review-${++n}`;
+    const send: OutboxOptions['send'] = async (commands, asUser) => {
+      const skipped = skip ? ['secretStudents'] : [];
+      server.reject = new Set(enabled ? [] : ['lesson.end']);
+      return (await server.send(commands, asUser)).map((r) => r.ok
+        ? { ...r, result: { notApplied: skipped } }
+        : { ...r, error: { code: 'CONFLICT', message: 'refused', reason: 'END_STEP_DISABLED', step: 'secretStudents' } });
+    };
+    const open = () => make(server, { dbName, settles: lessonInvalidation.settles!, isOnline: () => online, send });
+    const first = open();
+    const meta = { lessonId: 'L1', contextId: 'C1' };
+    const pick = { selectionId: 's1', expectedRevision: null, outcome: 'goal_met', note: 'Typed note' };
+    const steps = { reflection: { rating: 4, note: 'Typed reflection' }, secretStudents: { outcomes: [pick, { ...pick, selectionId: 's2' }] } };
+    await first.start();
+    enabled = false;
+    const original = await first.enqueue('lesson.end', { steps }, meta);
+    if (offline) expect((await first.all())[0]?.state).toBe('pending');
+    online = true;
+    await first.flush();
+    expect(first.getStatus().rejected).toMatchObject([{ opId: original, error: { reason: 'END_STEP_DISABLED' } }]);
+    first.close();
+    enabled = true;
+    const box = open();
+    await box.start();
+    const save = async (answers: object) => {
+      await box.enqueue('lesson.end', { steps: answers }, meta);
+      await box.flush();
+    };
+    const kept = () => expect(box.getStatus().rejected).toMatchObject([{ opId: original, payload: { steps } }]);
+    await save({ reflection: { rating: null, note: null }, secretStudents: {} });
+    kept();
+    await save({ reflection: steps.reflection, secretStudents: { outcomes: [pick] } });
+    kept();
+    await save({ reflection: { rating: 2 }, secretStudents: steps.secretStudents });
+    kept();
+    skip = true;
+    await save(steps);
+    kept();
+    skip = false;
+    await save({ ...steps, reflection: { rating: 2, note: 'Updated reflection' } });
+    expect(await box.all()).toEqual([]);
   });
 
   it('a save refused because the teacher area was locked can be sent again, but only after unlocking (D-356)', () => {

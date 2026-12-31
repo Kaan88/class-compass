@@ -117,13 +117,14 @@ export function dismissLessonNotice(ctx: RequestContext, lessonId: string) {
 /**
  * End Lesson for a lesson that ended by itself, or the teacher part of one ended with Finish later (D-356), opened from the teacher area (S37, D-218): only the
  * current teacher of its class+subject (as the notices), only while the window is open. Another
- * teacher's lesson, one that did not end by itself or was filled in already: not found (never a hint
- * that it exists). Past the window: LESSON_FILL_IN_CLOSED, so an old link says it is closed. An archived class or
+ * teacher's lesson is not found. An already closed lesson opens only for review of a refused end (R4, D-230).
+ * Past the window: LESSON_FILL_IN_CLOSED, so an old link says it is closed. An archived class or
  * year: refused with its own reason, as the save would be.
  */
-export function fillInLesson(ctx: RequestContext, lessonId: string): { lesson: typeof lessons.$inferSelect; fillInUntil: number } {
+export function fillInLesson(ctx: RequestContext, lessonId: string, reopen = false): { lesson: typeof lessons.$inferSelect; fillInUntil: number } {
   const row = ownLessons(ctx, eq(lessons.id, lessonId)).get();
-  if (!row || row.lesson.status !== 'ended' || (row.lesson.autoEndedAt === null && !teacherPartOpen(row.lesson))) throw notFound('Lesson');
+  if (!row || row.lesson.status !== 'ended' || (row.lesson.autoEndedAt === null && !teacherPartOpen(row.lesson) &&
+    (!reopen || row.lesson.teacherId !== requireUser(ctx).id))) throw notFound('Lesson');
   assertClassWritable(ctx.db, getClass(ctx.db, row.lesson.classId));
   const fillInUntil = lessonFillInUntil(ctx.db, row.lesson);
   if (ctx.now() >= fillInUntil) throw new AppError('CONFLICT', 'The time to fill in End Lesson for this lesson is over', { reason: 'LESSON_FILL_IN_CLOSED' });
@@ -131,7 +132,7 @@ export function fillInLesson(ctx: RequestContext, lessonId: string): { lesson: t
 }
 
 export function lessonFillIn(ctx: RequestContext, lessonId: string, reopen = false) {
-  // A refused end can be reopened from the teacher menu even if the lesson is still running.
+  // A refused end can be reopened from the teacher menu, whether the lesson is running or already closed.
   // Settle first so a lesson that has already reached its limit follows the normal late rules.
   const candidate = reopen ? ownLessons(ctx, eq(lessons.id, lessonId)).get()?.lesson : undefined;
   const active = candidate?.status === 'active' ? candidate : null;
@@ -139,7 +140,8 @@ export function lessonFillIn(ctx: RequestContext, lessonId: string, reopen = fal
   const running = active ? settleForRead(ctx, active) : null;
   const { lesson: l, fillInUntil } = running?.status === 'active'
     ? { lesson: running, fillInUntil: lessonFillInUntil(ctx.db, running) }
-    : fillInLesson(ctx, lessonId);
+    : fillInLesson(ctx, lessonId, reopen);
+  const closedReview = l.status === 'ended' && l.autoEndedAt === null && !teacherPartOpen(l);
   const context = assertOwnsContext(ctx, l.contextId);
   const cls = getClass(ctx.db, l.classId);
   assertClassWritable(ctx.db, cls);
@@ -153,6 +155,7 @@ export function lessonFillIn(ctx: RequestContext, lessonId: string, reopen = fal
     endedAt: l.endedAt ?? l.autoEndedAt,
     fillInUntil,
     teacherPartOnly: teacherPartOpen(l),
+    ...(closedReview ? { closedReview: true as const } : {}),
     // Shown as "not available any more", never offered (the same rule `lateEnd` applies).
     notAvailable: endStepsFor(ctx.db, l.contextId, l)
       .filter((s) => l.status !== 'active' && s.canApplyLate && !s.canApplyLate(ctx, l))

@@ -196,8 +196,13 @@ function RecordCard({ sel, onRecord, review }: {
 }) {
   const { t } = useI18n();
   const outcomes = ['goal_met', 'still_practising'] as const;
+  const card = useRef<HTMLLIElement>(null);
+  const choose = (apply: () => void) => {
+    card.current?.focus();
+    apply();
+  };
   return (
-    <li className="cc-reveal__card" data-testid="secret-reveal-card">
+    <li ref={card} tabIndex={-1} className="cc-reveal__card" data-testid="secret-reveal-card">
       <CardStudent sel={sel} />
       <div className="cc-stack cc-reveal__record">
         <span className="cc-reveal__record-label">{t('secret.yourRecord')}</span>
@@ -215,8 +220,8 @@ function RecordCard({ sel, onRecord, review }: {
             <p><strong>{t('secret.review.saved')}</strong> {t(`secret.outcome.${review.saved.outcome ?? 'not_assessed'}`)}</p>
             {review.saved.note ? <p>{review.saved.note}</p> : null}
             <div className="cc-row">
-              <Button onPress={review.keep}>{t('secret.review.keepMine')}</Button>
-              <Button onPress={review.useSaved}>{t('secret.review.useSaved')}</Button>
+              <Button aria-label={t('secret.review.keepMineFor', { name: sel.student.fullName })} onPress={() => choose(review.keep)}>{t('secret.review.keepMine')}</Button>
+              <Button aria-label={t('secret.review.useSavedFor', { name: sel.student.fullName })} onPress={() => choose(review.useSaved)}>{t('secret.review.useSaved')}</Button>
             </div>
           </div>
         ) : null}
@@ -263,7 +268,9 @@ function useRound(lesson: LessonState) {
   const override = useContext(LessonStateOverride);
   const late = override !== null && override.data.lesson?.status !== 'active';
   const dataKey = override ? secretFillInKey(lesson.id) : secretKey(lesson.id);
-  const read = () => (late ? call(S.lessonFillInSecret, { lessonId: lesson.id }) : call(S.lessonSecret, { lessonId: lesson.id }));
+  const read = () => late
+    ? call(S.lessonFillInSecret, { lessonId: lesson.id, ...(override?.closedReview ? { reopen: 'true' as const } : {}) })
+    : call(S.lessonSecret, { lessonId: lesson.id });
   const data = useQuery({ queryKey: dataKey, queryFn: read, enabled: Boolean(st?.revealed) });
   return { st, late, dataKey, read, reveal: data.data?.reveal ?? null };
 }
@@ -405,7 +412,7 @@ function AbsentList({ reveal }: { reveal: SecretReveal }) {
 }
 
 /** An ended round's fresh answers are never read through the classroom endpoint. */
-async function readAnswerReview(lessonId: string, late: boolean) {
+async function readAnswerReview(lessonId: string, late: boolean, closedReview?: true) {
   if (!late) {
     try {
       const board = await call(S.lessonSecret, { lessonId });
@@ -414,7 +421,7 @@ async function readAnswerReview(lessonId: string, late: boolean) {
       if (!(err instanceof ApiError) || err.status !== 404) throw err;
     }
   }
-  return call(S.lessonFillInSecret, { lessonId });
+  return call(S.lessonFillInSecret, { lessonId, ...(closedReview || !late ? { reopen: 'true' as const } : {}) });
 }
 
 /** The teacher part (D-356): the results and notes. Filled in later it also offers the reveal the class never saw (D-230). */
@@ -424,10 +431,11 @@ function SecretRecordStep({ lesson, value, onChange, reviewAnswers }: {
   const { t } = useI18n();
   const round = useRound(lesson);
   const { late } = round;
+  const closedReview = useContext(LessonStateOverride)?.closedReview;
   const reviewing = reviewAnswers !== undefined;
   const review = useQuery({
     queryKey: ['sensitive', 'secret', 'review', lesson.id, reviewAnswers],
-    queryFn: () => readAnswerReview(lesson.id, late),
+    queryFn: () => readAnswerReview(lesson.id, late, closedReview),
     enabled: reviewing,
     retry: false,
     refetchOnMount: 'always',
@@ -448,6 +456,7 @@ function SecretRecordStep({ lesson, value, onChange, reviewAnswers }: {
   }
   if (reviewing && (!review.isFetchedAfterMount || review.isFetching)) return <p role="status">{t('common.loading')}</p>;
   const { st, reveal } = reviewing ? { st: review.data?.state, reveal: review.data?.reveal } : round;
+  if ((!st?.roundExists || !reveal) && value.outcomes?.length) return <p className="cc-muted" role="status">{t('secret.keptForSave')}</p>;
   if (!st || !st.roundExists) return <p className="cc-muted">{t('secret.noneThisLesson')}</p>;
   if (!reveal) {
     if (late) return <SecretRevealStep lesson={lesson} />;

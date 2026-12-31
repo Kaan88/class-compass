@@ -12,7 +12,10 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore } 
 import { v7 as uuidv7 } from 'uuid';
 import type { z } from 'zod';
 import { submitCommands } from '../../../shared/contracts/commands.ts';
+import { AssistantEndStepInput } from '../../../shared/contracts/assistant.ts';
+import { LessonGoalEndInput } from '../../../shared/contracts/lessonGoals.ts';
 import * as L from '../../../shared/contracts/lessons.ts';
+import { SecretEndStepInput } from '../../../shared/contracts/secret.ts';
 import type { LessonCommandPayload, LessonCommandType, LessonState } from '../../../shared/contracts/lessons.ts';
 import { call, callConditional } from '../../lib/api.ts';
 import type { OutboxOp } from '../../lib/outbox.ts';
@@ -133,7 +136,7 @@ export const lessonQueryOptions = (contextId: string | null) => ({
  * Filling in End Lesson for a lesson that ended by itself (S37, D-218, `LateEndLesson`): its steps read
  * THAT lesson's state (sent by `lessonFillIn`), not today's polled one, which may be another lesson.
  */
-export const LessonStateOverride = createContext<LessonQueryData | null>(null);
+export const LessonStateOverride = createContext<(LessonQueryData & { closedReview?: true }) | null>(null);
 
 export function useLessonState(contextId: string | null) {
   const late = useContext(LessonStateOverride);
@@ -176,11 +179,47 @@ export function useLessonGroups(contextId: string, roster: readonly { id: string
 /** Refresh what a lesson command touches once the server accepted it. */
 const refreshFor = (contextId: string | undefined): QueryKey[] =>
   contextId ? [lessonKey(contextId), ['classroom', 'roster', contextId], activeLessonsKey] : [['classroom', 'lesson'], ['classroom', 'roster'], activeLessonsKey];
-/**
- * An end answers its whole lesson unless it leaves a step for later (sent as null, Finish later, D-356): that one never
- * replaces an earlier end whose answers wait to be saved.
- */
-const answersLesson = (op: OutboxOp) => op.type === 'lesson.end' && !Object.values((op.payload as { steps?: Record<string, unknown> } | null)?.steps ?? {}).includes(null);
+const endStepsOf = (payload: unknown) => (payload as { steps?: Record<string, unknown> } | null)?.steps;
+
+/** An answer must be carried again, not just the key of the step. Keep unknown or invalid values for review. */
+function coversEndStep(key: string, old: unknown, next: unknown): boolean {
+  if (old == null) return true;
+  if (key === 'reflection') {
+    const a = L.ReflectionStepInput.safeParse(old);
+    const b = L.ReflectionStepInput.safeParse(next);
+    if (a.success) return (a.data.rating === null || (b.success && b.data.rating !== null)) &&
+      (!a.data.note || (b.success && Boolean(b.data.note)));
+  } else if (key === 'secretStudents') {
+    const a = SecretEndStepInput.safeParse(old);
+    const b = SecretEndStepInput.safeParse(next);
+    if (a.success) return (a.data.outcomes ?? []).every((answer) => b.success && b.data.outcomes?.some((candidate) =>
+      candidate.selectionId === answer.selectionId &&
+      (answer.expectedRevision === undefined || candidate.expectedRevision !== undefined) &&
+      (answer.outcome === undefined || candidate.outcome !== undefined) &&
+      (answer.note === undefined || candidate.note !== undefined) &&
+      (answer.celebration === undefined || candidate.celebration !== undefined)));
+  } else if (key === 'lessonGoal') {
+    const a = LessonGoalEndInput.safeParse(old);
+    const b = LessonGoalEndInput.safeParse(next);
+    if (a.success) return a.data.outcome === null || (b.success && b.data.outcome !== null);
+  } else if (key === 'assistantThanks') {
+    const a = AssistantEndStepInput.safeParse(old);
+    const b = AssistantEndStepInput.safeParse(next);
+    if (a.success) return !a.data.thanked || (b.success && b.data.thanked);
+  } else if (key === 'achievementsWellDone' && JSON.stringify(old) === '{}') return true;
+  return false;
+}
+
+/** A newer end may replace an older refused one only if it carries all its answers, including after a partial receipt. */
+const answersLesson: NonNullable<CommandInvalidation['settles']> = (op, old, receipt) => {
+  if (op.type !== 'lesson.end') return false;
+  const before = endStepsOf(old.payload);
+  const next = endStepsOf(op.payload);
+  if (!before || !next) return false;
+  const skipped = (receipt?.result as { notApplied?: unknown } | undefined)?.notApplied;
+  return Object.entries(before).every(([key, value]) =>
+    coversEndStep(key, value, Array.isArray(skipped) && skipped.includes(key) ? undefined : next[key]));
+};
 /** The words for deleting a refused end: it holds what the teacher typed. */
 export const endRemoveWords = (op: OutboxOp, t: (key: MessageKey) => string) =>
   op.type === 'lesson.end' ? { label: t('lessonFillIn.deleteKept'), question: t('lessonFillIn.deleteKeptConfirm'), cancel: t('common.cancel') } : undefined;

@@ -61,8 +61,10 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
   // A lesson end that Try again sent from here (the fill-in page says so itself).
   useEffect(() => {
     if (openLesson) return;
-    return getOutbox().onSuccess((op) => {
-      if (op.type === 'lesson.end') showToast({ message: t('save.saved'), kind: 'success' });
+    return getOutbox().onSuccess((op, receipt) => {
+      if (op.type !== 'lesson.end') return;
+      const partial = Boolean((receipt.result as L.LessonSummary | null)?.notApplied?.length);
+      showToast({ message: t(partial ? 'summary.partiallySaved' : 'save.saved'), kind: partial ? 'info' : 'success' });
     });
   }, [openLesson, t]);
   /** The entry that waits for the PIN: the screen was locked again when it was sent. */

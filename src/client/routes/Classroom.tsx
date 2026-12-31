@@ -29,7 +29,7 @@ import { useOutboxStatus } from '../lib/outbox-client.ts';
 import { useMe } from '../lib/session.ts';
 import { LessonBoard } from '../modules/lessons/board/Board.tsx';
 import { classLabel } from '../modules/lessons/labels.ts';
-import { EndLessonFlow, LessonSummaryView, QueuedEndCard, type EndDraft, type EndPart } from '../modules/lessons/EndLesson.tsx';
+import { EndLessonFlow, LessonSummaryView, QueuedEndCard, refusedEndsOnDisplay, type EndDraft, type EndPart, type EndRefusal } from '../modules/lessons/EndLesson.tsx';
 import { QueuedCancelCard } from '../modules/lessons/CancelLesson.tsx';
 import { OverdueNote } from '../modules/lessons/OverdueNote.tsx';
 import { endRemoveWords, serverNow, useActiveLessons, useLessonState, useQueuedCancel, useQueuedEnd, useQueuedStart, useServerOffset } from '../modules/lessons/lessonClient.ts';
@@ -112,7 +112,7 @@ type Mode =
   | { kind: 'idle'; kept?: { lessonId: string; draft: EndDraft | null } }
   | { kind: 'starting'; draft: StartDraft }
   /** `lesson`: as it was when End Lesson opened; the flow stays with its draft if the lesson ends underneath (S37). */
-  | { kind: 'ending'; lessonId: string; lesson: LessonState; draft: EndDraft | null; part?: EndPart }
+  | { kind: 'ending'; lessonId: string; lesson: LessonState; draft: EndDraft | null; part?: EndPart; initialRefusal: EndRefusal | null; restored: string[] }
   | { kind: 'summary'; lessonId: string; summary: LessonSummary | null };
 
 export const classroomContextsKey = ['classroom', 'contexts'] as const;
@@ -180,8 +180,11 @@ function ClassroomScreen({
   /** Update a flow draft of one class; ignored once that class has left the flow. */
   const updateMode = (id: string, fn: (m: Mode) => Mode) => setModes((all) => ({ ...all, [id]: fn(all[id] ?? { kind: 'idle' }) }));
 
-  const openEnd = (id: string, l: LessonState) =>
-    updateMode(id, (m) => ({ kind: 'ending', lessonId: l.id, lesson: l, draft: m.kind === 'idle' && m.kept?.lessonId === l.id ? m.kept.draft : null }));
+  const openEnd = (id: string, l: LessonState) => {
+    const recovered = refusedEndsOnDisplay(outbox.rejected, id, l.id);
+    updateMode(id, (m) => ({ kind: 'ending', lessonId: l.id, lesson: l, initialRefusal: recovered.refusal, restored: recovered.restored,
+      draft: m.kind === 'idle' && m.kept?.lessonId === l.id ? m.kept.draft ?? recovered.draft : recovered.draft }));
+  };
 
   useEffect(() => {
     if (!active) return;
@@ -307,6 +310,8 @@ function ClassroomScreen({
           live={lesson?.id === shown.id && lesson.status === 'active'}
           attendanceOn={Boolean(lessonQ.data && lessonQ.data.data.attendanceStamp !== 'off')}
           draft={mode.draft}
+          initialRefusal={mode.initialRefusal}
+          keptInTeacherMenu={outbox.rejected.some((op) => op.type === 'lesson.end' && op.contextId === contextId && op.lessonId === shown.id && !mode.restored.includes(op.opId))}
           onDraft={(fn) => updateMode(contextId, (m) => (m.kind === 'ending' && m.lessonId === shown.id ? { ...m, draft: fn(m.draft) } : m))}
           part={mode.part}
           onPart={(part) => updateMode(contextId, (m) => (m.kind === 'ending' && m.lessonId === shown.id ? { ...m, part } : m))}
