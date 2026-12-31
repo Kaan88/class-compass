@@ -131,12 +131,12 @@ export const deleteCustomTheme = endpoint({
 });
 
 /** Enabled imported themes, for the theme pickers (signed-in teachers and administrators). */
-export const availableThemes = endpoint({ method: 'GET', path: '/api/themes/available', access: 'user', input: Empty, output: z.object({ themes: z.array(PackageDto) }) });
+export const availableThemes = endpoint({ method: 'GET', path: '/api/themes/available', access: 'user', input: z.object({ motion: z.literal('1').optional() }), output: z.object({ themes: z.array(PackageDto) }) });
 /**
  * One enabled theme package (public: the classroom, student page, board and scorer app draw a class or
  * board theme with it; it holds no school data). A draft, disabled or unknown key answers 404.
  */
-export const publicCustomTheme = endpoint({ method: 'GET', path: '/api/themes/custom/:key', access: 'public', input: KeyParam, output: PackageDto.extend({ idleCelebrationPair: z.boolean().optional() }) });
+export const publicCustomTheme = endpoint({ method: 'GET', path: '/api/themes/custom/:key', access: 'public', input: KeyParam.extend({ pair: z.literal('1').optional() }), output: PackageDto.extend({ idleCelebrationPair: z.boolean().optional() }) });
 
 const Asset = KeyParam.extend({ sha: z.string().regex(SHA256) });
 export const themePicture = endpoint({ method: 'GET', path: '/theme-assets/:key/:sha.webp', access: 'public', input: z.object({ key: z.string(), sha: z.string() }), output: Empty });

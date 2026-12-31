@@ -86,18 +86,33 @@ function planFlight(input: {
   random: () => number; minSize: number;
 }): Flight | null {
   const { region, rooms, solids, active, previous, picture, move, facing, id, delay, now, random, minSize } = input;
-  let best: { score: number; flight: Flight } | undefined;
-  for (const room of rooms) {
-    const speed = SPEED[move];
-    const hover = speed === 0;
-    const travel = hover ? 0 : speed >= 30 ? 75 : 47; // leave at least the minimum path after variation
-    const rising = move === 'rise' || move === 'pulse';
-    const falling = move === 'fall';
+  const speed = SPEED[move];
+  const hover = speed === 0;
+  const travel = hover ? 0 : speed >= 30 ? 75 : 47; // minimum path after variation
+  const rising = move === 'rise' || move === 'pulse';
+  const falling = move === 'fall';
+  const footprint = 2 * Math.ceil(minSize * REACH);
+  const seen = new Set<string>();
+  // Draw rooms by usable area, without replacement. A long path earns its length inside
+  // the chosen room, not first claim on the board. Identical rooms get only one ticket.
+  const choices = rooms.flatMap((room) => {
+    const key = `${room.x}:${room.y}:${room.w}:${room.h}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
     const vertical = rising || falling || (!facing && !hover && room.h > 1.8 * room.w);
-    const width = room.w - (vertical ? 0 : travel);
-    const height = room.h - (vertical ? travel : 0);
+    const edge = vertical ? room.y === 0 || room.y + room.h === region.h : room.x === 0 || room.x + room.w === region.w;
+    // An edge flight starts at the edge and uses the entire safe span. Only the empty-board
+    // fallback may budget the actual minimum there instead of slack for a shortened route.
+    const reserve = !hover && edge && minSize === EMPTY_BOARD_SIZE ? (speed >= 30 ? 58 : 36) : travel;
+    const width = room.w - (vertical ? 0 : reserve);
+    const height = room.h - (vertical ? reserve : 0);
     const largest = Math.min(region.w < 640 ? 48 : 80, Math.floor((Math.min(width, height) - 2) / (2 * REACH)));
-    if (largest < minSize) continue;
+    if (largest < minSize) return [];
+    const area = Math.max(1, width - footprint) * Math.max(1, height - footprint);
+    const elsewhere = previous && intersects(room, previous.bounds) ? 0.75 : 1;
+    return [{ room, vertical, largest, draw: -Math.log(1 - random()) / (area * elsewhere) }];
+  }).sort((a, b) => a.draw - b.draw);
+  for (const { room, vertical, largest } of choices) {
     const size = Math.round(Math.max(minSize, largest * (0.9 + random() * 0.1)));
     const reach = Math.ceil(size * REACH);
     const roomX = room.w - 2 * reach, roomY = room.h - 2 * reach;
@@ -134,13 +149,9 @@ function planFlight(input: {
     };
     // Check unrounded boxes as well. The expanded rectangle contains every interpolated point
     // (and the entire art envelope at that point), not just sampled animation frames.
-    if (!flightIsClear(flight, region, solids)) continue;
-    const elsewhere = previous ? Math.min(1, Math.hypot(x - previous.bounds.x - reach, y - previous.bounds.y - reach) / 180) : 1;
-    const score = random() * 0.35 + elsewhere * 0.5 + size / 48 +
-      (hover ? 0 : Math.min(distance, 700) / 490) - (departure - delay) / 3000;
-    if (!best || score > best.score) best = { score, flight };
+    if (flightIsClear(flight, region, solids)) return flight;
   }
-  return best?.flight ?? null;
+  return null;
 }
 
 export interface FlightPlanner {

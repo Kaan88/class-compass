@@ -74,6 +74,27 @@ describe('S61 ambient flights (THM-1, THM-8)', () => {
     expect(flightSweep(first!, 0, first!.duration)).toHaveLength(4);
   });
 
+  it.each(['rise', 'fall'] as const)('S61 gives a broad opening a fair share of %s, not just the tallest strip', (move) => {
+    const region = sizes[1]!;
+    // Based on the hidden-roster board: tall side strips beside the short wide opening over the dock.
+    const solids = [
+      [0, 0, 640, 30], [6, 35, 320, 18], [6, 58, 416, 74], [426, 58, 208, 74],
+      [107, 136, 55, 32], [165, 136, 310, 32], [478, 136, 156, 32],
+      [6, 172, 623, 23], [58, 330, 524, 26],
+    ].map(([x, y, w, h]) => ({ x: x! * 3, y: y! * 3, w: w! * 3, h: h! * 3 }));
+    let middle = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const [f] = fillFlights({ region, solids, pictures: [{ move }], density: 'few', contained: true,
+        active: [], nextId: 0, random: seededRandom(seed) });
+      expect(f).toBeDefined();
+      expect(flightIsClear(f!, region, solids)).toBe(true);
+      const x = f!.bounds.x + f!.bounds.w / 2, y = f!.bounds.y + f!.bounds.h / 2;
+      if (x >= 390 && x <= 1530 && y >= 585 && y <= 990) middle++;
+    }
+    expect(middle).toBeGreaterThanOrEqual(85);
+    expect(middle).toBeLessThan(190);
+  });
+
   it('S61 prefers the clearer unused cutout and uses large free space rather than drawing specks', () => {
     const planned = fillFlights({ region: sizes[1]!, solids: [], density: 'few', contained: true,
       pictures: [{ move: 'bob' }, { move: 'twinkle', priority: 2 }], active: [], nextId: 0, random: () => 0.99 });
@@ -108,6 +129,18 @@ describe('S61 ambient flights (THM-1, THM-8)', () => {
     expect(regular).toHaveLength(1);
     expect(regular[0]?.size).toBeGreaterThanOrEqual(36);
     expect(plan([{ ...solids[0]!, w: region.w - 78 }])).toEqual([]);
+  });
+
+  it('S61 the empty-board fallback can swim the full span of the expired timer’s narrow edge room', () => {
+    const region = sizes[0]!;
+    // The real 114 × 62 px corner after applying the unchanged 28 px clearance.
+    const solids = [{ x: 0, y: 0, w: region.w, h: 613 }, { x: 0, y: 0, w: 1394, h: region.h }];
+    const [flight, ...extra] = fillFlights({ region, solids, pictures: [{ move: 'swim', facing: 'right' }],
+      density: 'normal', contained: false, random: seededRandom(19), active: [], nextId: 0 });
+    expect(extra).toEqual([]);
+    expect(flight).toMatchObject({ move: 'swim', size: 32 });
+    expect(flightIsClear(flight!, region, solids)).toBe(true);
+    expect(wayLength(flight!.points)).toBeGreaterThanOrEqual(58);
   });
 
   it('nothing with no room; small gaps get fewer, wholly contained flights', () => {

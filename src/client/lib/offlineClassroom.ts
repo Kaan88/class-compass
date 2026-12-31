@@ -42,7 +42,7 @@ export function isOfflineKey(key: QueryKey): boolean {
   return isThemesKey(key);
 }
 
-const isThemesKey = (key: QueryKey) => key[0] === 'themes' && key[1] === 'available' && key.length === 2;
+const isThemesKey = (key: QueryKey) => key[0] === 'themes' && key[1] === 'available' && (key.length === 2 || (key.length === 3 && key[2] === 'motion'));
 
 /**
  * Stamp on the stored imported themes (S58a): a copy without it was written by a build from before the theme
@@ -277,7 +277,10 @@ export async function restoreOfflineClassroom(qc: QueryClient): Promise<Me | nul
   requireRelock();
   restoring = true;
   try {
+    const hasMotionList = snap.queries.some((q) => isThemesKey(q.queryKey) && q.queryKey[2] === 'motion');
     for (const q of snap.queries) {
+      // Keep the pre-S61 copy for the old app; never let it overwrite a newer representation.
+      if (hasMotionList && isThemesKey(q.queryKey) && q.queryKey.length === 2) continue;
       if (qc.getQueryData(q.queryKey) !== undefined) continue;
       if (isThemesKey(q.queryKey)) {
         const { availableThemes } = await import('../../shared/contracts/themes.ts');

@@ -39,7 +39,7 @@ describe('S61 celebration beats (THM-5, THM-8)', () => {
         expect(max(2) / 100).toBeLessThan(BEAT_ROOMS[name].top);
       }
       if (name === 'doubleJump') expect([peak, lean, step]).toEqual([20, 0, 0]);
-      if (name === 'dance') expect([peak, lean, step]).toEqual([3, 6, 7]);
+      if (name === 'dance') expect([peak, lean, step]).toEqual([3, 5, 9]);
       if (name === 'wiggle') expect([peak, lean, step]).toEqual([0, 8, 1.5]);
     }
     expect(isCelebrationBeat(MOTION_PRESETS.celebrate.hop)).toBe(false);

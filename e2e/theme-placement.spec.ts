@@ -1439,12 +1439,65 @@ for (const change of ['dialog', 'turned phone', '200% text'] as const) {
       expect(result.visible, 'art in flight before the change').toBeGreaterThan(0);
       expect(result.frames, 'frames after the change').toBeGreaterThan(0);
       expect(result.touched).toEqual([]);
+      // A tight viewport or open modal can legitimately reserve all free space. After the
+      // change clears, require actual art again, not just an attached, empty ambient layer.
+      if (change === 'dialog') {
+        await d.keyboard.press('Escape');
+        await expect(d.getByTestId('classroom-student-card')).toHaveCount(0);
+      } else if (change === 'turned phone') {
+        await d.setViewportSize({ width: 1920, height: 1080 });
+      } else {
+        await setTextScale(d, 1);
+      }
+      await expect.poll(() => layer.locator('.cc-ambient__sprite').evaluateAll((sprites) => sprites.some((s) =>
+        Number(getComputedStyle(s).opacity) >= 0.6 && Boolean(s.querySelector('img')?.naturalWidth))),
+      { timeout: 12_000 }).toBe(true);
     } finally {
       await ctx.close();
       await endActiveLessons(page);
     }
   });
 }
+
+test('S61: the finished timer and overflowing sticky roster leave room for whole flights (THM-8)', async ({ page, browser }) => {
+  await login(page, 'english');
+  await ensurePin(page);
+  const lessonId = await startLesson(page);
+  const ctx = await browser.newContext(BOARD);
+  try {
+    await classTheme(browser, 'football');
+    const d = await openBoard(ctx);
+    const command = async (type: string, args: Record<string, unknown> = {}) => {
+      const res = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type, contextId, lessonId,
+        payload: { contextId, lessonId, ...args } }] });
+      expect(res.body.results[0].ok).toBe(true);
+    };
+    await command('lesson.timer.set', { durationMs: 1000 });
+    await command('lesson.timer.start');
+    await expect(d.locator('.cc-timer[data-finished]')).toBeVisible({ timeout: 20_000 });
+    const scroller = d.locator('[data-box="core.students"] .cc-lesson-box__body');
+    // Card fit can leave spare pixels. Introduce just one pixel of overflow in that case;
+    // a whole synthetic extra page would let every row sweep through almost the entire port.
+    await scroller.evaluate((el) => {
+      if (el.scrollHeight > el.clientHeight) return;
+      (el as HTMLElement).style.position = 'relative';
+      const tail = document.createElement('div');
+      tail.style.cssText = `position:absolute;pointer-events:none;left:0;top:${el.clientHeight}px;width:1px;height:1px`;
+      el.append(tail);
+    });
+    await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight),
+      { message: 'the finished timer case has a genuinely overflowing roster' }).toBeGreaterThan(0);
+    expect(await scroller.locator('.cc-students-box__head').evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
+    await scroller.evaluate((el) => { el.scrollTop = 1; });
+    await expect.poll(() => d.locator('.cc-ambient__sprite').evaluateAll((sprites) =>
+      sprites.some((s) => Number(getComputedStyle(s).opacity) >= 0.6 && Boolean(s.querySelector('img')?.naturalWidth))),
+    { timeout: 12_000 }).toBe(true);
+  } finally {
+    await ctx.close();
+    await classTheme(browser, THEME);
+    await endActiveLessons(page);
+  }
+});
 
 test('S61: Simple look keeps both scrim fades without moving pictures (THM-7, THM-8)', async ({ page, browser }) => {
   await login(page, 'english');

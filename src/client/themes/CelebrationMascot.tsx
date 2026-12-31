@@ -75,15 +75,24 @@ export function useWarmCelebrationPair(enabled: boolean) {
     let stopped = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let cancelIdle: (() => void) | undefined;
-    const schedule = (retried: boolean) => {
+    // Once the timed retry is exhausted, give this pair one more idle attempt on reconnect.
+    const online = () => schedule(true, false);
+    const schedule = (retried: boolean, listen = true) => {
       cancelIdle = whenIdle(() => {
         void warmPair([a, b])?.then((pair) => {
-          if (!pair && !stopped && !retried) retry = setTimeout(() => schedule(true), 15_000);
+          if (pair || stopped) return;
+          if (!retried) retry = setTimeout(() => schedule(true), 15_000);
+          else if (listen) window.addEventListener('online', online, { once: true });
         });
       });
     };
     schedule(false);
-    return () => { stopped = true; cancelIdle?.(); clearTimeout(retry); };
+    return () => {
+      stopped = true;
+      cancelIdle?.();
+      clearTimeout(retry);
+      window.removeEventListener('online', online);
+    };
   }, [a, b]);
   return poses !== null;
 }

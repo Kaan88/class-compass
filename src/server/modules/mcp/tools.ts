@@ -34,7 +34,7 @@ import { executeCommand } from '../../lib/commands.ts';
 import { newId } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
 import { translate, type Locale } from '../../lib/i18n.ts';
-import { publicTheme } from '../themes/service.ts';
+import { publishedThemeForExport } from '../themes/service.ts';
 import { readExample } from './resources.ts';
 import { callEndpoint, handTool, type HandTool, type ToolEnv } from './toolkit.ts';
 
@@ -277,9 +277,9 @@ const exportTheme = handTool({
     const note = 'An imported theme: give the copy a new key and names before import_theme_draft.';
     // The assistant chat (ctx.mcp null) offers an administrator every administrator scope (D-196).
     const admin = env.ctx.user?.role === 'admin' && (env.ctx.mcp ? env.ctx.mcp.scopes.includes('themes:write') : true);
-    const source = admin ? (await callEndpoint(env, T.getCustomTheme, { key: input.key })).package : publicTheme(env.ctx, { key: input.key }).body;
+    const source = admin ? (await callEndpoint(env, T.getCustomTheme, { key: input.key })).package : publishedThemeForExport(env.ctx, input.key);
     // S59 boundaries: the text-only tools export a recolour, not draft or uploaded picture references.
-    const { assetHashes: _hashes, revision: _revision, ambient: _ambient, illustrationMascots: _mascots, artPalette: _palette, stickerRim: _rim, ...pkg } = source as T.PackageDto;
+    const { assetHashes: _hashes, revision: _revision, illustrationMascots: _mascots, artPalette: _palette, stickerRim: _rim, ...pkg } = source as T.PackageDto;
     for (const field of BUNDLE_ONLY_FIELDS) delete pkg[field];
     return { package: pkg, note };
   },

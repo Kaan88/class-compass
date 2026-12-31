@@ -311,9 +311,9 @@ describe('loading the imported theme a screen shows (review fix)', () => {
     const calls: Array<string | null> = [];
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
       const sent = (init.headers as Record<string, string>)['if-none-match'] ?? null;
-      if (url === '/api/themes/custom/harbour') calls.push(sent);
+      if (url === '/api/themes/custom/harbour?pair=1') calls.push(sent);
       const etag = `"harbour-${version}"`;
-      if (status === 404 || url !== '/api/themes/custom/harbour') return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Theme not found' } }), { status: 404 });
+      if (status === 404 || url !== '/api/themes/custom/harbour?pair=1') return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Theme not found' } }), { status: 404 });
       if (sent === etag) return new Response(null, { status: 304 });
       const p = harbour();
       p.name.en = version === 1 ? 'Harbour' : 'Deep harbour';

@@ -96,6 +96,15 @@ describe('mascot warm-up', () => {
     expect(idle).toHaveLength(2);
     await act(async () => { idle[1]!(); });
     expect(decode).toHaveBeenCalledTimes(4);
+    // No busy retry while offline even after a long outage; a reconnect schedules one idle decode.
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(idle).toHaveLength(2);
+    act(() => void window.dispatchEvent(new Event('online')));
+    expect(idle).toHaveLength(3);
+    await act(async () => { idle[2]!(); });
+    expect(decode).toHaveBeenCalledTimes(6);
+    act(() => void window.dispatchEvent(new Event('online')));
+    expect(idle).toHaveLength(3);
     view.unmount();
     expect(vi.getTimerCount()).toBe(0);
   });

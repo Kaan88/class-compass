@@ -444,6 +444,21 @@ describe('theme engine fields over MCP (S17a, D-166)', () => {
   });
 });
 
+it('S61 a teacher exports and validates an enabled look with its chosen floating moves (THM-7)', async () => {
+  const ambient = { density: 'many', moves: ['spin', 'rise'] };
+  const pkg = { ...example('harbour'), key: 'mcp-floating-harbour', ambient };
+  await ok(school.admin.post('/api/admin/themes', { source: JSON.stringify(pkg) }));
+  await ok(school.admin.post(`/api/admin/themes/${pkg.key}/enable`, {}));
+  for (const client of [teacher, admin]) {
+    const result = await client.call('export_theme', { key: pkg.key });
+    expect(result.isError, result.text).toBe(false);
+    expect(result.data.package).not.toHaveProperty('idleCelebrationPair');
+    expect(result.data.package.ambient).toEqual(ambient);
+    const checked = await client.call('validate_theme', { package: { ...result.data.package, key: 'mcp-floats-copy' } });
+    expect(checked.data.report.ok, checked.text).toBe(true);
+  }
+});
+
 describe('custom sounds over MCP (S58a, THM-7)', () => {
   /** What a package really plays, as the client and the validator build it. */
   const resolved = (pkg: any) => {

@@ -88,7 +88,7 @@ async function intoFreshInstallation(file: string, how: 'page' | 'mcp') {
     }
     const { key } = JSON.parse(file) as { key: string };
     await ok(school.admin.post(`/api/admin/themes/${key}/enable`, {}));
-    return await ok(school.teacherA.get(`/api/themes/custom/${key}`));
+    return await ok(school.teacherA.get(`/api/themes/custom/${key}?pair=1`));
   } finally {
     await fresh.app.close();
   }

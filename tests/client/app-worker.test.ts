@@ -16,7 +16,7 @@ const req = (path: string, mode = 'cors', method = 'GET') => ({ url: `${ORIGIN}$
 
 describe('caching rules (D-190)', () => {
   it('never answers an API request, in any mode or method', () => {
-    for (const p of ['/api/auth/me', '/api/classroom/layout?contextId=x', '/api/lessons/state', '/api/files/abc', '/api/avatars/pictures/1', '/api']) {
+    for (const p of ['/api/auth/me', '/api/classroom/layout?contextId=x', '/api/lessons/state', '/api/files/abc', '/api/avatars/pictures/1', '/api/themes/custom/harbour', '/api/themes/custom/harbour?pair=1', '/api/themes/available?motion=1', '/api']) {
       expect(classifyRequest(req(p), ORIGIN), p).toBe('pass');
       expect(classifyRequest(req(p, 'navigate'), ORIGIN), p).toBe('pass');
       expect(classifyRequest(req(p, 'cors', 'POST'), ORIGIN), p).toBe('pass');

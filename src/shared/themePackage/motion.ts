@@ -31,8 +31,8 @@ export const CELEBRATION_BEATS = {
   doubleJump: beat([[16, 0, 0, 0, 1.04, 0.91], [26, 0, -4, 0, 1, 1], [45, 0, -20, 0, 1, 1],
     [64, 0, 0, 0, 1, 1], [74, 0, 0, 0, 1.04, 0.92], [89, 0, 0, 0, 1, 1]]),
   // A grounded lean, a step across, then a lean over the other foot; never mirror the art.
-  dance: beat([[22, -7, 0, 6, 1, 0.97], [36, -3, -3, 3, 1, 1], [53, 7, -3, -6, 1, 1],
-    [64, 7, 0, -6, 1, 0.96], [82, 4, 0, -3, 1, 1]]),
+  dance: beat([[22, -9, 0, 5, 1, 0.97], [36, -3, -3, 3, 1, 1], [53, 9, -3, -5, 1, 1],
+    [64, 9, 0, -5, 1, 0.96], [82, 4, 0, -3, 1, 1]]),
   // A quick shoulder wiggle, two unequal accents, always on the floor.
   wiggle: beat([[13, -1.5, 0, 5, 1, 0.94], [31, 1.5, 0, -8, 1, 1], [53, -1, 0, 7, 1, 0.96],
     [73, 1.5, 0, -6, 1, 1], [88, 0, 0, 2, 1, 0.99]]),

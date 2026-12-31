@@ -16,7 +16,7 @@
  * Anything can call `celebrate()`; the layer is mounted once in the root layout.
  */
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { BEAT_AMPLITUDES, BEAT_ROOMS, burstSpots, fitMoment, fitPlace, freeSpots, GROUP_GAP, intersects, mascotSideMargin, MASCOT_ROOM, scaleMascotRoom, type BurstSpot, type MeasureWords, type Placement, type Rect, type Size, type WordsStyle } from '../../domain/themePlacement.ts';
+import { BEAT_ROOMS, burstSpots, fitMoment, fitPlace, freeSpots, GROUP_GAP, intersects, mascotSideMargin, MASCOT_ROOM, pickBeatPlace, scaleMascotRoom, type BurstSpot, type MascotRoom, type MeasureWords, type Placement, type Rect, type Size, type WordsStyle } from '../../domain/themePlacement.ts';
 import { celebrationBeat } from '../../shared/themePackage/motion.ts';
 import { audienceNow, onAudienceChange } from '../lib/audience.ts';
 import { getDisplay, soundsAllowed, useDisplay } from '../lib/display.ts';
@@ -65,6 +65,7 @@ interface Plan extends WordsStyle {
   mascot: number;
   /** The motion and its reserved room always use the same factor. */
   amplitude?: number;
+  hop?: true;
   /** When this turn ends, in ms after its start. */
   ms: number;
 }
@@ -127,7 +128,9 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
   const preferredRoom = requestedBeat ? BEAT_ROOMS[requestedBeat] : MASCOT_ROOM;
   const amplitude = plan?.amplitude ?? 1;
   const beat = requestedBeat;
-  const mascotRoom = useMemo(() => amplitude === 1 ? preferredRoom : scaleMascotRoom(preferredRoom, amplitude), [preferredRoom, amplitude]);
+  const hop = plan?.hop;
+  const mascotRoom = useMemo(() => hop ? MASCOT_ROOM : amplitude === 1 ? preferredRoom : scaleMascotRoom(preferredRoom, amplitude),
+    [preferredRoom, amplitude, hop]);
   const message = turn.message ?? t('celebration.wellDone');
 
   useLayoutEffect(() => {
@@ -146,21 +149,16 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
       const seen = clock.current.first === null ? 0 : performance.now() - clock.current.first;
       const meter = wordsMeter(banner);
-      const fit = (mascotRoom: typeof MASCOT_ROOM | ReturnType<typeof scaleMascotRoom>) => fitPlace({
+      const fit = (mascotRoom: MascotRoom) => fitPlace({
         region, solids, font: 1.5 * rem, minFont: 1.2 * rem, lineWidths: [22 * rem, 40 * rem],
         measure: meter.measure, mascot: hasMascot, mascotRoom,
       });
-      let factor = 1;
-      let placed = dark.current ? null : fit(preferredRoom);
-      if (!placed && !dark.current && requestedBeat && hasMascot) {
-        for (const smaller of BEAT_AMPLITUDES.slice(1)) {
-          placed = fit(scaleMascotRoom(preferredRoom, smaller));
-          if (placed) { factor = smaller; break; }
-        }
-      }
+      const choice = dark.current ? null : pickBeatPlace(fit, requestedBeat && hasMascot ? preferredRoom : undefined);
       let next: Plan;
-      if (placed) next = { ...placed, mascot: placed.place.mascot, amplitude: factor, ms: CELEBRATION_MS };
-      else if (now?.plan.place && !rest && seen >= MOMENT_MS) {
+      if (choice) {
+        const { placed, amplitude, hop } = choice;
+        next = { ...placed, mascot: placed.place.mascot, amplitude, hop, ms: CELEBRATION_MS };
+      } else if (now?.plan.place && !rest && seen >= MOMENT_MS) {
         // Its place is gone, and it was there as long as a moment is: it ends, the screen does not get dark for it.
         next = { ...now.plan, ms: 0 };
       } else {
@@ -286,7 +284,7 @@ function PictureCelebration({ queue, turn, gone, mode, rest = false, preview = f
             beat ?
               <BeatingMascot key={`${turn.id}:${portrait}:${moment}`} def={def} src={portrait} size={plan.mascot}
                 amplitude={amplitude} hopLift={Math.min(8, mascotRoom.top * 100)}
-                poses={allowPair ? celebrationPoses(def, level) : null}
+                poses={allowPair && !hop ? celebrationPoses(def, level) : null}
                 available={(moment ? MOMENT_MS : CELEBRATION_MS) - FADE_OUT_MS} moment={moment} /> :
               <Mascot key={`${turn.id}:${portrait}:${moment}`} pose="celebrate" size={plan.mascot} motion={moving ? 'celebrate' : undefined} />
           ) : null}

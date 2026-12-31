@@ -94,49 +94,59 @@ export function watchAmbientLayout(layer: HTMLElement, update: (geometry: Ambien
       return s;
     };
     const solids: Rect[] = [], guards: Rect[] = [];
-    const ports = new Set<Element>();
     const root = document.scrollingElement;
     const rootX = root ? Math.max(0, root.scrollWidth - root.clientWidth) : 0;
     const rootY = root ? Math.max(0, root.scrollHeight - root.clientHeight) : 0;
+    const normalScroll = (css: CSSStyleDeclaration) => css.direction !== 'rtl' && !css.flexDirection.endsWith('-reverse') &&
+      !/vertical|sideways/u.test(css.writingMode);
     for (const el of elements) {
       if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true })) continue;
       const r = rect(el);
       if (r.w <= 1 || r.h <= 1) continue;
-      solids.push(r);
-      let envelope = r;
+      let visible = r, envelope = r;
       let fixed = false;
-      let sticky = false;
       // Reserve positions that can be reached even by programmatic scroll between two samples.
       // A scrollport with only a few pixels of overflow does not make the whole board solid.
       for (let parent: Element | null = el; parent && parent !== root; parent = parent.parentElement) {
         if (parent === scope) { fixed = true; break; }
         const css = style(parent);
         if (css.position === 'fixed') { fixed = true; break; }
-        sticky ||= css.position === 'sticky';
         if (parent === el) continue;
         const x = /auto|scroll|hidden/u.test(css.overflowX) ? Math.max(0, parent.scrollWidth - parent.clientWidth) : 0;
         const y = /auto|scroll|hidden/u.test(css.overflowY) ? Math.max(0, parent.scrollHeight - parent.clientHeight) : 0;
         if (!x && !y) continue;
-        if (!sticky && x <= SPRITE_CLEAR && y <= SPRITE_CLEAR && css.direction !== 'rtl' &&
-            !css.flexDirection.endsWith('-reverse') && !/vertical|sideways/u.test(css.writingMode)) {
-          // Reserve the complete reachable extent along each scrollable axis, not a speed estimate.
-          envelope = {
-            x: envelope.x + (x ? parent.scrollLeft - x : 0),
-            y: envelope.y + (y ? parent.scrollTop - y : 0), w: envelope.w + x, h: envelope.h + y,
-          };
+        const port = rect(parent);
+        const clip = (box: Rect): Rect => {
+          const left = Math.max(box.x, port.x), top = Math.max(box.y, port.y);
+          return { x: left, y: top,
+            w: Math.max(0, Math.min(box.x + box.w, port.x + port.w) - left),
+            h: Math.max(0, Math.min(box.y + box.h, port.y + port.h) - top) };
+        };
+        // The port's border box is a conservative outer clip. Sticky offsets in a normal
+        // scroll flow cannot move further than the available scroll, even when already pinned.
+        visible = clip(visible);
+        if (normalScroll(css)) {
+          const sx = Math.max(0, Math.min(x, parent.scrollLeft));
+          const sy = Math.max(0, Math.min(y, parent.scrollTop));
+          envelope = envelope.w > 0 && envelope.h > 0 ? clip({
+            x: envelope.x + sx - x, y: envelope.y + sy - y, w: envelope.w + x, h: envelope.h + y,
+          }) : envelope;
         } else {
-          if (ports.has(parent)) { envelope = { x: 0, y: 0, w: 0, h: 0 }; fixed = true; break; }
-          ports.add(parent);
-          envelope = rect(parent);
+          // Non-standard scroll origins need a conservative port reservation.
+          envelope = port;
         }
       }
-      if (!fixed && root && (rootX || rootY)) {
-        envelope = { x: sticky && rootX ? 0 : envelope.x + root.scrollLeft - rootX,
-          y: sticky && rootY ? 0 : envelope.y + root.scrollTop - rootY,
-          w: sticky && rootX ? layer.clientWidth : envelope.w + rootX,
-          h: sticky && rootY ? layer.clientHeight : envelope.h + rootY };
+      if (visible.w > 0 && visible.h > 0) solids.push(visible);
+      if (!fixed && root && envelope.w > 0 && envelope.h > 0 && (rootX || rootY)) {
+        const normal = normalScroll(style(root));
+        const sx = Math.max(0, Math.min(rootX, root.scrollLeft));
+        const sy = Math.max(0, Math.min(rootY, root.scrollTop));
+        envelope = { x: !normal && rootX ? 0 : envelope.x + sx - rootX,
+          y: !normal && rootY ? 0 : envelope.y + sy - rootY,
+          w: !normal && rootX ? layer.clientWidth : envelope.w + rootX,
+          h: !normal && rootY ? layer.clientHeight : envelope.h + rootY };
       }
-      if (envelope !== r && envelope.w > 0) guards.push(envelope);
+      if (envelope !== r && envelope.w > 0 && envelope.h > 0) guards.push(envelope);
       const motion = sweeps.filter((a) => a.target.contains(el));
       if (motion.length) {
         let sweep = { left: 0, right: 0, up: 0, down: 0 };
@@ -153,8 +163,9 @@ export function watchAmbientLayout(layer: HTMLElement, update: (geometry: Ambien
           sweep.down += bounds.down;
         }
         const pad = SPRITE_CLEAR;
-        guards.push({ x: r.x + sweep.left - pad, y: r.y + sweep.up - pad,
-          w: r.w + sweep.right - sweep.left + 2 * pad, h: r.h + sweep.down - sweep.up + 2 * pad });
+        const reach = envelope.w > 0 && envelope.h > 0 ? envelope : r;
+        guards.push({ x: reach.x + sweep.left - pad, y: reach.y + sweep.up - pad,
+          w: reach.w + sweep.right - sweep.left + 2 * pad, h: reach.h + sweep.down - sweep.up + 2 * pad });
       }
     }
     update({ solids, guards });

@@ -519,14 +519,14 @@ both wings spread and the body in the middle. The build's generated picture for 
 (zero-based). Automatic flap is saved on that file, not on the slot; replacing the file loses its automatic flap.
 A named move chosen in `moves` overrides the file setting. Density is a cap, not a promise: two, three or four
 on a wide classroom display, one, one or two on phones, one, two or three in a preview. The classroom sample
-reserves room for the motion preview. Travel uses clear strips at speeds suited to each move. Hover moves stay
+reserves room for the motion preview. Eligible rooms are drawn by usable area before choosing the route, so the longest strip does not win every time. Travel uses speeds suited to each move. Hover moves stay
 local. Sprites are normally 36–80 px on wide screens (at most 48 px on phones). Only if no regular flight fits an empty
-wide board can one sprite be as small as 32 px, with the same clearance. No sprite is drawn if it cannot fit.
+wide board can one sprite be as small as 32 px, with the same clearance. That sprite can use the full safe span at an edge if it meets the move's minimum travel. No sprite is drawn if it cannot fit.
 
 For a class celebration, choose `doubleJump` for height, `dance` for a step and lean, or `wiggle` for an
 on-the-spot sway. Each ends back on the ground, with two beats in a placed celebration and one in the
-shorter full-screen moment. If the full move cannot fit, the app tries the same move at 85%, 70%, 55% and 40%,
-scaling the reserved space too. Matching decoded `mascot.cheer` and `mascot.celebrate` take turns without blinking.
+shorter full-screen moment. Try the largest fitting move from 100%, 85%, 70%, 55%, 40% and 35%,
+scaling the reserved space too. If even the smallest move does not fit, keep the one-picture hop in a free place if it fits before considering a moment. Matching decoded `mascot.cheer` and `mascot.celebrate` take turns without blinking.
 A missing, mixed or unready pair gets a one-picture hop. Below Full, including for older presets, the pictures
 are still. The scrim still fades unless reduced motion is selected.
 
@@ -534,7 +534,7 @@ The student page and hall board may warm the pair only after the first view, whi
 budgeted at build time. For an imported theme, the public manifest's server-computed `idleCelebrationPair` is
 true only if a matching pair and all present student-home pictures have known sizes for the published revision,
 are within their slot limits, and together fit the 200 KB budget. It is not a package setting. If a size is
-unknown, the flag is false. The server does not change the saved package.
+unknown, the flag is false. The flag is only sent on the opt-in display request (`?pair=1`), not in exports. Previous-release clients still get a readable display package; the server does not change the saved package or remove density and moves from exports.
 
 **Fields of older packages** (`art`, `scene`, `frame`, legacy drawing presets under `ambient`, `mascotName`, `sets.mascotFrom`, `decoOpacity`) are
 left out with a warning and never stored. A base that is not one of the six is the error `BASE_REMOVED`.

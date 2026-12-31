@@ -852,6 +852,54 @@ describe('watching the page (S56c, D-326)', () => {
     } finally { stop(); }
   });
 
+  it.each([1, 86, 172])('S61 a sticky heading and its cards reserve only their clipped reach (%i px overflow)', (over) => {
+    const doubleText = over === 172;
+    const head = doubleText ? 80 : 40;
+    const y = 420 + head, height = doubleText ? 112 : 56;
+    const top = Math.max(420, y - over);
+    const view = render(<><div data-testid="probe-layer" />
+      <div data-testid="port" data-rect="16 420 1504 207" style={{ overflowY: 'auto' }}>
+        <div data-cc-solid="" style={{ position: 'sticky', top: 0 }} data-rect={`16 420 1504 ${head}`} />
+        <Box at={`16 ${y} 148 ${height}`} />
+      </div></>);
+    const port = view.getByTestId('port');
+    Object.defineProperties(port, { scrollHeight: { value: 207 + over }, clientHeight: { value: 207 } });
+    const update = vi.fn();
+    const stop = watchAmbientLayout(view.getByTestId('probe-layer'), update);
+    try {
+      const { solids, guards } = update.mock.lastCall![0];
+      expect(guards).toEqual([
+        { x: 16, y: 420, w: 1504, h: head },
+        { x: 16, y: top, w: 148, h: y + height - top },
+      ]);
+      const plans = flightPlanner.fillFlights({ region: REGION, solids: [...solids, ...guards], pictures: [{ move: 'bob' }],
+        density: 'normal', contained: false, active: [], nextId: 0, random: () => 0.5 });
+      expect(plans.length).toBeGreaterThan(0);
+      expect(plans.every((f) => flightPlanner.flightIsClear(f, REGION, [...solids, ...guards]))).toBe(true);
+    } finally { stop(); }
+  });
+
+  it('S61 a sticky root solid with one pixel of scroll does not take a whole column', () => {
+    const root = document.documentElement;
+    const original = Object.getOwnPropertyDescriptor(document, 'scrollingElement');
+    Object.defineProperty(document, 'scrollingElement', { configurable: true, value: root });
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(REGION.h + 1);
+    const view = render(<><div data-testid="probe-layer" />
+      <div data-cc-solid="" style={{ position: 'sticky', top: 0 }} data-rect="16 20 200 40" /></>);
+    const update = vi.fn();
+    const stop = watchAmbientLayout(view.getByTestId('probe-layer'), update);
+    try {
+      expect(update).toHaveBeenLastCalledWith({
+        solids: [{ x: 16, y: 20, w: 200, h: 40 }],
+        guards: [{ x: 16, y: 19, w: 200, h: 41 }],
+      });
+    } finally {
+      stop();
+      if (original) Object.defineProperty(document, 'scrollingElement', original);
+      else Reflect.deleteProperty(document, 'scrollingElement');
+    }
+  });
+
   it('S61 ignores bounded interaction changes but measures an unbounded move immediately (THM-8)', async () => {
     const view = render(<><div data-testid="probe-layer" /><Box at="50 100 40 40" /></>);
     const layer = view.getByTestId('probe-layer');

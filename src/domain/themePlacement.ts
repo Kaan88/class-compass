@@ -78,10 +78,31 @@ export const BEAT_ROOMS = {
   dance: { ...MASCOT_ROOM, side: 0.19 },
   wiggle: { ...MASCOT_ROOM, side: 0.17 },
 } as const satisfies Record<string, MascotRoom>;
-export const BEAT_AMPLITUDES = [1, 0.85, 0.7, 0.55, 0.4] as const;
+export const BEAT_AMPLITUDES = [1, 0.85, 0.7, 0.55, 0.4, 0.35] as const;
 export function scaleMascotRoom(room: MascotRoom, amplitude: number): MascotRoom {
   return { top: room.top * amplitude, side: room.side * amplitude, bottom: room.bottom * amplitude };
 }
+/** No larger beat can fit if the smallest cannot. Preserve the old hop's space before using a moment. */
+export function pickBeatPlace<T>(fit: (room: MascotRoom) => T | null, room?: MascotRoom): { placed: T; amplitude: number; hop?: true } | null {
+  if (!room) {
+    const placed = fit(MASCOT_ROOM);
+    return placed ? { placed, amplitude: 1 } : null;
+  }
+  const smallest = BEAT_AMPLITUDES.at(-1)!;
+  const first = scaleMascotRoom(room, smallest);
+  const compact = fit(first);
+  if (!compact) {
+    if (first.top <= MASCOT_ROOM.top && first.side <= MASCOT_ROOM.side && first.bottom <= MASCOT_ROOM.bottom) return null;
+    const placed = fit(MASCOT_ROOM);
+    return placed ? { placed, amplitude: 1, hop: true } : null;
+  }
+  for (const amplitude of BEAT_AMPLITUDES.slice(0, -1)) {
+    const placed = fit(scaleMascotRoom(room, amplitude));
+    if (placed) return { placed, amplitude };
+  }
+  return { placed: compact, amplitude: smallest };
+}
+
 export const mascotSideMargin = (size: number, side: boolean, room: MascotRoom) => side ? size * room.side : 0;
 /** Between the mascot and its banner. */
 export const GROUP_GAP = 12;

@@ -426,6 +426,8 @@ on builds before the floats update, not on builds that already have the new floa
 restore the pre-upgrade backup with the old image when saved packages use fields that image cannot read.
 Packages without per-event mutes need no conversion and do not acquire the field automatically.
 
+**S61 picture motion and rollback.** A bundle saved with automatic wing motion stores `autoMove` on the file reference. An older server can refuse to import that `.cctheme`; if pointed at a newer database, the older app can fall back to the default theme for packages with this field or with newer motion choices. Keep the matching backup and old exports for rollback. Updating the server while a previous-release screen is open is different: the unversioned display responses still carry the older motion shape.
+
 **Rolling back before migration 0061 without restoring the database (teacher themes).** Older code ignores
 the return note. It can show sent-back themes as waiting again and let an administrator publish them.
 Earlier S61 builds treat teachers’ builds as the administrators’ own. Older code also has no My themes page
