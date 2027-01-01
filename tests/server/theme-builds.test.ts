@@ -848,6 +848,22 @@ describe('S61 theme build server', () => {
     }
   });
 
+  it('THM-10 D-373: ignores a legacy texture note even when it has since become a guarded name', async () => {
+    const b = await create();
+    const note = 'Mivolla Maplemere';
+    await ok(s.admin.patch(pic(b.id, 'texture'), { note }));
+    await addStudent(s.teacherA, s.c3a.id, { fullName: note });
+    const edited = await get(b.id);
+    const quote = picture(edited, 'texture').prompt;
+    expect(quote).toContain('plain near-white paper or fabric grain');
+    expect(quote).not.toContain(note);
+    await ok(make(edited, ['texture']));
+    expect(picture(await complete(b.id), 'texture')).toMatchObject({ state: 'ready', attempts: 1 });
+    expect(jobs(b.id)[0]?.promptWords?.join(' ')).not.toContain(note);
+    expect(posted()).toHaveLength(1);
+    expect(posted()[0]?.body?.prompt).toBe(quote);
+  });
+
   it.each([408, 500, 504, 524])('keeps a sent HTTP %s picture counted as uncertain', async (status) => {
     const b = await create(), before = totalUsage();
     fake.override = (r, res) => {

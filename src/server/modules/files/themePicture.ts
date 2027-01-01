@@ -55,7 +55,8 @@ export function tileEdgesMatch(pixels: Buffer, width: number, height: number) {
   return total / ((width + height) * 3) <= 3;
 }
 
-// A simple WebP has only its image chunk: no profiles, metadata, animation or trailing data to retain.
+// Check the container only: no profiles, metadata, animation or bytes after the image chunk.
+// The decoder does not report how many bytes it used inside that chunk.
 function simpleWebp(source: Buffer) {
   if (source.length < 20 || source.toString('latin1', 0, 4) !== 'RIFF' || source.toString('latin1', 8, 12) !== 'WEBP' ||
     !['VP8 ', 'VP8L'].includes(source.toString('latin1', 12, 16))) return false;
@@ -63,7 +64,7 @@ function simpleWebp(source: Buffer) {
   return source.readUInt32LE(4) + 8 === source.length && 20 + size + size % 2 === source.length;
 }
 
-/** Decode and check bounded still WebP. Keep seam-safe, metadata-free tiles intact across servers. */
+/** Decode and check bounded still WebP. Keep seam-safe tiles without extra chunks intact across servers. */
 export async function encodeThemePicture(slot: PictureSlot, source: Buffer, knownBytes: boolean, ground?: { base: string; opacity: number }, rim = false) {
   const spec: SlotSpec = SLOTS[slot];
   const input = sharp(source, { limitInputPixels: spec.size.w * spec.size.h + 800 * 560, failOn: 'warning' });

@@ -75,6 +75,24 @@ describe('S62 theme-build tools (THM-10, THM-11)', () => {
     expect((await admin.call('theme_build_make', { id: BUILD_ID, group: 'mascot-first' })).text).toContain('PICTURE_CONFIRMATION_REQUIRED');
   });
 
+  it('D-373: refuses extra words for the plain card texture without changing it', async () => {
+    const source = { ...example('harbour'), key: 'plain-card-grain' };
+    const build = await ok(school.admin.post('/api/admin/theme-builds', { source: JSON.stringify(source), texts: BUILD_TEXTS }));
+    const args = { id: build.id, picture: 'texture', note: 'linen weave', choice: 'none' };
+    const assistant = assistantTools('admin').find((tool) => tool.name === 'theme_build_change')!;
+    expect(assistant.input.safeParse(args).error?.issues).toContainEqual(expect.objectContaining({
+      path: ['note'], message: 'This picture does not take extra words.',
+    }));
+    const result = await admin.call('theme_build_change', args);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('This picture does not take extra words.');
+    const url = `/api/admin/theme-builds/${build.id}`;
+    expect((await ok(school.admin.get(url))).version).toBe(build.version);
+    const choice = await admin.call('theme_build_change', { id: build.id, picture: 'texture', choice: 'none' });
+    expect(choice.isError, choice.text).toBe(false);
+    expect((await ok(school.admin.get(url))).pictures).toContainEqual(expect.objectContaining({ id: 'texture', note: '', choice: 'none', attempts: 0 }));
+  });
+
   it('THM-15: an administrator token reads only the look and quotes its version to edit it without buying pictures', async () => {
     const source = {
       ...example('harbour'), key: 'mcp-build-look', patternOpacity: 0, ambient: { behaviour: 'rise' },

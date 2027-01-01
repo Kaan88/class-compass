@@ -539,19 +539,20 @@ export function queueBuildPictures(ctx: RequestContext, input: In<typeof C.makeB
         ctx.db.insert(themeBuildJobs).values({ ...common, state: 'skipped' }).run();
         continue;
       }
-      const { note, uploadedAfterSeq } = pictures.get(picture)!;
-      guard([note], true);
+      const { note: storedNote, uploadedAfterSeq } = pictures.get(picture)!;
+      const note = C.pictureTakesExtraWords(picture) ? storedNote : undefined;
+      if (note !== undefined) guard([note], true);
       const latestPaid = ctx.db.select().from(themeBuildJobs).where(and(
         eq(themeBuildJobs.buildId, build.id), eq(themeBuildJobs.picture, picture),
         eq(themeBuildJobs.refunded, false), sql`${themeBuildJobs.reservedDay} is not null`,
       )).orderBy(desc(themeBuildJobs.seq)).get();
       const reference = plannedReference(ctx, build.id, picture, pictures, active, supportsReference);
-      const { prompt, words: composedWords } = buildPrompt(picture, build.packageJson, build.textsJson, note, {
+      const { prompt, words: composedWords } = buildPrompt(picture, build.packageJson, build.textsJson, note ?? '', {
         reference: hasReference(reference), cutOff: wasCutOff(latestPaid, uploadedAfterSeq),
       });
       guard(composedWords);
       const { seq } = ctx.db.insert(themeBuildJobs).values({
-        ...common, ...reference, state: 'queued', prompt, promptWords: [...words, note, ...composedWords], connectionId: ready.row.id, model: ready.model, makerIdentity: identityOf(ready.row),
+        ...common, ...reference, state: 'queued', prompt, promptWords: [...words, ...(note === undefined ? [] : [note]), ...composedWords], connectionId: ready.row.id, model: ready.model, makerIdentity: identityOf(ready.row),
       }).returning({ seq: themeBuildJobs.seq }).get();
       active.set(picture, seq);
       const { refusedFile } = pictures.get(picture)!;

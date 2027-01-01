@@ -307,6 +307,27 @@ export async function softenTileWrap(image: Sharp, size: Size) {
   return sharp(pixels, { raw: { width: size.w, height: size.h, channels: 3 } });
 }
 
+/** The tile's ground is its most frequent exact RGB colour, before any extra blur. */
+export function tileGround(pixels: Buffer): [number, number, number] {
+  const counts = new Map<number, number>();
+  let mode = 0, highest = 0;
+  for (let p = 0; p < pixels.length; p += 3) {
+    const rgb = (pixels[p]! << 16) | (pixels[p + 1]! << 8) | pixels[p + 2]!;
+    const count = (counts.get(rgb) ?? 0) + 1;
+    counts.set(rgb, count);
+    if (count > highest) { mode = rgb; highest = count; }
+  }
+  return [mode >> 16, (mode >> 8) & 255, mode & 255];
+}
+
+/** Keep the ground in the palette, even when it is between two ordinary quantization steps. */
+export function reduceTileColours(pixels: Buffer, ground: readonly [number, number, number], step: number) {
+  return pixels.map((channel, p) => {
+    const anchor = ground[p % 3]!;
+    return Math.max(0, Math.min(255, anchor + Math.round((channel - anchor) / step) * step));
+  });
+}
+
 /** Refit wrap pixels after simplifying the tile, then use a lossless encode.
  * Progressively smaller colour fields keep the design even when fine noise won't fit. */
 export async function simplifyTile(image: Sharp, size: Size, detail: number) {

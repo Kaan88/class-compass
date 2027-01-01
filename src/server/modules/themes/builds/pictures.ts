@@ -12,7 +12,7 @@ import { buildPictureMinimum, isPictureSlot, SLOTS } from '../../../../shared/th
 import type { PictureSlot } from '../../../../shared/themePackage/slots.ts';
 import { encodeThemePicture, ThemePictureFault } from '../../files/themePicture.ts';
 import type { ImageRequest } from '../../aiConnections/adapters/types.ts';
-import { fitCutout, makeTile, seamsMatch, makeBand, stripCrop, simplifyTile, softenTileWrap } from './picturePixels.ts';
+import { fitCutout, makeTile, seamsMatch, makeBand, stripCrop, simplifyTile, softenTileWrap, tileGround, reduceTileColours } from './picturePixels.ts';
 
 export interface BuildPrompt {
   prompt: string;
@@ -114,7 +114,7 @@ function motifWords(setting: string) {
 }
 
 // The supplied fields can also contain “Palette:”. Require the fixed text after the app’s palette.
-const promptPalette = /\bPalette: #[0-9a-f]{6}(?:, #[0-9a-f]{6})*\.(?: Use #[0-9a-f]{6} as the flat ground colour\.)?(?= (?:Extra art direction:|Use the setting only as inspiration|Draw it much smaller this time:|Use real transparency|No text, letters))/giu;
+const promptPalette = /\bPalette: #[0-9a-f]{6}(?:, #[0-9a-f]{6})*\.(?: Use #[0-9a-f]{6} as the flat ground colour\.)?(?= (?:Extra art direction:|Use the setting only as inspiration|Draw it much smaller this time:|Use real transparency|Isolate on a transparent background|No text, letters))/giu;
 
 function beforeExtraWords(prompt: string, palette: RegExpExecArray) {
   return prompt.startsWith(' Extra art direction:', palette.index + palette[0].length);
@@ -246,13 +246,14 @@ async function encode(slot: PictureSlot, image: Sharp): Promise<Buffer> {
   // Leave headroom for the stored encoder and for the sets: even the slot ceilings together
   // are below the critical, student home and whole-theme budgets.
   const target = Math.floor(spec.maxBytes * 0.8);
-  // Try narrow edge repair and modest blur before reducing the whole design's resolution.
+  // Try the sharpest tile first, then stronger blur with narrow edge repair before changing colours.
   // Broad cross-fades can leave a second copy of a motif at the wrap.
-  let repairedWrap: Sharp | undefined;
-  for (const blur of tile ? [0, 0.8, 1.2] : [0, 0.8]) {
-    const softened = blur ? image.clone().blur(blur) : image;
-    if (tile && blur === 1.2) repairedWrap = await softenTileWrap(softened, spec.size);
-    const prepared = repairedWrap ?? softened;
+  let colourFallback: Sharp | undefined;
+  for (const blur of tile ? [0, 0.8, 1.2, 1.6, 2, 2.5] : [0, 0.8]) {
+    // The integer filter at some sigmas shifts even a perfectly flat pale ground.
+    const softened = blur ? image.clone().blur(blur > 1.2 ? { sigma: blur, precision: 'float' } : blur) : image;
+    const prepared = tile && blur >= 1.2 ? await softenTileWrap(softened, spec.size) : softened;
+    if (tile && blur === 1.2) colourFallback = prepared;
     let best: Buffer | undefined;
     const qualities = !tile ? [88, 80, 72, 62, 52, 42] : blur <= 0.8 ? [null, 98, 92, 82, 70, 55] : [92, 82, 70, 55];
     for (const q of qualities) {
@@ -273,7 +274,7 @@ async function encode(slot: PictureSlot, image: Sharp): Promise<Buffer> {
     }
     if (best) return best;
   }
-  if (tile && repairedWrap) {
+  if (tile && colourFallback) {
     const checkedLossless = async (prepared: Sharp) => {
       const bytes = await prepared.webp({ lossless: true }).toBuffer();
       if (bytes.length > spec.maxBytes || !(await seamsMatch(bytes, spec.size))) return undefined;
@@ -282,9 +283,10 @@ async function encode(slot: PictureSlot, image: Sharp): Promise<Buffer> {
     };
     // Lossy colour changes can still reopen a join. Limit the number of colours
     // before limiting the number of pixels, so dense repeats keep their shapes.
-    const { data, info } = await repairedWrap.raw().toBuffer({ resolveWithObject: true });
+    const ground = tileGround(await image.clone().raw().toBuffer());
+    const { data, info } = await colourFallback.raw().toBuffer({ resolveWithObject: true });
     for (const step of [8, 16, 24]) {
-      const colours = data.map((channel) => Math.min(255, Math.round(channel / step) * step));
+      const colours = reduceTileColours(data, ground, step);
       const bytes = await checkedLossless(sharp(colours, { raw: { width: info.width, height: info.height, channels: 3 } }));
       if (bytes) return bytes;
     }

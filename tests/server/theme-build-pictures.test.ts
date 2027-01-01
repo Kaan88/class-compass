@@ -99,6 +99,13 @@ describe('THM-10 picture prompts', () => {
     expect(picturePalette(band)).toContain('Use #f6e9d1 as the flat ground colour.');
   });
 
+  it('D-373: reads the palette from the earliest stored cut-out request', () => {
+    const prompt = 'Friendly art for a primary school classroom. One mascot standing at rest, facing forward. Mascot: a fox. '
+      + 'Palette: #123456, #234567, #345678. Isolate on a transparent background, with no backdrop or cast shadow. '
+      + 'If transparency is not possible, use one plain, flat colour far from all subject colours. No text, letters, numbers, logos, flags, or real people.';
+    expect(picturePalette(prompt)).toBe('Palette: #123456, #234567, #345678.');
+  });
+
   it.each(['celebration.sprites.1', 'frame.cornerAccent'])('lets a named object lead for %s', (id) => {
     const { prompt } = buildPrompt(id, pkg, texts, 'bir mikrofon');
     expect(prompt.indexOf('bir mikrofon')).toBeGreaterThan(0);
