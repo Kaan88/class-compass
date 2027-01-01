@@ -19,6 +19,8 @@ async function seriousViolations(page: Page) {
   return r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`);
 }
 
+/** A week from now: a fixed date passes, and homework due before today is refused. */
+const DUE = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
 const SET_TITLE = 'E2E assistant homework: read chapter 3';
 const REFUSED_TITLE = 'E2E assistant homework that was refused';
 const DRAFT = 'Dear parents, next week we visit the science museum. Please send a packed lunch. Thank you!';
@@ -62,8 +64,8 @@ test('Assistant: a streamed answer with a read tool, one change confirmed, one r
         const last = body.messages.at(-1);
         if (last.role === 'user' && /homework is due/u.test(last.content)) return { text: 'Let me look at your classes.', calls: [{ name: 'list_my_classes', args: {} }] };
         if (last.role === 'tool' && Array.isArray(lastToolResult(body)?.contexts)) return { text: `You teach ${lastToolResult(body).contexts.length} classes. Nothing is due this week.` };
-        if (last.role === 'user' && /Set reading homework/u.test(last.content)) return { text: 'Here is the homework.', calls: [{ name: 'create_homework', args: { contextId, title: SET_TITLE, dueOn: '2026-12-31' } }] };
-        if (last.role === 'user' && /one more homework/u.test(last.content)) return { calls: [{ name: 'create_homework', args: { contextId, title: REFUSED_TITLE, dueOn: '2026-12-31' } }] };
+        if (last.role === 'user' && /Set reading homework/u.test(last.content)) return { text: 'Here is the homework.', calls: [{ name: 'create_homework', args: { contextId, title: SET_TITLE, dueOn: DUE } }] };
+        if (last.role === 'user' && /one more homework/u.test(last.content)) return { calls: [{ name: 'create_homework', args: { contextId, title: REFUSED_TITLE, dueOn: DUE } }] };
         if (last.role === 'tool' && /declined/u.test(last.content)) return { text: 'All right, nothing was changed.' };
         if (last.role === 'tool') {
           const hw = lastToolResult(body);
@@ -127,7 +129,7 @@ test('Assistant: a streamed answer with a read tool, one change confirmed, one r
     await page.getByTestId('assistant-waiting').getByTestId('assistant-card-yes').click();
     await expect(messages.getByText('The homework is set.')).toBeVisible();
     await expect(card.getByTestId('assistant-card-decided')).toHaveText('You said Yes. The change is made.');
-    const listed = await api(page, 'GET', `/api/teacher/contexts/${contextId}/homework?view=month&date=2026-12-31`);
+    const listed = await api(page, 'GET', `/api/teacher/contexts/${contextId}/homework?view=month&date=${DUE}`);
     expect(JSON.stringify(listed.body).split(SET_TITLE).length - 1).toBe(1);
 
     // 3. Another change, refused: nothing is set.
@@ -138,7 +140,7 @@ test('Assistant: a streamed answer with a read tool, one change confirmed, one r
     await page.getByTestId('assistant-waiting').getByTestId('assistant-card-no').click();
     await expect(messages.getByText('All right, nothing was changed.')).toBeVisible();
     await expect(second.getByTestId('assistant-card-decided')).toHaveText('You said No. Nothing was changed.');
-    expect(JSON.stringify((await api(page, 'GET', `/api/teacher/contexts/${contextId}/homework?view=month&date=2026-12-31`)).body)).not.toContain(REFUSED_TITLE);
+    expect(JSON.stringify((await api(page, 'GET', `/api/teacher/contexts/${contextId}/homework?view=month&date=${DUE}`)).body)).not.toContain(REFUSED_TITLE);
 
     // 4. A parent draft: copied, never sent.
     await composer.fill('Draft a note to parents about the museum trip.');
