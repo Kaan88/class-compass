@@ -28,6 +28,7 @@ export const en = {
   'themeDesign.missingPicturesFromBase': "Missing pictures come from the built-in theme this one is based on.",
   'themeDesign.missingPicturesWithMascot': "Missing pictures come from the built-in theme. Missing poses use your own resting mascot.",
   'themeDesign.usingBaseMascot': "This theme uses the built-in mascot.",
+  'themeDesign.noRestingMascot': "You chose No picture for the resting mascot.",
   'themeDesign.fixLookFirst': "Finish or discard the unsaved look changes first.",
   'themes.build.error.BUILD_OLDER_THEME': "This older theme cannot be changed here.",
   'lookEditor.groups': "Look settings",

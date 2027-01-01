@@ -148,6 +148,34 @@ describe('S62 theme-build cards (THM-10)', () => {
     expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
 
+  it.each([
+    ['en', 1, 'Step 3 of 4: Other pictures', 'You chose No picture for the resting mascot.'],
+    ['en', 2, 'Step 3 of 4: Other pictures', 'You chose No picture for the resting mascot.'],
+    ['tr', 2, '3. adım (4 adımdan): Diğer resimler', 'Dinlenen maskot için “Resim yok” seçtiniz.'],
+  ] as const)('THM-10: No picture advances to other pictures (%s, allowance: %i)', async (locale, today, heading, note) => {
+    const msg = detail().messages[1]!;
+    answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({ messages: [{
+      ...msg, calls: [{ ...pendingCall, id: 'start-owl', tool: 'theme_build_start', state: 'approved',
+        failed: false, themeFlow: true, themeBuildPath: '/admin/themes?build=owl', pictureCount: 1, changes: [] }],
+    }] });
+    answers['GET /api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build'] = {
+      version: 9, maker: 'maker', left: { today, month: 30, build: 4 }, mascot: 'none', image: null,
+      ready: 0, total: 2, working: 0, otherNeeded: 2, missing: [], uncertain: [], failures: [],
+      actions: today >= 2 ? [{ kind: 'other', pictures: ['scene.back', 'pattern'], names: ['Board scene', 'Background pattern'], prompts: [] }] : [],
+      save: 'waiting', saveWithFallback: null, saveWarnings: [],
+    };
+    wrap(<AssistantChatPage area="admin" search={{ chat: CHAT }} />, locale);
+    expect(await screen.findByRole('heading', { name: heading })).toBeTruthy();
+    expect(screen.getByText((value) => value.startsWith(note))).toBeTruthy();
+    expect(screen.queryByText((value) => value.startsWith(translate(locale, 'themeDesign.usingBaseMascot')))).toBeNull();
+    const make = translate(locale, 'assistantChat.flow.other', { count: 2 });
+    if (today === 1) {
+      expect(screen.getByText('There aren’t enough pictures left today. Try tomorrow.')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: make })).toBeNull();
+    } else expect(screen.getByRole('button', { name: make })).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+  });
+
   it('F5: waits for a press on the free save when the resting mascot was left out', async () => {
     const endpoint = '/api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build';
     const msg = detail().messages[1]!;
@@ -157,7 +185,7 @@ describe('S62 theme-build cards (THM-10)', () => {
     }] });
     let saved = false;
     answers[`GET ${endpoint}`] = () => ({
-      version: 9, maker: null, left: { today: 10, month: 30, build: 4 }, mascot: 'empty', image: null,
+      version: 9, maker: null, left: { today: 10, month: 30, build: 4 }, mascot: 'none', image: null,
       ready: 19, total: 19, working: 0, otherNeeded: 0, missing: [], uncertain: [], failures: [],
       actions: [], save: saved ? 'saved' : 'manual', saveWithFallback: null, saveWarnings: [],
     });

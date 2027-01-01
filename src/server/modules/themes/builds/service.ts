@@ -1,5 +1,5 @@
 /** Theme builds (S61, THM-10). No request or provider error text is written to the audit log. */
-import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, notExists, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, ne, notExists, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import sharp from 'sharp';
 import type { z } from 'zod';
@@ -854,8 +854,11 @@ async function buildBundle(ctx: RequestContext, build: Build): Promise<{
   for (const slot of PICTURE_SLOTS) {
     if ((SPRITE_SLOTS as readonly string[]).includes(slot)) {
       const refs: PictureRef[] = [];
-      const nativeRefs = borrowsWholeSlot(slot) ? native?.[slot] : undefined;
-      const savedRefs = pkg.pictures?.[slot];
+      const wholeSlot = borrowsWholeSlot(slot);
+      const nativeRefs = wholeSlot ? native?.[slot] : undefined;
+      // Extra celebrations belong to the whole built-in set, not to an individual card.
+      const changedCelebrations = build.textsJson.builtinSource && slot === 'celebration.sprites' && !wholeSlot;
+      const savedRefs = changedCelebrations ? undefined : pkg.pictures?.[slot];
       const count = Array.isArray(nativeRefs) ? nativeRefs.length
         : Math.max(C.BUILD_SPRITES, ...(Array.isArray(savedRefs) ? savedRefs.map((r: PictureRef, i) => (r.spriteIndex ?? i) + 1) : []));
       for (let i = 0; i < count; i++) {
@@ -1176,7 +1179,7 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry:
             .where(eq(themeBuildJobs.seq, job.seq)).run();
         }
         if (putBack) bump(ctx, job.buildId);
-        else if (!retry) failJob(ctx, job, failure, failure === 'uncertain' && !signal.aborted);
+        else if (!retry) failJob(ctx, job, failure, failure === 'uncertain');
       });
       if (putBack) return 'putBack';
       if (!retry) return;
@@ -1210,12 +1213,11 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry:
   putPictures(ctx, build.id, output, () => db.update(themeBuildJobs).set({ state: 'ready', failure: null }).where(eq(themeBuildJobs.seq, job.seq)).run());
 }
 
-/** One process owns the DB. Keep unsent jobs, but never dispatch an interrupted reservation again. */
+/** One process owns the DB. Interrupted reservations stay charged and are never dispatched again. */
 export function startThemeBuildRunner(deps: AppDeps, report: (code: string, detail?: PictureDiagnostic) => void) {
   const { db } = deps;
-  const attempted = and(eq(themeBuildJobs.state, 'queued'), isNotNull(themeBuildJobs.reservedDay));
   const recover = (restart: boolean) => tx(db, () => {
-    const interrupted = db.select().from(themeBuildJobs).where(restart ? or(attempted, eq(themeBuildJobs.state, 'making')) : attempted).all();
+    const interrupted = db.select().from(themeBuildJobs).where(restart ? inArray(themeBuildJobs.state, WORKING) : eq(themeBuildJobs.state, 'queued')).all();
     for (const job of interrupted) failJob(deps, job, job.state === 'making' ? 'uncertain' : 'cancelled');
   });
   recover(true);
@@ -1295,7 +1297,6 @@ export function startThemeBuildRunner(deps: AppDeps, report: (code: string, deta
     });
   };
   runners.set(db, { wake, noRetry });
-  wake();
   return async () => {
     abort.abort();
     runners.delete(db);

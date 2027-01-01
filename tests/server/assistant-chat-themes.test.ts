@@ -565,6 +565,59 @@ describe('THM-11: looking at theme pictures', () => {
     });
   });
 
+  it.each([false, true])('THM-10: No picture closes the mascot step and still allows saving (previous picture: %s)', async (finished) => {
+    const model = 'gpt-image-1';
+    const settings = '/api/admin/ai-connection-settings';
+    const { id: connection } = await ok(s.admin.post('/api/admin/ai-connections', {
+      type: 'openai', name: 'Fictional mascot test maker', models: [model], apiKey: FAKE_KEYS.openai, kvkkConfirmed: true,
+    }));
+    fake.picture = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#947366' } }).png().toBuffer();
+    const before = () => fake.requests.filter((r) => r.path.includes('/images/')).length;
+    s.admin.ip = finished ? '192.0.2.43' : '192.0.2.42';
+    try {
+      await ok(s.admin.put(settings, { pictureConnectionId: connection, pictureModel: model, pictureDailyLimit: 60 }));
+      expect(await ok(s.admin.post(`/api/admin/ai-connections/${connection}/test-pictures`, { model }))).toMatchObject({ ok: true });
+      const requests = before();
+      await withAssistant(async () => {
+        const id = newBuild();
+        const build = env.db.select().from(themeBuilds).where(eq(themeBuilds.id, id)).get()!;
+        const chat = await ok(s.admin.post(`${API}/chats`, {}));
+        const callId = 'skip-resting-owl';
+        const message = env.db.transaction(() => appendMessage(env.db, chat.id, env.clock.now(), {
+          role: 'assistant', content: '', privacy: 'pseudonymous',
+          toolCallsJson: [{ id: callId, state: 'approved', name: 'theme_build_start', arguments: {}, startFlow: {
+            buildId: id, key: build.key, name: build.packageJson.name, maker: 'fixture', prompt: '', left: { today: 60, month: 60, build: 60 }, opId: randomUUID(),
+          } } as import('../../src/server/modules/assistantChat/themeFlow.ts').ThemeStartCall],
+        }));
+        const flow = `/api/admin/assistant-chat/chats/${chat.id}/messages/${message.id}/calls/${callId}/build`;
+        if (finished) {
+          put(id, 'mascot.idle', readFileSync(join(ROOT, 'src/client/themes/explorer/pictures/mascot.idle.webp')), 'generated');
+          expect(await ok(s.admin.get(flow))).toMatchObject({ mascot: 'ready', image: expect.any(String) });
+        }
+        await ok(s.admin.patch(`/api/admin/theme-builds/${id}/pictures/mascot.idle`, { choice: 'none' }));
+        const view = await ok(s.admin.get(flow));
+        expect(view).toMatchObject({ mascot: 'none', image: null, otherNeeded: 19, save: 'waiting' });
+        expect(view.actions.map((a: { kind: string }) => a.kind)).toEqual(['other']);
+        expect(view.actions[0].pictures).toHaveLength(19);
+        expect(view.actions[0].pictures).not.toContainEqual(expect.stringMatching(/^mascot\./u));
+
+        await ok(s.admin.put(settings, { pictureDailyLimit: 1 }));
+        expect(await ok(s.admin.get(flow))).toMatchObject({ maker: expect.any(String), otherNeeded: 19, actions: [] });
+        for (const slot of BUILD_PICTURES.filter((p) => !p.startsWith('mascot.')))
+          env.db.update(themeBuildPictures).set({ choice: 'none' }).where(wherePicture(id, slot)).run();
+        const final = await ok(s.admin.get(flow));
+        expect(final).toMatchObject({ mascot: 'none', actions: [], otherNeeded: 0, save: 'manual' });
+        expect(await ok(s.admin.post(flow + '/save', { version: final.version }))).toEqual({ saved: true });
+        const theme = await ok(s.admin.get('/api/admin/themes/' + build.key));
+        expect(theme.package.pictures).not.toHaveProperty(['mascot.idle']);
+        expect(before()).toBe(requests);
+      });
+    } finally {
+      await ok(s.admin.put(settings, { pictureConnectionId: null, pictureModel: null, pictureDailyLimit: 20 }));
+      await ok(s.admin.del(`/api/admin/ai-connections/${connection}`));
+    }
+  });
+
   it('gives the same pictures with student data off and on; looking never makes a paid or save card', async () => {
     await withVision(async () => {
       const id = newBuild();
@@ -934,10 +987,15 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
       expect(JSON.parse(result.content.slice(result.content.indexOf('\n') + 1)).paidPicturesLeft).toBe(4);
       await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow('No picture');
       await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, pictures: ['mascot.cheer'] })).rejects.toThrow('No picture');
-      expect((await prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'missing' })).pictures).not.toContain('mascot.cheer');
+      const missing = () => prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'missing' });
+      const noMascot = await missing();
+      expect(noMascot.pictures).not.toContain('mascot.cheer');
+      expect(noMascot.waiting).toBe(false);
       idle.choice = 'base';
+      expect((await missing()).waiting).toBe(true);
       await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow('resting mascot is missing');
       idle.baseChosen = true;
+      expect(await missing()).toMatchObject({ waiting: false, pictures: noMascot.pictures });
       await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow('built-in theme’s resting mascot is used');
       expect((await prepareThemeBuildMake(toolEnv, { id: BUILD_ID, pictures: ['mascot.cheer', 'mascot.idle'] })).pictures)
         .toEqual(['mascot.idle', 'mascot.cheer']);

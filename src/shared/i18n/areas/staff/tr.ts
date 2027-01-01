@@ -25,6 +25,7 @@ export const tr = {
   'themeDesign.missingPicturesFromBase': "Eksik resimler, bu temanın temel aldığı hazır temadan gelir.",
   'themeDesign.missingPicturesWithMascot': "Eksik resimler hazır temadan gelir. Eksik pozlar için kendi maskotunuzun dinlenme resmi kullanılır.",
   'themeDesign.usingBaseMascot': "Bu tema hazır temanın maskotunu kullanır.",
+  'themeDesign.noRestingMascot': "Dinlenen maskot için “Resim yok” seçtiniz.",
   'themeDesign.fixLookFirst': "Önce kaydedilmemiş görünüm değişikliklerini tamamlayın ya da atın.",
   'themes.build.error.BUILD_OLDER_THEME': "Bu eski tema burada değiştirilemez.",
   'lookEditor.groups': "Görünüm ayarları",

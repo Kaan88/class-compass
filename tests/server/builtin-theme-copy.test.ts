@@ -241,6 +241,56 @@ it('D-372: uploading one picture does not drop native sprites or report that all
   expect(env.db.select().from(themeBuildJobs).all()).toEqual([]);
 });
 
+it.each([
+  ['none', 0], ['own', 3], ['base', 4],
+] as const)('D-372: a reopened copy with three %s celebration choices keeps %i pictures after another reopen', async (choice, count) => {
+  const { id } = await ok(school.admin.post(ADMIN + '/copy', { key: 'arena', opId: randomUUID() }));
+  const png = await sharp(Buffer.from('<svg width="512" height="512"><circle cx="256" cy="256" r="168" fill="#aa623a"/></svg>')).png().toBuffer();
+  const boundary = 'fictional-theme-celebration';
+  const payload = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="fictional.png"\r\nContent-Type: image/png\r\n\r\n`),
+    png, Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  const upload = (id: string, picture: string) => ok(school.admin.req('POST',
+    `${ADMIN}/${id}/pictures/${picture}/upload?rights=yes`, payload, { 'content-type': `multipart/form-data; boundary=${boundary}` }));
+  // Save one own picture so the four borrowed celebrations are explicit in the saved manifest.
+  const initial = await upload(id, 'mascot.idle');
+  const theme = '/api/admin/themes/' + initial.key;
+  async function save(id: string) {
+    const saved = await ok(school.admin.post(`${ADMIN}/${id}/save`));
+    expect(saved.report.ok, JSON.stringify(saved.report.errors)).toBe(true);
+    return ok(school.admin.get(theme));
+  }
+  async function reopen(id: string, revision: number) {
+    env.clock.t += 31 * 86_400_000;
+    purgeThemeBuilds(env.deps);
+    await school.admin.login('root.admin');
+    const reopened = await ok(school.admin.post(ADMIN + '/resume', { key: initial.key, revision }));
+    expect(reopened.id).not.toBe(id);
+    return reopened.id as string;
+  }
+  const slot = 'celebration.sprites';
+  const original = await save(id);
+  expect(original.package.pictures[slot]).toEqual(Array.from({ length: 4 }, () => ({ from: 'arena' })));
+  let reopened = await reopen(id, original.selectedRevision);
+  for (let i = 0; i < 3; i++) {
+    if (choice === 'own') await upload(reopened, `${slot}.${i}`);
+    if (choice === 'none') await ok(school.admin.patch(`${ADMIN}/${reopened}/pictures/${slot}.${i}`, { choice }));
+  }
+  const check = (draft: Awaited<ReturnType<typeof save>>) => {
+    const refs = draft.package.pictures[slot] ?? [];
+    expect(refs).toEqual(choice === 'own'
+      ? Array.from({ length: count }, (_, i) => ({ file: `assets/${slot}.${i}.webp` }))
+      : Array.from({ length: count }, () => ({ from: 'arena' })));
+    expect(definitionFromPackage(draft.package, 'preview')!.pictures[slot] ?? []).toHaveLength(count);
+  };
+  const changed = await save(reopened);
+  check(changed);
+  reopened = await reopen(reopened, changed.selectedRevision);
+  check(await save(reopened));
+  expect(generateImage).not.toHaveBeenCalled();
+});
+
 it.each([false, true])('keeps teacher copies private, editable and sendable without a connection (pictures allowed: %s)', async (allowed) => {
   await ok(school.admin.put(SETTINGS, { teacherPicturesAllowed: allowed }));
   const key = THEME_KEYS[0];

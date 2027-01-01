@@ -136,7 +136,7 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   const pending = outstandingBuildPictures(b);
   const idle = offered.find((p) => p.id === MASCOT);
   const mascot = !idle ? 'empty' : idle.state === 'queued' || idle.state === 'making' ? 'working'
-    : idle.baseChosen ? 'base' : ownIdle ? 'ready' : idle.state === 'failed' ? 'failed' : 'empty';
+    : idle.choice === 'none' ? 'none' : idle.baseChosen ? 'base' : ownIdle ? 'ready' : idle.state === 'failed' ? 'failed' : 'empty';
   const image = ownIdle && idle?.sha ? `/api/admin/theme-builds/${encodeURIComponent(b.id)}/pictures/mascot.idle/${idle.sha}.webp` : null;
   const label = (id: string) => buildPictureLabel(locale, id);
   const actions: FlowView['actions'] = [];
@@ -151,7 +151,7 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
     if (idle && !idleSettled && left >= 1 + (mascot === 'ready' ? other.length : 0)) actions.push(action('mascot', [idle]));
     // The build queue orders the empty counter before the filled one and waits for the reference.
     // Don't silently truncate this count. If the allowance is short, wait or use the build page.
-    if ((mascot === 'ready' || mascot === 'base') && other.length && left >= other.length) {
+    if ((mascot === 'ready' || idleSettled) && other.length && left >= other.length) {
       actions.push(action('other', other));
     }
   }

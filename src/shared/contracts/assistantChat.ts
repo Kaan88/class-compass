@@ -215,7 +215,7 @@ export const assistantThemeFlow = endpoint({
   access: 'admin', background: true, input: ThemeFlowCall,
   output: z.object({
     version: z.number().int(), maker: z.string().nullable(), left: BuildPicturesLeft, look: ThemeLook.optional(),
-    mascot: z.enum(['empty', 'working', 'ready', 'failed', 'base']), image: z.string().nullable(),
+    mascot: z.enum(['empty', 'working', 'ready', 'failed', 'base', 'none']), image: z.string().nullable(),
     ready: z.number().int(), total: z.number().int(), working: z.number().int(), otherNeeded: z.number().int(),
     missing: z.array(z.string()),
     uncertain: z.array(z.string()),

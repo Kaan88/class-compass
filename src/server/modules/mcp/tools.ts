@@ -636,7 +636,8 @@ export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promis
     B.pictureOffered(p.id, look) &&
     ('group' in input ? p.choice !== 'none' && inGroup(p, input.group) : requested?.has(p.id)));
   const makesIdle = requested?.has('mascot.idle') && offered.some((p) => p.id === 'mascot.idle');
-  const waiting = !makesIdle && offered.some((p) => B.poseNeedsOwnIdle(p.id, ownIdle));
+  const settledMissing = 'group' in input && input.group === 'missing' && B.pictureSettled(idle);
+  const waiting = !settledMissing && !makesIdle && offered.some((p) => B.poseNeedsOwnIdle(p.id, ownIdle));
   const eligible = offered.filter((p) => makesIdle || !B.poseNeedsOwnIdle(p.id, ownIdle));
   if (!eligible.length) {
     const detail = waiting

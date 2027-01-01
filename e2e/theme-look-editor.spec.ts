@@ -179,7 +179,7 @@ async function walkThrough(admin: Page, browser: Browser, baseURL: string | unde
       const now = Date.now();
       tx.insert(themeBuilds).values({ id: build, key, ownerUserId: me.id, packageJson: draftPackage, textsJson: art,
         createdAt: now, updatedAt: now }).run();
-      tx.insert(themeBuildPictures).values(BUILD_PICTURES.map((picture) => ({ buildId: build, picture, choice: 'base' as const }))).run();
+      tx.insert(themeBuildPictures).values(BUILD_PICTURES.map((picture) => ({ buildId: build, picture, choice: null }))).run();
     });
 
     const open = async (page: Page, words: Record<keyof typeof en, string> = en, url = work) => {
@@ -444,7 +444,7 @@ async function walkThrough(admin: Page, browser: Browser, baseURL: string | unde
         tx.insert(themeBuilds).values({ id: screenshotBuild, key: shotKey, ownerUserId: me.id,
           packageJson: { ...draftPackage, key: shotKey }, textsJson: art, createdAt: now, updatedAt: now }).run();
         tx.insert(themeBuildPictures).values(BUILD_PICTURES.map((picture) => ({
-          buildId: screenshotBuild, picture, choice: 'base' as const,
+          buildId: screenshotBuild, picture, choice: null,
         }))).run();
       });
       const shotWork = '/teacher/themes?build=' + screenshotBuild;

@@ -305,7 +305,7 @@ describe('S61 theme build server', () => {
     expect(auditOf(b.id).at(-1)).toMatchObject({ action: 'themeBuild.purge', actorType: 'system', beforeJson: null, afterJson: null });
   });
 
-  it('never re-dispatches an interrupted job or sends a legacy job without a confirmed maker', async () => {
+  it('never re-dispatches any making or queued job after a simulated crash', async () => {
     const b = await create(), opId = randomUUID();
     const release = holdCalls();
     const slots = independent.slice(0, PICTURES_AT_ONCE + 1);
@@ -321,11 +321,50 @@ describe('S61 theme build server', () => {
     }
     env.app = await buildApp(env.deps);
     await env.app.ready();
-    const restored = await complete(b.id);
+    const restored = await get(b.id);
     expect(restored.used).toBe(PICTURES_AT_ONCE);
-    expect(slots.map((id) => picture(restored, id).failure)).toEqual([...Array(PICTURES_AT_ONCE).fill('uncertain'), 'makerChanged']);
+    expect(slots.map((id) => picture(restored, id).failure)).toEqual([...Array(PICTURES_AT_ONCE).fill('uncertain'), 'cancelled']);
     expect((await ok(make(b, slots, opId))).working).toBe(0);
     expect(posted()).toHaveLength(PICTURES_AT_ONCE);
+  });
+
+  it('THM-10: cancels several waiting pictures unpaid after a 60-day restart', async () => {
+    let b = await create();
+    const slots = independent.slice(0, PICTURES_AT_ONCE + 2);
+    b = await ok(s.admin.patch(pic(b.id, slots[0]!), { note: THROTTLED }));
+    const before = totalUsage(), calls = holdThrottledCalls();
+    try {
+      await ok(make(b, slots));
+      await vi.waitFor(() => expect(calls).toHaveLength(PICTURES_AT_ONCE));
+      calls.find((c) => c.tracked)!.send('rate_limit_exceeded');
+      await vi.waitFor(() => expect(jobs(b.id)[0]).toMatchObject({ state: 'queued', refunded: true }));
+      const waiting = jobs(b.id).filter((j) => j.state === 'queued');
+      expect(waiting).toHaveLength(3);
+      expect(totalUsage() - before).toBe(PICTURES_AT_ONCE - 1);
+      await env.app.close();
+
+      // Restore the waiting rows as they were in a backup taken before shutdown.
+      for (const { seq } of waiting) {
+        env.db.update(themeBuildJobs).set({ state: 'queued', failure: null }).where(eq(themeBuildJobs.seq, seq)).run();
+      }
+      const usage = env.db.select().from(aiConnectionUsage).all();
+      fake.override = null;
+      fake.requests.length = 0;
+      env.clock.t += 60 * 86_400_000;
+      env.app = await buildApp(env.deps);
+      await env.app.ready();
+
+      await vi.waitFor(() => expect(jobs(b.id).some((j) => j.state === 'queued' || j.state === 'making')).toBe(false));
+      expect(posted().length).toBe(0);
+      for (const { seq, reservedDay, refunded } of waiting) {
+        expect(jobs(b.id).find((j) => j.seq === seq)).toMatchObject({ state: 'failed', failure: 'cancelled', reservedDay, refunded });
+      }
+      expect(env.db.select().from(aiConnectionUsage).all()).toEqual(usage);
+      expect(totalUsage()).toBe(0);
+    } finally {
+      fake.override = null;
+      calls.forEach((c) => c.send());
+    }
   });
 
   it('fills the shared concurrency limit from one build and Stop drops only waiting jobs', async () => {
@@ -588,7 +627,7 @@ describe('S61 theme build server', () => {
     },
   );
 
-  it('THM-10: resumes unsent jobs but never re-sends an interrupted request or a refunded 429 put-back', async () => {
+  it('keeps a queued 429 put-back refunded across crash recovery without re-sending it', async () => {
     let b = await create();
     const slots = independent.slice(0, PICTURES_AT_ONCE + 1), opId = randomUUID();
     b = await ok(s.admin.patch(pic(b.id, slots[0]!), { note: THROTTLED }));
@@ -605,17 +644,16 @@ describe('S61 theme build server', () => {
       for (const { seq, state, failure } of snapshot) {
         env.db.update(themeBuildJobs).set({ state, failure }).where(eq(themeBuildJobs.seq, seq)).run();
       }
-      fake.override = null;
       env.app = await buildApp(env.deps);
       await env.app.ready();
-      const restored = await complete(b.id);
+      const restored = await get(b.id);
       expect(picture(restored, slots[0]!)).toMatchObject({ failure: 'cancelled', attempts: 1 });
       for (const id of slots.slice(1, -1)) expect(picture(restored, id).failure).toBe('uncertain');
-      expect(picture(restored, slots.at(-1)!)).toMatchObject({ state: 'ready', attempts: 1 });
-      expect(restored.used).toBe(PICTURES_AT_ONCE);
-      expect(totalUsage() - before).toBe(PICTURES_AT_ONCE);
+      expect(picture(restored, slots.at(-1)!)).toMatchObject({ failure: 'cancelled', attempts: 0 });
+      expect(restored.used).toBe(PICTURES_AT_ONCE - 1);
+      expect(totalUsage() - before).toBe(PICTURES_AT_ONCE - 1);
       expect((await ok(make(b, slots, opId))).working).toBe(0);
-      expect(posted()).toHaveLength(PICTURES_AT_ONCE + 1);
+      expect(posted()).toHaveLength(PICTURES_AT_ONCE);
     } finally {
       fake.override = null;
       calls.forEach((c) => c.send());
