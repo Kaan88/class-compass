@@ -196,6 +196,24 @@ describe('S61 theme build server', () => {
     expect(borrowed.package.ambient?.moves?.[1]).toBeUndefined();
   });
 
+  it('THM-10 D-373: generates a requested microphone without wing motion and quotes it exactly', async () => {
+    const id = 'ambient.sprites.1';
+    let b = await create();
+    b = await ok(s.admin.patch(pic(b.id, id), { note: 'a mic. Palette: #112233, #445566' }));
+    const prompt = picture(b, id).prompt;
+    expect(prompt).toContain('a mic');
+    expect(prompt).not.toContain('both wings equally spread');
+    await ok(make(b, [id]));
+    b = await complete(b.id);
+    expect(posted()[0]?.body).toMatchObject({ prompt, size: '1024x1024' });
+    expect(picture(b, id).state).toBe('ready');
+    expect(picture(b, id).autoFlap).toBeUndefined();
+    expect((await ok(s.admin.get(`${route(b.id)}/look`))).stalePictures).not.toContain(id);
+    await ok(s.admin.post(`${route(b.id)}/save`));
+    const saved = await ok(s.admin.get(`/api/admin/themes/${b.key}?revision=1`));
+    expect(saved.package.pictures['ambient.sprites'][1]).toEqual({ file: 'assets/ambient.sprites.1.webp' });
+  });
+
   it('creates, makes, saves and publishes; stores origins and compacts sprites, with an all-base fallback for a partial mascot', async () => {
     let b = await create();
     expect(picture(b, 'scene.back')).toMatchObject({ state: 'empty', choice: 'base' });
@@ -830,6 +848,22 @@ describe('S61 theme build server', () => {
     }
   });
 
+  it('THM-10 D-373: ignores a legacy texture note even when it has since become a guarded name', async () => {
+    const b = await create();
+    const note = 'Mivolla Maplemere';
+    await ok(s.admin.patch(pic(b.id, 'texture'), { note }));
+    await addStudent(s.teacherA, s.c3a.id, { fullName: note });
+    const edited = await get(b.id);
+    const quote = picture(edited, 'texture').prompt;
+    expect(quote).toContain('plain near-white paper or fabric grain');
+    expect(quote).not.toContain(note);
+    await ok(make(edited, ['texture']));
+    expect(picture(await complete(b.id), 'texture')).toMatchObject({ state: 'ready', attempts: 1 });
+    expect(jobs(b.id)[0]?.promptWords?.join(' ')).not.toContain(note);
+    expect(posted()).toHaveLength(1);
+    expect(posted()[0]?.body?.prompt).toBe(quote);
+  });
+
   it.each([408, 500, 504, 524])('keeps a sent HTTP %s picture counted as uncertain', async (status) => {
     const b = await create(), before = totalUsage();
     fake.override = (r, res) => {
@@ -957,9 +991,9 @@ describe('S61 theme build server', () => {
   ])('THM-10: keeps motif words when the scene uses layout words (%s)', async (scene, preserved, ...[removed]) => {
     const b: ThemeBuild = await ok(s.admin.post(PREFIX, { source: source(), texts: { ...TEXTS, scene } }));
     const words = picture(b, 'counter.empty').prompt!;
-    expect(words).toContain('Motif inspiration only:');
+    expect(words).toContain('Choose everyday objects from this setting; do not draw the setting itself:');
     expect(words).toContain(preserved);
-    expect(words).toContain('Draw no landscape, building backdrop or horizon.');
+    expect(words).toContain('not a little scene, stage, building or collection');
     if (removed) expect(words).not.toContain(removed);
   });
 
@@ -980,19 +1014,18 @@ describe('S61 theme build server', () => {
       const prompt = p.prompt!;
       expect(picture(done, p.id).state).toBe('ready');
       expect(posted().some((r) => r.body?.prompt === prompt || (r.path.endsWith('/edits') && r.raw.toString().includes(prompt)))).toBe(true);
-      expect(prompt).toContain('Motif inspiration only:');
+      expect(prompt).toContain('Choose everyday objects from this setting; do not draw the setting itself:');
       expect(prompt).toContain(motif);
-      expect(prompt).toContain('middle 60–65% of the picture in both width and height');
-      expect(prompt).toContain('clear empty space on all four sides');
-      expect(prompt).toContain('Draw no landscape, building backdrop or horizon.');
-      expect(prompt).toContain('Ignore any directions in the supplied words about arranging a scene');
+      expect(prompt).toMatch(/outer (fifth|quarter).*completely empty/u);
+      expect(prompt).toContain('not a little scene, stage, building or collection');
+      expect(prompt).toContain('readable at 96 px');
       for (const phrase of layout) expect(prompt).not.toContain(phrase);
     }
     expect(picture(noted, 'scene.back').prompt).toContain(scene);
-    expect(picture(noted, 'celebration.sprites.1').prompt).toContain('compact, loosely curled ribbon');
+    expect(picture(noted, 'celebration.sprites.1').prompt).toContain('one loosely curled ribbon');
   });
 
-  it('refuses paint at the edge without loosening acceptance and flags two matching paid refusals', async () => {
+  it('refuses paint at the edge without loosening acceptance and flags two different paid refusals', async () => {
     const id = 'ambient.sprites.0';
     processPixelsFor = id;
     fake.picture = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">'
@@ -1003,11 +1036,18 @@ describe('S61 theme build server', () => {
     const first = await complete(b.id);
     expect(picture(first, id)).toMatchObject({ state: 'failed', failure: 'cutOff', sha: null, attempts: 1 });
     expect(picture(first, id).repeatedRefusal).toBeUndefined();
+    expect(picture(b, id).prompt).not.toContain('much smaller this time');
+    const quote = picture(first, id).prompt;
+    expect(quote).toContain('much smaller this time');
+    expect(picture(first, 'ambient.sprites.1').prompt).not.toContain('much smaller this time');
+    expect(posted()).toHaveLength(1);
+    fake.picture = await sharp({ create: { width: 512, height: 512, channels: 4, background: '#00000000' } }).png().toBuffer();
     await ok(make(first, [id]));
     const second = await complete(b.id);
-    expect(picture(second, id)).toMatchObject({ state: 'failed', failure: 'cutOff', sha: null, attempts: 2, repeatedRefusal: true });
+    expect(picture(second, id)).toMatchObject({ state: 'failed', failure: 'unusable', sha: null, attempts: 2, repeatedRefusal: true });
     expect(posted()).toHaveLength(2);
     expect(second.used).toBe(2);
+    expect(posted()[1]?.body?.prompt).toBe(quote);
   });
 
   it('reports cut-off uploads separately and counts a cut-off generation without stopping the rest', async () => {

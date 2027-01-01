@@ -77,7 +77,8 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
   const saved = build.pictures.find((p) => p.id === picture);
   const stored = saved?.note ?? '';
   const note = edit?.note ?? stored;
-  const dirty = Boolean(edit && note.trim() !== stored);
+  const takesWords = B.pictureTakesExtraWords(picture);
+  const dirty = takesWords && Boolean(edit && note.trim() !== stored);
   const conflict = Boolean(dirty && edit?.was !== stored);
   const needed = remakeNeeds(build, picture);
   const limit = B.pictureLimitBlock(build.left, needed);
@@ -98,29 +99,24 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
   }, [build.pictures, edits]);
   const unavailable = disabled || busy || Boolean(build.working);
   const change = async (action: 'note' | 'base' | 'none' | 'own' | 'pay') => {
-    if (locked.current || unavailable || action === 'pay' && (limit || conflict || blockedPose)) return;
+    if (locked.current || unavailable || action === 'pay' && (dirty || limit || conflict || blockedPose)) return;
     locked.current = true;
     setBusy(true);
     setMessage('');
     try {
-      let current = build;
       const choice = action === 'base' || action === 'none' || action === 'own' ? action : undefined;
       if (choice || dirty) {
-        current = await call(B.teacherUpdateBuildPicture, { id: build.id, picture,
+        const current = await call(B.teacherUpdateBuildPicture, { id: build.id, picture,
           ...(dirty ? { note: note.trim(), was: edit?.was } : {}), ...(choice ? { choice } : {}) });
         update(current);
         if (dirty) clearEdit(picture);
       }
       if (action === 'pay') {
-        const blocked = B.pictureLimitBlock(current.left, remakeNeeds(current, picture));
-        if (!current.maker || current.maker !== build.maker || blocked) {
-          setMessage(t(`themeDesign.blocked.${blocked ?? 'pictures'}`));
-          return;
-        }
-        const key = JSON.stringify([picture, current.version, current.maker]);
+        if (!build.maker) return;
+        const key = JSON.stringify([picture, build.version, build.maker]);
         const opId = payment.current?.key === key ? payment.current.opId : crypto.randomUUID();
         payment.current = { key, opId };
-        update(await call(B.teacherMakeBuildPictures, { id: current.id, version: current.version, maker: current.maker, pictures: [picture], opId }));
+        update(await call(B.teacherMakeBuildPictures, { id: build.id, version: build.version, maker: build.maker, pictures: [picture], opId }));
       } else setMessage(t('common.saved'));
     } catch (err) { setMessage(buildError(t, err, true)); }
     finally {
@@ -136,11 +132,11 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
       <Select label={t('themeDesign.editPictures')} value={picture}
         items={B.paidThemePictures(build.look).map((id) => ({ id, label: pictureLabel(t, id) }))}
         onChange={(id) => { if (!locked.current) { setPicture(id); setMessage(''); } }} />
-      <TextArea label={t('themeDesign.pictureNote')} description={t('themeDesign.noNames')} value={note} isReadOnly={unavailable} onChange={(value) => {
+      {takesWords ? <TextArea label={t('themeDesign.pictureNote')} description={t('themeDesign.noNames')} value={note} isReadOnly={unavailable} onChange={(value) => {
         setEdits((current) => ({ ...current, [picture]: { note: value, was: edit?.was ?? stored } }));
-      }} maxLength={B.BUILD_TEXT_LIMITS.note} rows={2} />
+      }} maxLength={B.BUILD_TEXT_LIMITS.note} rows={2} /> : null}
       <div className="cc-row">
-        <Button isDisabled={unavailable || !dirty} onPress={() => void change('note')}>{t('common.save')}</Button>
+        {takesWords ? <Button isDisabled={unavailable || !dirty} onPress={() => void change('note')}>{t('common.save')}</Button> : null}
         {dirty ? <Button isDisabled={busy} onPress={() => { clearEdit(picture); setMessage(''); }}>
           {t('themeDesign.discardWords')}
         </Button> : null}
@@ -152,7 +148,10 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
       {build.maker && limit ? <p>{needed > 1 && !B.pictureLimitBlock(build.left, 1) ? t('themeDesign.remakePictureNeedsRoom') + ' ' : ''}{t(`themeDesign.blocked.${limit}`)}</p> : null}
       {conflict ? <p>{t('themeDesign.wordsChanged')}</p> : null}
       {blockedPose ? <p>{t(needsOwnIdle ? 'themeCopy.poseNeedsOwnIdle' : 'themeDesign.poseNeedsMascot')}</p> : null}
-      <div><Button isDisabled={unavailable || !build.maker || Boolean(limit) || conflict || blockedPose}
+      {!dirty && saved?.prompt ? <details className="cc-theme-build-prompt">
+        <summary>{t('themes.build.prompt')}</summary><pre>{saved.prompt}</pre>
+      </details> : null}
+      <div><Button isDisabled={unavailable || !build.maker || Boolean(limit) || dirty || conflict || blockedPose}
         onPress={() => void change('pay')}>{t(build.builtinCopy ? 'themeCopy.replaceOne' : 'themeDesign.retryOne')}</Button></div>
       {message ? <p role="status">{message}</p> : null}
     </div>

@@ -694,11 +694,13 @@ const ChangeRequest = z.union([
     .refine((x) => (x.package === undefined && x.remove === undefined) || x.lookVersion !== undefined,
       'Appearance edits require the lookVersion from the look you read'),
   B.updateBuildPicture.input.omit({ was: true }).strict().refine((x) => x.note !== undefined || x.choice !== undefined, 'Supply the extra words or a choice'),
-]);
+]).refine((x) => !('picture' in x) || x.note === undefined || B.pictureTakesExtraWords(x.picture), {
+  path: ['note'], message: 'This picture does not take extra words.',
+});
 const themeBuildChange = handTool({
   ...buildAccess,
   name: 'theme_build_change',
-  description: `Changes the mascot, scene and style texts, or replaces these appearance settings from a validated theme package: ${BUILD_APPEARANCE.join(', ')}. First read theme_build_status with includeLook: true and quote its lookVersion with every appearance edit. Omitting a whole optional setting keeps it. To clear a whole optional setting, list its name in remove, e.g. remove: ['outline']; remove takes priority over the package. Inside a supplied group, omitted optional values are cleared. Hand-set values win in both cases; the result lists changed fields and any kept pins. Keeps the build’s identity and pictures. Or changes one picture’s note or choice (own, base, none). It does not make pictures or cost money. Existing pictures are kept and may show older colours. ${noNames} ${textLimits}`,
+  description: `Changes the mascot, scene and style texts, or replaces these appearance settings from a validated theme package: ${BUILD_APPEARANCE.join(', ')}. First read theme_build_status with includeLook: true and quote its lookVersion with every appearance edit. Omitting a whole optional setting keeps it. To clear a whole optional setting, list its name in remove, e.g. remove: ['outline']; remove takes priority over the package. Inside a supplied group, omitted optional values are cleared. Hand-set values win in both cases; the result lists changed fields and any kept pins. Keeps the build’s identity and pictures. Or changes one picture’s note or choice (own, base, none). The plain card texture does not take a note. It does not make pictures or cost money. Existing pictures are kept and may show older colours. ${noNames} ${textLimits}`,
   readOnly: false,
   input: ChangeRequest,
   output: buildSummary.extend({ keptPins: z.array(LookPath.meta(pii('none'))).optional(),

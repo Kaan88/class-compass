@@ -39,7 +39,32 @@ export class ThemePictureFault extends Error {
   }
 }
 
-/** Decode and check bounded still WebP; only bytes already known to the app may skip the encoder. */
+/** Decoded sRGB RGBA must meet the same seam limits on both axes. */
+export function tileEdgesMatch(pixels: Buffer, width: number, height: number) {
+  let total = 0;
+  const check = (a: number, b: number) => {
+    for (let c = 0; c < 3; c++) {
+      const d = Math.abs(pixels[a * 4 + c]! - pixels[b * 4 + c]!);
+      total += d;
+      if (d > 12) return false;
+    }
+    return true;
+  };
+  for (let x = 0; x < width; x++) if (!check(x, (height - 1) * width + x)) return false;
+  for (let y = 0; y < height; y++) if (!check(y * width, y * width + width - 1)) return false;
+  return total / ((width + height) * 3) <= 3;
+}
+
+// Check the container only: no profiles, metadata, animation or bytes after the image chunk.
+// The decoder does not report how many bytes it used inside that chunk.
+function simpleWebp(source: Buffer) {
+  if (source.length < 20 || source.toString('latin1', 0, 4) !== 'RIFF' || source.toString('latin1', 8, 12) !== 'WEBP' ||
+    !['VP8 ', 'VP8L'].includes(source.toString('latin1', 12, 16))) return false;
+  const size = source.readUInt32LE(16);
+  return source.readUInt32LE(4) + 8 === source.length && 20 + size + size % 2 === source.length;
+}
+
+/** Decode and check bounded still WebP. Keep seam-safe tiles without extra chunks intact across servers. */
 export async function encodeThemePicture(slot: PictureSlot, source: Buffer, knownBytes: boolean, ground?: { base: string; opacity: number }, rim = false) {
   const spec: SlotSpec = SLOTS[slot];
   const input = sharp(source, { limitInputPixels: spec.size.w * spec.size.h + 800 * 560, failOn: 'warning' });
@@ -47,8 +72,10 @@ export async function encodeThemePicture(slot: PictureSlot, source: Buffer, know
   if (format !== 'webp' || (pages ?? 1) !== 1 || ![spec.size, ...(spec.accept ?? [])].some(({ w, h }) => width === w && height === h)) throw new ThemePictureFault('pictureFormat');
   const quality = slot === 'texture' || slot === 'pattern' ? 95 : 85;
   const applyRim = rim && spec.kind === 'cutout';
-  const preserve = knownBytes && !applyRim && source.length <= spec.maxBytes;
   const decode = (image: ReturnType<typeof sharp>) => image.toColourspace('srgb').ensureAlpha().raw().toBuffer();
+  const eligible = !applyRim && source.length <= spec.maxBytes;
+  const candidate = eligible && !knownBytes && spec.kind === 'tile' && simpleWebp(source) ? await decode(input.clone()) : undefined;
+  const preserve = eligible && (knownBytes || (candidate && tileEdgesMatch(candidate, width, height)));
   const prepared = applyRim
     ? sharp(rimmed(await decode(input.clone()), width, height), { raw: { channels: 4, width, height } })
     : input.clone();
@@ -57,7 +84,7 @@ export async function encodeThemePicture(slot: PictureSlot, source: Buffer, know
   // Encoding a compressed picture again can make it bigger: one that arrived inside the limit is not refused for that.
   for (let less = 10; less <= 30 && source.length <= spec.maxBytes && bytes.length > spec.maxBytes; less += 10) bytes = await encode(quality - less);
   if (bytes.length > spec.maxBytes) throw new ThemePictureFault('pictureBytes');
-  const pixels = await decode(bytes === source ? input : sharp(bytes, { failOn: 'warning' }));
+  const pixels = bytes === source && candidate ? candidate : await decode(bytes === source ? input : sharp(bytes, { failOn: 'warning' }));
   let left = width, right = -1, top = height, bottom = -1;
   let visible = 0;
   let transparent = 0;

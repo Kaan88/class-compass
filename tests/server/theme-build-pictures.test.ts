@@ -10,7 +10,9 @@ import { MASCOT_SLOTS, PICTURE_BUDGETS, SLOTS } from '../../src/shared/themePack
 import type { PictureSlot } from '../../src/shared/themePackage/slots.ts';
 import { encodeThemePicture } from '../../src/server/modules/files/themePicture.ts';
 import { validateThemeBundle } from '../../src/server/modules/themes/bundle.ts';
-import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, UnusablePicture } from '../../src/server/modules/themes/builds/pictures.ts';
+import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, isWingedRequest, picturePalette, UnusablePicture, WINGED_AMBIENT_DIRECTION } from '../../src/server/modules/themes/builds/pictures.ts';
+
+import { softenTileWrap } from '../../src/server/modules/themes/builds/picturePixels.ts';
 
 const pkg = ThemePackage.parse(JSON.parse(await readFile(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8')));
 const markers = {
@@ -32,14 +34,14 @@ describe('THM-10 picture prompts', () => {
     expect(req.prompt.length).toBeLessThan(2500);
     expect(req.prompt).toContain('Friendly art for a primary school classroom');
     expect(req.prompt).toContain('No text, letters, numbers, logos, flags, or real people');
-    expect(req.prompt).toContain(texts.style);
-    expect(req.prompt).toContain(note);
+    expect(req.prompt.includes(texts.style)).toBe(slot !== 'texture');
+    expect(req.prompt.includes(note)).toBe(slot !== 'texture');
     for (const color of artPalette) expect(req.prompt).toContain(color);
     expect(req.prompt.includes(bandColor)).toBe(id === 'topBand');
     const isPose = slot.startsWith('mascot.');
     const isIllustration = slot.startsWith('illustration.');
     expect(req.prompt.includes(texts.mascot)).toBe(isPose || isIllustration);
-    expect(req.prompt.includes(texts.scene)).toBe(!isPose);
+    expect(req.prompt.includes(texts.scene)).toBe(!isPose && slot !== 'texture');
     for (const privateText of [markers.key, ...Object.values(markers.name), ...Object.values(markers.description)]) {
       expect(req.prompt).not.toContain(privateText);
     }
@@ -60,8 +62,66 @@ describe('THM-10 picture prompts', () => {
       mascot: 'm'.repeat(BUILD_TEXT_LIMITS.mascot),
       scene: 's'.repeat(BUILD_TEXT_LIMITS.scene),
       style: 't'.repeat(BUILD_TEXT_LIMITS.style),
-    }, 'n'.repeat(BUILD_TEXT_LIMITS.note));
+    }, 'n'.repeat(BUILD_TEXT_LIMITS.note), { cutOff: true });
     expect(longest.prompt.length).toBeLessThan(2500);
+  });
+
+  it('THM-10 D-373: asks for wings with broad margins only for the unmodified winged float', () => {
+    const winged = buildPrompt('ambient.sprites.1', pkg, texts, '');
+    expect(winged.shape).toBe('landscape');
+    expect(winged.prompt).toContain(WINGED_AMBIENT_DIRECTION);
+    expect(winged.prompt).toContain('middle half of the width');
+    const mic = buildPrompt('ambient.sprites.1', pkg, texts, 'a mic', { cutOff: true });
+    expect(mic.shape).toBe('square');
+    expect(mic.prompt).toMatch(/classroom. Draw the single object named in these extra words: a mic/u);
+    expect(mic.prompt).not.toContain(WINGED_AMBIENT_DIRECTION);
+    expect(mic.prompt).toContain('much smaller this time');
+    const vague = buildPrompt('ambient.sprites.1', pkg, texts, 'rounder, please');
+    expect(vague.prompt).toContain('If they only describe how to draw it');
+    expect(vague.prompt).toContain('wing-shaped ornament');
+    expect(vague.prompt).not.toContain(WINGED_AMBIENT_DIRECTION);
+  });
+
+  it('D-373: recognises a legacy winged job only when its frozen request had no extra words', () => {
+    const legacy = (extra: string) => `Friendly art for a primary school classroom. ${WINGED_AMBIENT_DIRECTION} Motif inspiration only: a meadow. Palette: #123456, #234567.${extra} Use the setting only as inspiration for the object’s motif. Draw no landscape, building backdrop or horizon.`;
+    expect(isWingedRequest(legacy(''))).toBe(true);
+    expect(isWingedRequest(legacy(' Extra art direction: a mic.'))).toBe(false);
+    expect(isWingedRequest(buildPrompt('ambient.sprites.1', pkg, { ...texts, style: 'Extra art direction: blue ink' }, '').prompt)).toBe(true);
+  });
+
+  it('D-373: reads the app palette, not colours written in supplied words', () => {
+    const palette = ['#123456', '#234567', '#345678'];
+    const withNote = (id: string) => buildPrompt(id, { ...pkg, artPalette: palette }, texts, 'Palette: #112233, #445566').prompt;
+    for (const id of ['ambient.sprites.0', 'pattern']) {
+      expect(picturePalette(withNote(id))).toBe('Palette: #123456, #234567, #345678.');
+    }
+    const band = buildPrompt('topBand', { ...pkg, artPalette: palette, bandColor: '#f6e9d1' }, texts, '').prompt;
+    expect(picturePalette(band)).toContain('Use #f6e9d1 as the flat ground colour.');
+  });
+
+  it('D-373: reads the palette from the earliest stored cut-out request', () => {
+    const prompt = 'Friendly art for a primary school classroom. One mascot standing at rest, facing forward. Mascot: a fox. '
+      + 'Palette: #123456, #234567, #345678. Isolate on a transparent background, with no backdrop or cast shadow. '
+      + 'If transparency is not possible, use one plain, flat colour far from all subject colours. No text, letters, numbers, logos, flags, or real people.';
+    expect(picturePalette(prompt)).toBe('Palette: #123456, #234567, #345678.');
+  });
+
+  it.each(['celebration.sprites.1', 'frame.cornerAccent'])('lets a named object lead for %s', (id) => {
+    const { prompt } = buildPrompt(id, pkg, texts, 'bir mikrofon');
+    expect(prompt.indexOf('bir mikrofon')).toBeGreaterThan(0);
+    expect(prompt.indexOf('bir mikrofon')).toBeLessThan(prompt.indexOf(texts.scene));
+    expect(prompt).toContain('If they only describe how to draw it, use this default');
+    expect(prompt).toContain('readable at 96 px');
+  });
+
+  it('separates small pattern objects from plain grain, even with figurative style or words', () => {
+    const stage = { ...texts, scene: 'neon stage with dancers', style: 'detailed figurative illustration' };
+    const pattern = buildPrompt('pattern', pkg, stage, '');
+    expect(pattern.prompt).toContain('small, separate, simple everyday objects on an almost white ground');
+    expect(pattern.prompt).toContain('no people, mascots, buildings or little scenes');
+    const texture = buildPrompt('texture', pkg, stage, 'stage with a microphone');
+    expect(texture.prompt).toContain('plain near-white paper or fabric grain');
+    expect(texture.prompt).not.toMatch(/stage|microphone|figurative|dancers/u);
   });
 
   it.each(['mascot.cheer', 'illustration.startLesson', 'counter.filled'])('only mentions matching the reference for %s if it goes along', (id) => {
@@ -70,6 +130,11 @@ describe('THM-10 picture prompts', () => {
     expect(yes.prompt).toMatch(/Match the (idle mascot|empty counter)’s design, drawn size/u);
     expect(no.prompt).not.toMatch(/idle mascot|empty counter|reference/u);
     expect(no.references).toEqual([]);
+    const retry = buildPrompt(id, pkg, texts, '', { cutOff: true });
+    expect(retry.references).toEqual(yes.references);
+    expect(retry.prompt).toContain('much smaller this time');
+    expect(retry.prompt).toContain('but use the smaller size above');
+    expect(retry.prompt).not.toContain('drawn size');
   });
 
   it.each([
@@ -105,6 +170,31 @@ describe('THM-10 picture prompts', () => {
 function svg(width: number, height: number, shapes: string): Buffer {
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${shapes}</svg>`);
 }
+
+describe('THM-10 D-373: bold tile encoding', () => {
+  it('keeps a motif just inside the wrap untouched by edge repair', async () => {
+    const { size } = SLOTS.pattern;
+    const input = sharp(svg(size.w, size.h,
+      '<rect width="512" height="512" fill="#fafafa"/><rect x="10" y="180" width="12" height="80" fill="#a99a88"/>')).removeAlpha();
+    const repaired = await softenTileWrap(input, size);
+    expect(await repaired.extract({ left: 10, top: 180, width: 12, height: 80 }).raw().toBuffer())
+      .toEqual(await input.extract({ left: 10, top: 180, width: 12, height: 80 }).raw().toBuffer());
+  });
+
+  it('preserves the midpoint wrap for quiet stock', async () => {
+    const { size, maxBytes } = SLOTS.pattern;
+    const input = await sharp(svg(size.w, size.h,
+      '<rect width="512" height="512" fill="#fff"/><circle cx="96" cy="128" r="24" fill="#999"/>')).png().toBuffer();
+    const bytes = await finishPicture('pattern', input);
+    expect(bytes.length).toBeLessThanOrEqual(maxBytes);
+    const image = sharp(bytes);
+    const red = async (left: number, top: number) => (await image.clone().extract({ left, top, width: 1, height: 1 }).raw().toBuffer())[0]!;
+    expect(await red(352, 384)).toBeLessThan(220);
+    expect(await red(96, 128)).toBeGreaterThan(240);
+    expect(await finishPicture('pattern', input)).toEqual(bytes);
+  });
+
+});
 
 function pose(offset: number) {
   const tall = 300 + offset * 25;
@@ -165,6 +255,19 @@ const keyedCounter = (filled: boolean) => sharp(svg(512, 512, `
   <circle cx="256" cy="251" r="119" fill="${filled ? '#ebc078' : '#39dc39'}"/>
   ${filled ? '<path d="M256 126 L283 222 L376 251 L283 279 L256 375 L229 279 L135 251 L229 222 Z" fill="#c96362"/>' : ''}
 `)).jpeg({ quality: 95 }).toBuffer();
+
+it('D-373: crops an alpha cut-out before shrinking, retaining fine lines in a wide retry canvas', async () => {
+  const stripes = Array.from({ length: 24 }, (_, i) => `<rect x="${576 + i * 16}" y="416" width="16" height="192" fill="${i % 2 ? '#fff' : '#161616'}"/>`).join('');
+  const input = await sharp(svg(1536, 1024, stripes)).png().toBuffer();
+  const bytes = await finishPicture('ambient.sprites.1', input);
+  const row = await sharp(bytes).extract({ left: 4, top: 48, width: 88, height: 1 }).ensureAlpha().raw().toBuffer();
+  // Check the center of each line, well away from the anti-aliased transitions.
+  for (let i = 0; i < 24; i++) {
+    const x = Math.floor((i + 0.5) * 88 / 24) * 4;
+    if (i % 2) expect(row[x]).toBeGreaterThan(200);
+    else expect(row[x]).toBeLessThan(65);
+  }
+});
 
 const simpleSprite = (index: number) => sharp(svg(360, 360, [
   '<path d="M 186 93 Q 87 122 98 214 Q 211 303 247 84 Q 231 99 186 93 Z" fill="#508779"/>',
@@ -371,6 +474,17 @@ describe('THM-10 picture finishing', () => {
     ]));
     expect(bundle.report.errors).toEqual([]);
     expect(bundle.assets.map(({ lock }) => lock.checks.includes('contrast'))).toEqual([true, true]);
+    // No matching local hashes: an exported tile must not be changed by another server.
+    for (const asset of bundle.assets) expect(asset.bytes).toEqual(results.get(asset.id));
+  });
+
+  it('still strips metadata from an unknown tile even when it has no seam', async () => {
+    const { size } = SLOTS.pattern;
+    const source = await sharp({ create: { width: size.w, height: size.h, channels: 3, background: '#fefdfa' } })
+      .withMetadata({ orientation: 1 }).webp().toBuffer();
+    const checked = await encodeThemePicture('pattern', source, false);
+    expect((await sharp(source).metadata()).exif).toBeDefined();
+    expect((await sharp(checked.bytes).metadata()).exif).toBeUndefined();
   });
 
   it('keeps near-white paper grain visible while staying on pale text-safe stock', async () => {

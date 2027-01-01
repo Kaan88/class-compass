@@ -1,6 +1,7 @@
 /** Pixel work for theme builds. JS only sees fitted pixels or small previews; decoding and resampling stay in sharp. */
 import sharp from 'sharp';
 import type { Sharp } from 'sharp';
+import { tileEdgesMatch } from '../../files/themePicture.ts';
 
 type Size = { w: number; h: number };
 type Dimensions = { width: number; height: number };
@@ -191,11 +192,11 @@ function unmixEdge(data: Buffer, { width, height }: Dimensions, ground: number[]
   }
 }
 
-function subjectBounds(data: Buffer, { width, height }: Dimensions): Crop | undefined {
+function subjectBounds(data: Buffer, { width, height }: Dimensions, mask = false): Crop | undefined {
   let left = width, right = -1, top = height, bottom = -1, solid = 0;
   for (let i = 0; i < width * height; i++) {
-    const a = data[i * 4 + 3]!;
-    if (a < 9) continue;
+    const a = data[mask ? i : i * 4 + 3]!;
+    if (a < (mask ? 1 : 9)) continue;
     if (a >= 128) solid++;
     const x = i % width, y = Math.floor(i / width);
     left = Math.min(left, x);
@@ -203,24 +204,21 @@ function subjectBounds(data: Buffer, { width, height }: Dimensions): Crop | unde
     top = Math.min(top, y);
     bottom = Math.max(bottom, y);
   }
-  if (solid < width * height * 0.005) return undefined;
+  if (mask ? right < left : solid < width * height * 0.005) return undefined;
   return { left, top, width: right - left + 1, height: bottom - top + 1 };
 }
 
-export async function fitCutout(image: Sharp, { w, h }: Size, { mascot, counter, clearHoles }: {
+export async function fitCutout(image: Sharp, source: Dimensions, { w, h }: Size, { mascot, counter, clearHoles }: {
   mascot: boolean; counter: boolean; clearHoles: boolean;
 }): Promise<Sharp | 'cutOff' | undefined> {
   // Inspect the whole oriented source before trimming. Even a tiny slot needs enough edge detail to tell a tip from a cut.
-  let { data, info } = await image.clone().resize(Math.max(512, w), Math.max(512, h), { fit: 'inside', withoutEnlargement: true })
+  const { data, info } = await image.clone().resize(Math.max(512, w), Math.max(512, h), { fit: 'inside', withoutEnlargement: true })
     .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   let clear = 0;
   for (let p = 3; p < data.length; p += 4) if (data[p]! < 9) clear++;
-  if (clear >= data.length / 4 * 0.005) {
+  const hasTransparency = clear >= data.length / 4 * 0.005;
+  if (hasTransparency) {
     if (edgeIsCutOff(data, info)) return 'cutOff';
-    // The larger preview is only an inspection for genuine alpha; keep its existing slot fit.
-    if (info.width > w || info.height > h || (info.width < w && info.height < h)) {
-      ({ data, info } = await image.resize(w, h, { fit: 'inside' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true }));
-    }
   } else {
     const keyed = removeGround(data, info, clearHoles);
     if (keyed === 'cutOff') return keyed;
@@ -232,7 +230,23 @@ export async function fitCutout(image: Sharp, { w, h }: Size, { mascot, counter,
   const margin = Math.round(Math.min(w, h) * (counter ? 0.075 : 0.045));
   const height = h - 2 * margin;
   const width = w - 2 * margin;
-  const trimmed = sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).extract(bounds);
+  // Project the preview bounds outward onto the original. Shrinking the full canvas first
+  // would throw away the subject's detail, especially with the wide margins of a retry.
+  let trimmed: Sharp;
+  if (hasTransparency) {
+    const scaleX = source.width / info.width, scaleY = source.height / info.height;
+    const left = Math.floor(bounds.left * scaleX), top = Math.floor(bounds.top * scaleY);
+    const width = Math.min(source.width, Math.ceil((bounds.left + bounds.width) * scaleX)) - left;
+    const height = Math.min(source.height, Math.ceil((bounds.top + bounds.height) * scaleY)) - top;
+    // Preview resampling can extend the bounds by a few pixels. Refine using only
+    // the original alpha plane, so the fitted art still reaches the same baseline.
+    const mask = await image.clone().extract({ left, top, width, height }).extractChannel('alpha').raw().toBuffer();
+    const exact = subjectBounds(mask, { width, height }, true);
+    if (!exact) return undefined;
+    trimmed = image.ensureAlpha().extract({ ...exact, left: left + exact.left, top: top + exact.top });
+  } else {
+    trimmed = sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).extract(bounds);
+  }
   // Hold the baseline for every pose. Preserve proportions if a very wide pose cannot fill the height.
   const { data: sprite, info: fitted } = await trimmed.resize(width, height, { fit: 'inside' }).raw().toBuffer({ resolveWithObject: true });
   const left = Math.floor((w - fitted.width) / 2);
@@ -243,11 +257,11 @@ export async function fitCutout(image: Sharp, { w, h }: Size, { mascot, counter,
   });
 }
 
-function feather(data: Buffer, { w, h }: Size, radius: number, vertical: boolean) {
+function feather(data: Buffer, { w, h }: Size, radius: number, vertical: boolean, flat = 0) {
   const length = vertical ? h : w, lines = vertical ? w : h;
   const stride = vertical ? w : 1, lineStride = vertical ? 1 : w;
   for (let n = 0; n < radius; n++) {
-    const mix = 0.5 * (1 - smoothstep(n / radius));
+    const mix = 0.5 * (1 - smoothstep((n - flat) / (radius - flat)));
     for (let line = 0; line < lines; line++) {
       const a = (line * lineStride + n * stride) * 3;
       const b = (line * lineStride + (length - 1 - n) * stride) * 3;
@@ -258,6 +272,74 @@ function feather(data: Buffer, { w, h }: Size, radius: number, vertical: boolean
       }
     }
   }
+}
+
+/** Prefer the old midpoint for quiet stock. Otherwise find the lowest-detail join
+ * outside the first repair, including the pixels WebP sees around the boundary. */
+function quietWrap(data: Buffer, { w, h }: Size, vertical: boolean) {
+  const length = vertical ? h : w, lines = vertical ? w : h;
+  const stride = vertical ? w : 1, lineStride = vertical ? 1 : w;
+  const score = (join: number) => {
+    let change = 0;
+    for (let line = 0; line < lines; line++) {
+      const start = (line * lineStride + (join - 4) * stride) * 3;
+      for (let n = 0; n < 7; n++) for (let c = 0; c < 3; c++) {
+        const p = start + n * stride * 3 + c;
+        change += Math.abs(data[p]! - data[p + stride * 3]!);
+      }
+    }
+    return change / (lines * 7 * 3);
+  };
+  let best = Math.floor(length / 2), detail = score(best);
+  if (detail <= 2) return best;
+  for (let join = 36; join <= length - 36; join += 2) {
+    const next = score(join);
+    if (next < detail) { best = join; detail = next; }
+  }
+  return best;
+}
+
+/** Give lossy WebP calmer neighbourhoods on both sides without changing the interior. */
+export async function softenTileWrap(image: Sharp, size: Size) {
+  const pixels = await image.clone().raw().toBuffer();
+  feather(pixels, size, 8, false, 4);
+  feather(pixels, size, 8, true, 4);
+  return sharp(pixels, { raw: { width: size.w, height: size.h, channels: 3 } });
+}
+
+/** The tile's ground is its most frequent exact RGB colour, before any extra blur. */
+export function tileGround(pixels: Buffer): [number, number, number] {
+  const counts = new Map<number, number>();
+  let mode = 0, highest = 0;
+  for (let p = 0; p < pixels.length; p += 3) {
+    const rgb = (pixels[p]! << 16) | (pixels[p + 1]! << 8) | pixels[p + 2]!;
+    const count = (counts.get(rgb) ?? 0) + 1;
+    counts.set(rgb, count);
+    if (count > highest) { mode = rgb; highest = count; }
+  }
+  return [mode >> 16, (mode >> 8) & 255, mode & 255];
+}
+
+/** Keep the ground in the palette, even when it is between two ordinary quantization steps. */
+export function reduceTileColours(pixels: Buffer, ground: readonly [number, number, number], step: number) {
+  return pixels.map((channel, p) => {
+    const anchor = ground[p % 3]!;
+    return Math.max(0, Math.min(255, anchor + Math.round((channel - anchor) / step) * step));
+  });
+}
+
+/** Refit wrap pixels after simplifying the tile, then use a lossless encode.
+ * Progressively smaller colour fields keep the design even when fine noise won't fit. */
+export async function simplifyTile(image: Sharp, size: Size, detail: number) {
+  const { w, h } = size;
+  // Materialise the reduction before enlarging; Sharp only applies one resize per pipeline.
+  const small = await image.clone().resize(detail, detail, { fit: 'fill' }).raw().toBuffer();
+  const pixels = await sharp(small, { raw: { width: detail, height: detail, channels: 3 } })
+    .resize(w, h, { fit: 'fill', kernel: detail === 32 ? 'nearest' : 'linear' }).raw().toBuffer();
+  const radius = detail === 32 ? w / detail : 16;
+  feather(pixels, size, radius, false);
+  feather(pixels, size, radius, true);
+  return sharp(pixels, { raw: { width: w, height: h, channels: 3 } });
 }
 
 export async function makeTile(fitted: Sharp, size: Size, texture: boolean): Promise<Sharp> {
@@ -273,11 +355,11 @@ export async function makeTile(fitted: Sharp, size: Size, texture: boolean): Pro
   }
   feather(pixels, size, 32, false);
   feather(pixels, size, 32, true);
-  // Move the repaired joins to the center. The new wrap meets already-adjacent source pixels.
+  // Move the original repaired joins inward and wrap at quiet, adjacent source pixels.
   const offset = Buffer.allocUnsafe(pixels.length);
+  const top = quietWrap(pixels, size, true), middle = quietWrap(pixels, size, false) * 3;
   for (let y = 0; y < h; y++) {
-    const row = ((y + Math.floor(h / 2)) % h) * w * 3;
-    const middle = Math.floor(w / 2) * 3;
+    const row = ((y + top) % h) * w * 3;
     pixels.copy(offset, y * w * 3, row + middle, row + w * 3);
     pixels.copy(offset, (y + 1) * w * 3 - middle, row, row + middle);
   }
@@ -289,19 +371,7 @@ export async function makeTile(fitted: Sharp, size: Size, texture: boolean): Pro
 
 /** Check the decoded tile: WebP may quantize the two sides of a join differently. */
 export async function seamsMatch(bytes: Buffer, { w, h }: Size): Promise<boolean> {
-  const pixels = await sharp(bytes).removeAlpha().raw().toBuffer();
-  let total = 0;
-  const check = (a: number, b: number) => {
-    for (let c = 0; c < 3; c++) {
-      const d = Math.abs(pixels[a * 3 + c]! - pixels[b * 3 + c]!);
-      total += d;
-      if (d > 12) return false;
-    }
-    return true;
-  };
-  for (let x = 0; x < w; x++) if (!check(x, (h - 1) * w + x)) return false;
-  for (let y = 0; y < h; y++) if (!check(y * w, y * w + w - 1)) return false;
-  return total / ((w + h) * 3) <= 3;
+  return tileEdgesMatch(await sharp(bytes).toColourspace('srgb').ensureAlpha().raw().toBuffer(), w, h);
 }
 
 export async function makeBand(image: Sharp, { width, height }: Dimensions, { w, h }: Size): Promise<Sharp> {

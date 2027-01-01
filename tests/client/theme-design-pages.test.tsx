@@ -487,7 +487,7 @@ it('THM-10 D7: picture selection retains drafts and a lost paid reply stays an e
   expect(screen.getByTestId('dirty').textContent).toBe('true');
   await user.selectOptions(picker, 'mascot.idle');
   expect(field.value).toBe('a new scarf');
-  await user.click(screen.getByRole('button', { name: en['themeDesign.retryOne'] }));
+  await user.click(screen.getByRole('button', { name: en['common.save'] }));
   await waitFor(() => expect(screen.getByRole('status').textContent).toBeTruthy());
   expect(screen.getByRole('status').textContent).not.toBe(en['common.saved']);
   expect(api).toHaveBeenCalledTimes(1);
@@ -525,6 +525,56 @@ it.each(['build', 'todayLimit', 'monthLimit'] as const)('THM-10 C6: administrato
   expect(screen.queryByText(/Ask an administrator/u)).toBeNull();
 });
 
+it.each(['en', 'tr'] as const)('D-373: tells teachers only about their free options after repeated refusals (%s)', (locale) => {
+  const words = locale === 'en' ? en : tr;
+  const queue = vi.fn();
+  const data: PictureStepsData = { ...extraWordsBuild, scheme: 'light', review: 'making', pictures: [
+    { id: 'mascot.idle', sha: null, choice: 'base', state: 'failed', attempts: 2, failure: 'cutOff', repeatedRefusal: true },
+  ] };
+  wrap(<PictureSteps teacher data={data} queue={queue} save={vi.fn()} refresh={vi.fn()} pictureUrl={() => '/fake.webp'} />, locale);
+  expect(screen.getByText(words['themeDesign.failure.cutOff'], { exact: false })).toBeTruthy();
+  const advice = screen.getByText(words['themeDesign.repeatedRefusal']);
+  expect(advice.textContent).toContain(words['themeDesign.noPicture']);
+  expect(advice.textContent).toContain(locale === 'tr' ? 'ek açıklama' : 'extra words');
+  expect(advice.textContent?.toLowerCase()).not.toContain(words['themes.build.upload'].toLowerCase());
+  expect(advice.textContent).not.toContain(words['themes.build.choice.base']);
+  expect(queue).not.toHaveBeenCalled();
+});
+
+it.each(['en', 'tr'] as const)('D-373: shows guided administrators the actual retry quote and their free choices (%s)', (locale) => {
+  const words = locale === 'en' ? en : tr;
+  const queue = vi.fn();
+  const prompt = 'Draw it much smaller this time.';
+  const data: PictureStepsData = { ...extraWordsBuild, working: 0, scheme: 'light', review: 'making', pictures: [
+    { id: 'mascot.idle', sha: null, choice: 'base', state: 'failed', attempts: 2, failure: 'cutOff', repeatedRefusal: true, prompt },
+  ] };
+  wrap(<PictureSteps data={data} queue={queue} save={vi.fn()} refresh={vi.fn()} pictureUrl={() => '/fake.webp'} />, locale);
+  expect(screen.getByText(words['themes.build.failure.cutOff'], { exact: false })).toBeTruthy();
+  const advice = screen.getByText(words['themeDesign.adminRefusalChoices'], { exact: false });
+  for (const option of ['themeDesign.editPictures', 'themes.build.choice.base', 'themes.build.choice.none', 'themes.build.upload'] as const) {
+    expect(advice.textContent).toContain(words[option]);
+  }
+  expect(screen.getByText(prompt, { selector: 'pre' }).closest('details')?.textContent).toContain(words['themes.build.prompt']);
+  expect(queue).not.toHaveBeenCalled();
+});
+
+it('D-373: card texture has a quote and free omission, but no extra words editor or advice', async () => {
+  const user = userEvent.setup();
+  const build: B.TeacherBuild = { ...extraWordsBuild, pictures: [...extraWordsBuild.pictures, {
+    id: 'texture', choice: 'base', state: 'failed', attempts: 2, failure: 'unusable', repeatedRefusal: true,
+    sha: null, note: 'an old note', prompt: 'Plain near-white grain.',
+  }] };
+  wrap(changePictures(build), 'en');
+  openExtraWords();
+  await user.selectOptions(screen.getByRole('combobox', { name: en['themeDesign.editPictures'] }), 'texture');
+  expect(screen.queryByRole('textbox', { name: en['themeDesign.pictureNote'] })).toBeNull();
+  expect(screen.queryByRole('button', { name: en['common.save'] })).toBeNull();
+  expect(screen.getByRole('button', { name: en['themeDesign.noPicture'] })).toBeTruthy();
+  expect(screen.getAllByText('Plain near-white grain.', { selector: 'pre' }).length).toBeGreaterThan(0);
+  expect(screen.getByText(en['themeDesign.repeatedTextureRefusal']).textContent).not.toContain('extra words');
+  expect(api).not.toHaveBeenCalled();
+});
+
 it.each([false, true])('THM-10 N9/N4: a refused teacher save explains the next step without placeholders (waiting limit: %s)', async (limit) => {
   const data: PictureStepsData = { id: 'build', version: 6, maker: null, ready: 1, total: 1, working: 0, scheme: 'light', review: 'returned',
     left: { today: 0, month: 0, build: 0 }, pictures: [{ id: 'mascot.idle', sha: 'mascot', choice: 'own', state: 'ready', attempts: 1, failure: null }] };
@@ -536,7 +586,7 @@ it.each([false, true])('THM-10 N9/N4: a refused teacher save explains the next s
   expect(err.textContent).toBe(limit ? en['themeDesign.waitingOwn'].replace('{limit}', '5') : en['themeDesign.notSent']);
 });
 
-it('THM-10 R4: a paid retry uses the newly saved note and its new version, or does not pay at all', async () => {
+it('THM-10 R4: a paid retry waits for the new note to save and quotes its new prompt and version', async () => {
   const fixture = {
     id: 'build', version: 4, working: 0, maker: 'opaque', left: { today: 12, month: 50, build: 50, teacherMonth: 60 },
     look: { scheme: 'light' }, pictures: [{ id: 'mascot.idle', note: 'old words', sha: 'mascot' }],
@@ -544,21 +594,29 @@ it('THM-10 R4: a paid retry uses the newly saved note and its new version, or do
   let refuses = true;
   api.mockImplementation(async (ep) => {
     if (ep === B.teacherUpdateBuildPicture && refuses) throw new Error('rejected');
-    return { ...fixture, version: 5 };
+    return { ...fixture, version: 5, pictures: [{ ...fixture.pictures[0]!, note: '', prompt: 'Draw it much smaller this time.' }] };
   });
   const refresh = vi.fn().mockResolvedValue({});
-  wrap(<PictureChanges build={fixture} update={vi.fn()} refresh={refresh} disabled={false} />, 'en');
+  function Sample() {
+    const [build, update] = useState(fixture);
+    return <PictureChanges build={build} update={update} refresh={refresh} disabled={false} />;
+  }
+  wrap(<Sample />, 'en');
   const details = screen.getByText(en['themeDesign.editPictures'], { selector: 'summary' }).parentElement!;
   details.setAttribute('open', '');
   const note = screen.getByRole('textbox', { name: en['themeDesign.pictureNote'] }) as HTMLTextAreaElement;
   expect(note.value).toBe('old words');
   fireEvent.change(note, { target: { value: '' } });
   const pay = screen.getByRole('button', { name: en['themeDesign.retryOne'] });
-  fireEvent.click(pay);
+  expect(pay).toHaveProperty('disabled', true);
+  fireEvent.click(screen.getByRole('button', { name: en['common.save'] }));
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   expect(api.mock.calls).toEqual([[B.teacherUpdateBuildPicture, { id: 'build', picture: 'mascot.idle', note: '', was: 'old words' }]]);
   expect(screen.getByRole('button', { name: en['common.save'] })).toHaveProperty('disabled', false);
   refuses = false;
+  fireEvent.click(screen.getByRole('button', { name: en['common.save'] }));
+  await screen.findByText('Draw it much smaller this time.', { selector: 'pre' });
+  expect(api.mock.calls.every(([ep]) => ep === B.teacherUpdateBuildPicture)).toBe(true);
   fireEvent.click(pay);
   await waitFor(() => expect(api).toHaveBeenCalledWith(B.teacherMakeBuildPictures, { id: 'build', version: 5, maker: 'opaque', pictures: ['mascot.idle'], opId: expect.any(String) }));
 });

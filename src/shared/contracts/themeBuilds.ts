@@ -24,6 +24,7 @@ export const BUILD_PICTURES: readonly string[] = PICTURE_SLOTS.flatMap((slot) =>
 );
 /** Cut from the scene by the app, never asked from the provider. */
 export const DERIVED_PICTURES: readonly string[] = ['scene.strip'];
+export const pictureTakesExtraWords = (id: string) => id !== 'texture' && !DERIVED_PICTURES.includes(id);
 export const BuildPictureId = z.string().max(64).refine((id) => BUILD_PICTURES.includes(id), 'Unknown picture');
 
 /** The saved slot a resumed build started from. */
@@ -88,13 +89,13 @@ export const BuildPicture = z.object({
   }).optional(),
   /** How often it was made. */
   attempts: z.number().int(),
-  /** The last two paid attempts after the last upload had the same picture refusal. */
+  /** The last two paid attempts after the last upload were picture refusals. */
   repeatedRefusal: z.boolean().optional(),
 });
 export type BuildPicture = z.infer<typeof BuildPicture>;
 
 /** Use this after limiting the batch: a reference to a future job is only valid if it is also confirmed. */
-export function quoteBuildPictures(pictures: BuildPicture[]) {
+export function quoteBuildPictures<T extends Pick<BuildPicture, 'id' | 'withAnchor'>>(pictures: T[]) {
   const included = new Set(pictures.map((p) => p.id));
   return pictures.map((p) => p.withAnchor && included.has(p.withAnchor.id)
     ? { ...p, prompt: p.withAnchor.prompt, reference: p.withAnchor.reference, referenceKey: `batch:${p.withAnchor.id}` }
@@ -255,7 +256,7 @@ export const saveThemeBuild = endpoint({
 });
 export const deleteThemeBuild = endpoint({ method: 'DELETE', path: '/api/admin/theme-builds/:id', access: 'admin', input: Id, output: z.object({ ok: z.literal(true) }) });
 
-/** Teachers get a positive list, never a raw build, package, prompt or model record. */
+/** Teachers get a positive list, including the quoted picture request, never a raw build, package or model record. */
 export const TeacherBuildSummary = ThemeBuildSummary.pick({
   id: true, name: true, version: true, builtinCopy: true, ready: true, working: true, total: true, createdAt: true, updatedAt: true,
 }).extend({
@@ -293,7 +294,7 @@ export const TeacherBuild = TeacherBuildSummary.extend({
   lookNeedsSave: z.boolean().optional(),
   savedOwnMascot: z.boolean().optional(),
   look: ThemeLook,
-  pictures: z.array(BuildPicture.pick({ id: true, state: true, sha: true, failure: true, choice: true, attempts: true, note: true })),
+  pictures: z.array(BuildPicture.pick({ id: true, state: true, sha: true, failure: true, choice: true, attempts: true, note: true, repeatedRefusal: true, prompt: true, withAnchor: true }).partial({ prompt: true })),
   used: z.number().int(),
   left: BuildPicturesLeft,
   maker: z.string().max(64).nullable(),

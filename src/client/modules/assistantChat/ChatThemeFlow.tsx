@@ -126,7 +126,7 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
           {!data.working && data.save !== "saved" && repeated.length > 0 ? (
             <div className="cc-stack">
               <p>{t("assistantChat.flow.repeatRefusal", { pictures: repeated.join(", ") })}</p>
-              {buildPath ? <a className={buttonClass("secondary")} href={buildPath}>{t("assistantChat.flow.changeExtraWords")}</a> : null}
+              {buildPath ? <a className={buttonClass("secondary")} href={buildPath}>{t("assistantChat.flow.openPictureChoices")}</a> : null}
             </div>
           ) : null}
           {data.save === "saved" ? (

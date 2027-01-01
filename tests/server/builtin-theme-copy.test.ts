@@ -11,6 +11,7 @@ import { THEMES } from '../../src/client/themes/registry.ts';
 import type { ThemeDefinition } from '../../src/client/themes/types.ts';
 import { aiConnections, aiConnectionUsage, auditEvents, classes, customThemes, sessions, themeAssets, themeBuildJobs, themeBuilds, themeRevisions, users } from '../../src/server/db/schema.ts';
 import { outstandingBuildPictures } from '../../src/server/modules/mcp/tools.ts';
+import { builtinPictureTexts } from '../../src/server/modules/themes/builds/builtinCopies.ts';
 import { purgeThemeBuilds } from '../../src/server/modules/themes/builds/service.ts';
 import { generateImage, streamChat } from '../../src/server/modules/aiConnections/provider.ts';
 import { PATTERN_LIMITS } from '../../src/shared/themePackage/limits.ts';
@@ -259,7 +260,8 @@ it.each([false, true])('keeps teacher copies private, editable and sendable with
   const build = await ok(school.teacherA.get(url));
   expect(build).not.toHaveProperty('package');
   expect(build).not.toHaveProperty('texts');
-  expect(build.pictures.every((p: object) => !('prompt' in p))).toBe(true);
+  // D-373: teachers see the exact request, here in the built-in's own words.
+  expect(build.pictures.find((p: { id: string }) => p.id === 'mascot.idle').prompt).toContain(`Mascot: ${builtinPictureTexts(key).mascot}.`);
   expect(build).toMatchObject({ review: { state: 'making' }, maker: null, total: 0, used: 0 });
   expect(env.db.select().from(customThemes).all()).toEqual([]);
   const submitted = await ok(school.teacherA.post(url + '/save', { version: build.version }));

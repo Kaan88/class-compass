@@ -966,6 +966,9 @@ The administrator page saves a draft; publishing is a separate, human step. The 
 - [ ] Run the joined S61/S62 fake-provider flow through saving and publishing, and check the Turkish build page at 375 px with enlarged text and a keyboard.
 - [ ] Check mascot poses for a consistent drawn scale: the prompt asks to match the resting mascot, but pixel fitting still uses each pose’s own bounds.
 - [ ] Follow-up: consider a capability check under “Test picture generation” for the provider’s background options.
+- [x] D-373: check tile detail and seams through save and import, sharp cut-outs, exact retry quotes and free choices after mixed refusals with local fixtures and fakes.
+- [x] D-373: verify pale sticker repeats, legacy texture notes and the earliest cut-out palette wording with local fixtures and fakes.
+- [ ] D-373: have a person review picture quality from an approved real maker.
 
 **S62a AI tools on v2 and picture visibility** (D-347; THM-11)
 External MCP clients still get build states and page links only.

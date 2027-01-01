@@ -195,8 +195,10 @@ describe('S62 theme-build cards (THM-10)', () => {
     expect(screen.getByText(/may already have been charged: Sleepy mascot/u)).toBeTruthy();
     expect(screen.getByRole('link', { name: /check on the build page/iu }).getAttribute('href')).toBe(buildPath);
     expect(screen.getByText(/A curled ribbon/u).closest('details')?.open).toBe(false);
-    expect(screen.getByText(/same reason: Celebration picture 2/u)).toBeTruthy();
-    expect(screen.getByRole('link', { name: /change extra words/u }).getAttribute('href')).toBe(buildPath);
+    const advice = screen.getByText(/refused more than once: Celebration picture 2/u);
+    expect(advice.textContent).toMatch(/Each try counts.*Original theme’s picture.*No picture.*Upload picture.*extra words/u);
+    expect(screen.queryByText(/same reason/u)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open picture choices' }).getAttribute('href')).toBe(buildPath);
     expect(screen.getByText(/1 place will use the base theme’s picture: Celebration picture 2/u)).toBeTruthy();
     expect(screen.getByText(/These poses will use your resting mascot: Sleepy mascot/u)).toBeTruthy();
     expect(screen.getByText(/Keep this chat open, or open it again/u)).toBeTruthy();

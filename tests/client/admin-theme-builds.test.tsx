@@ -155,6 +155,16 @@ describe('Admin theme builds', () => {
     expect(uses(Build.makeBuildPictures)).toHaveLength(0);
   });
 
+  it('D-373: keeps the card-texture quote and free choices without offering ignored words', async () => {
+    build = work({ pictures: [picture('texture', { state: 'failed', failure: 'unusable', attempts: 2, repeatedRefusal: true, prompt: 'Plain grain only.' })] });
+    await detail('en');
+    const info = screen.getByText(en['themes.build.repeatedTextureRefusal']);
+    expect(info.textContent).not.toContain('extra words');
+    expect(screen.getByText('Plain grain only.', { selector: 'pre' }).closest('details')?.textContent).toContain(en['themes.build.prompt']);
+    expect(screen.queryByText(/Extra words for/u)).toBeNull();
+    expect(uses(Build.makeBuildPictures)).toHaveLength(0);
+  });
+
   it('lists builds and designs before the separate paid mascot confirmation', async () => {
     const left = work().left;
     const ready = { id, state: 'ready', left, maker: 'opaque-maker', preview: {

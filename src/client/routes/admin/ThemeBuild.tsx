@@ -628,7 +628,8 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
                       <p>{t(build.builtinCopy && picture.choice === 'base' && picture.state === 'empty' ? 'themes.build.choice.base' : `themes.build.state.${picture.state}`)}</p>
                       {failure ? <p>{t(`themes.build.failure.${failure}`)}</p> : null}
                     </div>
-                    {picture.repeatedRefusal ? <p>{t('themes.build.repeatedRefusal')}</p> : null}
+                    {picture.repeatedRefusal && picture.choice !== 'none' ? <p>{t(Build.pictureTakesExtraWords(picture.id)
+                      ? 'themes.build.repeatedRefusal' : 'themes.build.repeatedTextureRefusal')}</p> : null}
                     {derived ? <p>{t('themes.build.derived')}</p> : null}
                     {picture.refusedFile ? <figure className="cc-theme-build-image">
                       <img src={urlFor(Build.refusedBuildPicture, { id, picture: picture.id, file: picture.refusedFile })}
@@ -652,7 +653,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
                         if (choice === 'own' || choice === 'base' || choice === 'none') void updatePicture(picture.id, { choice });
                       }} />
                     {feedbackAt(`${picture.id}:choice`)}
-                    {!derived ? <details className="cc-theme-build-prompt">
+                    {Build.pictureTakesExtraWords(picture.id) ? <details className="cc-theme-build-prompt">
                       <summary>{named(t('themes.build.note'))}</summary>
                       <TextArea label={named(t('themes.build.note'))} rows={2} maxLength={Build.BUILD_TEXT_LIMITS.note}
                         isReadOnly={busy} value={note} onChange={(value) => {
@@ -670,7 +671,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
                         changeEdits({ ...editsRef.current, notes });
                       })}>{t('themes.build.loadNote')}</Button></div> : null}
                       <Prompt text={picture.prompt} name={name} />
-                    </details> : null}
+                    </details> : !derived ? <Prompt text={picture.prompt} name={name} /> : null}
                   </article>
                 );
               })}

@@ -224,8 +224,16 @@ test('S61: an administrator makes, reviews and publishes a picture theme', async
       await expect(idle.getByRole('img', { name: 'Refused picture — not used in the theme' })).toBeVisible();
       await expect(count(0)).toBeVisible();
       await expect(left(1)).toBeVisible();
-      await make(button(idle, 'Try again: Resting mascot'), 1);
+      await button(idle, 'Try again: Resting mascot').click();
+      await expect(confirm.getByText(/^This makes 1 picture\./u)).toBeVisible();
+      await confirm.locator('summary').and(confirm.getByText(en['themes.build.prompt'], { exact: true })).click();
+      const quoted = await confirm.locator('pre').textContent();
+      expect(quoted).toContain('much smaller this time');
+      await button(confirm, 'Make').click();
+      confirmed++;
+      await expect(confirm).toBeHidden();
       await expect(ready(idle)).toBeVisible();
+      expect(maker.calls[1]).toBe(quoted);
       await expect(count(1)).toBeVisible();
       await expect(left(2)).toBeVisible();
     });
@@ -633,6 +641,11 @@ for (const locale of ['en', 'tr'] as const) {
       await button(t, words['themeDesign.discardWords']).press('Enter');
       await expect(extraWords).toHaveValue('');
       await extra.press('Enter');
+      const request = steps.locator('summary').and(steps.getByText(words['themes.build.prompt'], { exact: true }));
+      await request.press('Enter');
+      const quoted = await request.locator('..').locator('pre').allTextContents();
+      expect(quoted).toHaveLength(rest);
+      await request.press('Enter');
       await buyOther.press('Enter');
       await expect(steps.getByText(words['themeDesign.pictureWork'])).toBeVisible();
       await expect(steps.getByText(words['themeDesign.teacherAutoSend'])).toBeVisible();
@@ -650,6 +663,7 @@ for (const locale of ['en', 'tr'] as const) {
       await reopen.press('Enter');
       await expect(steps.getByText(words['themeDesign.state.waiting'], { exact: true })).toBeVisible({ timeout: 70_000 });
       expect(maker.calls).toHaveLength(rest + 1);
+      expect(maker.calls.slice(1).sort()).toEqual(quoted.sort());
       await shot(t, 'teacher-waiting');
       const gallery = t.locator('summary').filter({ hasText: words['themeDesign.finishedPictures'] });
       await expect(steps.locator('figure')).toHaveCount(0);
@@ -697,12 +711,18 @@ for (const locale of ['en', 'tr'] as const) {
       await button(t, words['common.cancel']).press('Enter');
       await reopen.press('Enter');
       await t.locator('summary').filter({ hasText: words['themeDesign.editPictures'] }).press('Enter');
-      await t.getByRole('combobox', { name: words['themeDesign.editPictures'], exact: true }).selectOption('pattern');
-      await button(t, words['themeDesign.noPicture']).press('Enter');
-      await expect(t.getByText(words['common.saved'], { exact: true })).toBeVisible();
-      await t.getByRole('combobox', { name: words['themeDesign.editPictures'], exact: true }).selectOption('mascot.sleepy');
-      await button(t, words['themeDesign.noPicture']).press('Enter');
-      await expect(t.getByText(words['common.saved'], { exact: true })).toBeVisible();
+      const choicePicker = t.getByRole('combobox', { name: words['themeDesign.editPictures'], exact: true });
+      const leaveOut = button(t, words['themeDesign.noPicture']);
+      const savedChoice = t.getByText(words['common.saved'], { exact: true });
+      for (const slot of ['pattern', 'mascot.sleepy']) {
+        // The saved notice arrives before the refresh releases the picture editor.
+        await expect(leaveOut).toBeEnabled();
+        await choicePicker.selectOption(slot);
+        await expect(choicePicker).toHaveValue(slot);
+        await expect(savedChoice).toBeHidden();
+        await leaveOut.press('Enter');
+        await expect(savedChoice).toBeVisible();
+      }
       await gallery.press('Enter');
       await expect(steps.getByText(words['themes.issue.BUILD_REUSE_IDLE_MASCOT'])).toBeVisible();
       const sleepy = steps.locator('figure').filter({ hasText: words['themes.build.picture.mascot.sleepy'] });

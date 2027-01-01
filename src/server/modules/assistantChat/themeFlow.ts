@@ -56,7 +56,8 @@ export function quoteThemeStart(ctx: RequestContext, args: Record<string, unknow
   promptGuard(ctx.db)([texts.mascot, texts.scene, texts.style]);
   assertFreeKey(ctx.db, pkg.key);
   const maker = makerTag(ready);
-  const { prompt } = buildPrompt(MASCOT, pkg, texts, '', { reference: false });
+  const { prompt, words } = buildPrompt(MASCOT, pkg, texts, '', { reference: false });
+  promptGuard(ctx.db)(words);
   return { key: pkg.key, name: pkg.name, maker, left, opId: newId(), prompt, look: themeLook(pkg) };
 }
 
