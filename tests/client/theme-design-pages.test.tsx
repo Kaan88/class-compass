@@ -43,6 +43,7 @@ it.each([['admin', 'en'], ['teacher', 'tr']] as const)('D-372: on-button retry u
   await act(async () => { reply.reject(new Error('lost reply')); });
   const error = screen.getByRole('alert');
   expect(error.textContent).toBe(words['themeCopy.error']);
+  if (locale === 'tr') expect(error.textContent).toBe('Kopyanız hazırlanamadı. Tekrar deneyin.');
   expect(button.getAttribute('aria-describedby')).toBe(error.id);
   const [ep, input] = api.mock.calls[0]!;
   expect(ep).toBe(endpoint);
@@ -388,6 +389,21 @@ function openExtraWords() {
   screen.getByText(en['themeDesign.editPictures'], { selector: 'summary' }).parentElement!.setAttribute('open', '');
   return screen.getByRole<HTMLTextAreaElement>('textbox', { name: en['themeDesign.pictureNote'] });
 }
+
+it('D-372: the teacher sees why a copied mascot pose cannot be bought first', async () => {
+  const user = userEvent.setup();
+  const b = { ...extraWordsBuild, builtinCopy: true as const, pictures: extraWordsBuild.pictures.map((p) =>
+    p.id === 'mascot.idle' ? { ...p, choice: 'base' as const, sha: null } : p) };
+  wrap(<PictureChanges build={b} update={vi.fn()} refresh={vi.fn()} disabled={false} />, 'en');
+  openExtraWords();
+  const pay = screen.getByRole('button', { name: en['themeCopy.replaceOne'] });
+  expect(pay).toHaveProperty('disabled', false);
+  await user.selectOptions(screen.getByRole('combobox', { name: en['themeDesign.editPictures'] }), 'mascot.cheer');
+  expect(pay).toHaveProperty('disabled', true);
+  expect(screen.getByText(en['themeCopy.poseNeedsOwnIdle'])).toBeTruthy();
+  await user.click(pay);
+  expect(api).not.toHaveBeenCalled();
+});
 
 it('THM-10 C1: typing spaces and newlines preserves the exact extra words until Save', async () => {
   const user = userEvent.setup();

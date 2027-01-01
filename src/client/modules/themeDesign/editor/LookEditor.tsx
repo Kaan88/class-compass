@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { LookPath, LookSettings, lookChanges, lookSettings, overlaps } from '../../../../shared/themePackage/customLook.ts';
+import { applyCornerEdit, LookPath, LookSettings, lookChanges, lookSettings, overlaps } from '../../../../shared/themePackage/customLook.ts';
 import { deriveThemePalette, MAIN_COLORS, type PaletteIssue } from '../../../../shared/themePackage/customPalette.ts';
 import { packageColors } from '../../../../shared/themePackage/art.ts';
 import { isTranslucentToken, PACKAGE_COLOR_TOKENS, type PackageColorToken } from '../../../../shared/themePackage/tokens.ts';
@@ -186,7 +186,9 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
     setRevisionNotice(false);
     const changes = lookChanges(atPath(next, path), value, path);
     if (path === 'avatar' || path.startsWith('avatar.')) forgetPalette(paletteKey);
-    draftState.change({ look: setAtPath(next, path, value),
+    const changed = setAtPath(next, path, value);
+    draftState.change({ look: path.startsWith('shape') && LookSettings.shape.shape.safeParse(changed.shape).success
+      ? applyCornerEdit(look, changed) : changed,
       pins: [...new Set([...pins, ...changes.filter((key) => LookPath.safeParse(key).success)])] }, typing);
   };
 

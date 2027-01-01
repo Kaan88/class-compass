@@ -57,7 +57,16 @@ export function buildPreview(base: ThemeDefinition, id: string, work: PreviewPic
   const ambientArt: NonNullable<ThemeDefinition['ambientArt']>[number][] = [];
   for (const slot of PICTURE_SLOTS) {
     if (slot === 'ambient.sprites' || slot === 'celebration.sprites') {
-      pictures[slot] = BUILD_PICTURES.filter((key) => key.startsWith(`${slot}.`)).flatMap((key, i) => {
+      const keys = BUILD_PICTURES.filter((key) => key.startsWith(`${slot}.`));
+      if (builtinCopy && keys.every((key) => chosen.get(key)?.choice === 'base')) {
+        pictures[slot] = base.pictures[slot];
+        if (slot === 'ambient.sprites') {
+          ambientPaths.push(...(base.ambientPaths ?? []));
+          ambientArt.push(...(base.ambientArt ?? []));
+        }
+        continue;
+      }
+      pictures[slot] = keys.flatMap((key, i) => {
         const url = choose(key);
         if (!url) return [];
         if (slot === 'ambient.sprites') {

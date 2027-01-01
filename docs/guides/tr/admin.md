@@ -226,7 +226,7 @@ Bir tema **resimli paket (.cctheme)** ya da **renk paketi (.json)** olarak geleb
 
 ### Kendi sürümünüzü yapın
 
-**Hazır temalar** bölümünde **Kendi sürümümü yap**'ı seçin. Görünümü hemen düzenleyebilirsiniz. Kopya, hazır temanın resimlerini ücretsiz kullanır ve hazır temayı değiştirmez. Yeni renkler deneyebilir veya temaya başka bir ad verebilirsiniz. Sıfırlarsanız başladığınız görünüme dönersiniz. **Taslak olarak kaydet**'i seçin. Hazır olduğunda **Temalar** sayfasından inceleyip yayımlayın. Aynı temadan dilediğiniz zaman yeni bir kopya yapabilirsiniz. **Resimleri düzenle** isteğe bağlıdır.
+**Hazır temalar** bölümünde **Kendi sürümümü yap**'ı seçin. Görünümü hemen düzenleyebilirsiniz. Kopya, hazır temanın resimlerini ücretsiz kullanır ve hazır temayı değiştirmez. Yeni renkler deneyebilir veya temaya başka bir ad verebilirsiniz. Sıfırlarsanız başladığınız görünüme dönersiniz. **Taslak olarak kaydet**'i seçin. Hazır olduğunda **Temalar** sayfasından inceleyip yayımlayın. Aynı temadan dilediğiniz zaman yeni bir kopya yapabilirsiniz. **Resimleri değiştir** isteğe bağlıdır.
 
 ### Resimli tema hazırlama
 

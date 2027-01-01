@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import type { LookEdit } from '../../../../shared/contracts/themeLooks.ts';
-import { changedLookPath, lookChanges, scopedLook, LookSettings, type LookHistory, validateLook } from '../../../../shared/themePackage/customLook.ts';
+import { applyCornerEdit, changedLookPath, lookChanges, scopedLook, LookSettings, type LookHistory, validateLook } from '../../../../shared/themePackage/customLook.ts';
 import { inspectPalette } from '../../../../shared/themePackage/customPalette.ts';
 import { PACKAGE_COLOR_TOKENS } from '../../../../shared/themePackage/tokens.ts';
 import type { Db } from '../../../db/client.ts';
@@ -8,11 +8,21 @@ import { conflict, invalid } from '../../../lib/errors.ts';
 import { promptGuard } from './privacy.ts';
 
 export type Edit = z.infer<typeof LookEdit>['edit'];
-export function checkLookLabels(db: Db, look: Pick<LookSettings, 'name' | 'description'>, before?: LookSettings) {
+type BuiltinLabels = { original: LookSettings; name: LookSettings['name'] };
+
+export function checkLookLabels(db: Db, look: Pick<LookSettings, 'name' | 'description'>, before?: LookSettings, builtin?: BuiltinLabels) {
   const guard = promptGuard(db, { singleLetterLabels: false });
   for (const field of ['name', 'description'] as const) {
     for (const lang of ['en', 'tr'] as const) {
-      if (look[field][lang] !== before?.[field][lang]) guard([look[field][lang]], false, [field + '.' + lang]);
+      const label = look[field][lang];
+      if (label === before?.[field][lang] || label === builtin?.original[field][lang]) continue;
+      // Exempt the exact built-in title, not other words on either side of it.
+      const title = builtin?.name[lang];
+      const escaped = title?.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+      const text = field === 'name' && escaped
+        ? label.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escaped}(?![\\p{L}\\p{M}\\p{N}])`, 'gu'), ' ')
+        : label;
+      guard([text], false, [field + '.' + lang]);
     }
   }
 }
@@ -40,12 +50,12 @@ export function proposedLook(before: LookSettings, patch: unknown, fields: reado
   return { proposed, keptPins, blockingPins };
 }
 
-export function revisedLook(db: Db, before: LookSettings, history: LookHistory | undefined, edit: Edit, manual: boolean, version = history?.version ?? 1) {
+export function revisedLook(db: Db, before: LookSettings, history: LookHistory | undefined, edit: Edit, manual: boolean, version = history?.version ?? 1, builtin?: BuiltinLabels) {
   const locked = history?.locked ?? [];
-  const next = edit.kind === 'set' ? edit.look : edit.kind === 'reset' ? history?.original : history?.previous;
+  const next = edit.kind === 'set' ? applyCornerEdit(before, edit.look) : edit.kind === 'reset' ? history?.original : history?.previous;
   if (!next) throw conflict('There is no earlier look to restore', { reason: 'THEME_LOOK_NO_HISTORY' });
   const changes = lookChanges(before, next);
-  checkLookLabels(db, next, before);
+  checkLookLabels(db, next, before, builtin);
   const { report, pkg } = validateLook(next);
   if (!pkg) {
     const errors = report.errors.slice(0, 20).map(({ code, path, params }) => ({ code, path, params }));

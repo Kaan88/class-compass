@@ -116,6 +116,7 @@ export const ThemeBuildSummary = z.object({
   /** Grows with every change, also when a job ends. */
   version: z.number().int(),
   builtinCopy: z.literal(true).optional(),
+  keepsBuiltinPictures: z.literal(true).optional(),
   ready: z.number().int(),
   working: z.number().int(),
   total: z.number().int(),
@@ -273,6 +274,9 @@ export const ThemeLook = z.object({
 });
 export const poseSkipped = (picture: string, idleChoice: BuildPicture['choice'] | null | undefined) =>
   idleChoice === 'none' && picture !== 'mascot.idle' && picture.startsWith('mascot.');
+
+/** A new pose is discarded on save unless the copy has a resting mascot of its own. */
+export const copyPoseNeedsOwnIdle = (picture: string, ownIdle: boolean) => !ownIdle && poseSkipped(picture, 'none');
 
 type WorkPicture = Pick<BuildPicture, 'id' | 'choice' | 'sha' | 'attempts'>;
 /** Same completeness rule on the guided pages and in the teacher's list. */

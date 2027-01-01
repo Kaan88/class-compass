@@ -624,8 +624,10 @@ that revision after you checked, check the package again before replacing it.
 On **Themes** (administrators) or **My themes** (teachers), choose **Make my own version** on a built-in theme.
 The app opens the look editor for an unpublished copy. No picture is generated or stored; the copy uses the
 original pictures, frame and scene layout. The pattern still follows the package opacity limit. Reset restores
-the copied look, not anyone else's work. Teachers explicitly send it for review; administrators save and
-publish through the usual draft review. The copy does not require a school chat or picture connection.
+the copied look, including its separate button and student-card corners. Editing either corner radius
+uses the chosen radii instead. The starting look and borrowed art remain available when a saved copy
+is reopened after its working files expire. Teachers explicitly send it for review; administrators save
+and publish through the usual draft review. The copy does not require a school chat or picture connection.
 
 ### Examples
 

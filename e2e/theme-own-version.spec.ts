@@ -104,6 +104,11 @@ for (const locale of ['en', 'tr'] as const) test(`free copies in ${locale}: keyb
         await expect(preview).toBeVisible();
         await expect(page.getByRole('heading', { name: words['lookEditor.heading'], exact: true })).toBeFocused();
         await axe(page, '[data-testid="theme-look-entry"]');
+        await button(page, words['lookEditor.group.boxes']).press('Enter');
+        await editor.getByText(words['lookEditor.all'], { exact: true }).press('Enter');
+        await expect(editor.locator('[data-look-path="shape.radiusRem"] input')).toBeVisible();
+        await expect(editor.locator('[data-look-path="shape.borrowCorners"]')).toHaveCount(0);
+        await axe(page, '[data-testid="theme-look-editor"]');
         const load = () => ok<z.infer<typeof LookState>>(page, 'GET', `/api/${role}/theme-builds/${id}/look`);
         const scheme = editor.getByRole('combobox', { name: words['lookEditor.field.scheme'], exact: true });
         if (!await scheme.isVisible()) await button(page, words['lookEditor.group.colors']).press('Enter');

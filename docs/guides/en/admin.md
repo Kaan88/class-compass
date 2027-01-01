@@ -225,7 +225,7 @@ A theme can come as a **picture bundle (.cctheme)** or a **recolour (.json)**. A
 
 ### Make your own version
 
-In **Built-in themes**, choose **Make my own version**. The look editor opens right away. The copy keeps the original pictures for free and never changes the original. You can rename it or try new colours; resetting takes you back to the look you started with. Choose **Save as draft**, then review and publish it from **Themes** when it is ready. You can make another copy of the same theme at any time. **Edit pictures** is optional.
+In **Built-in themes**, choose **Make my own version**. The look editor opens right away. The copy keeps the original pictures for free and never changes the original. You can rename it or try new colours; resetting takes you back to the look you started with. Choose **Save as draft**, then review and publish it from **Themes** when it is ready. You can make another copy of the same theme at any time. **Change pictures** is optional.
 
 ### Making a theme with pictures
 

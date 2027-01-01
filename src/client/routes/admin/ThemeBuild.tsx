@@ -116,7 +116,7 @@ function BuildList({ list, reason, error, showDesign }: { showDesign: boolean; l
             <li key={item.id} className="cc-stack">
               <strong>{name}</strong>
               {item.teacherOwned ? <span>{t('themeDesign.teacherOwned', { name: item.ownerName ?? t('themeDesign.teacherUnknown') })}</span> : null}
-              <span>{item.builtinCopy ? t('themeCopy.keepsPictures') : t('themes.build.count', { ready: item.ready, total: item.total })}</span>
+              {!item.builtinCopy || item.keepsBuiltinPictures ? <span>{item.keepsBuiltinPictures ? t('themeCopy.keepsPictures') : t('themes.build.count', { ready: item.ready, total: item.total })}</span> : null}
               <div className="cc-row">
                 <a className={buttonClass()} href={Build.themeBuildPath(item.id) + (item.guided ? '&guided=1' : '')} onClick={(event) => {
                   if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -530,7 +530,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
       {lookEditor}
       <div className="cc-card cc-stack">
         <div role="status">
-          {build.builtinCopy ? <p>{t('themeCopy.keepsPictures')}</p> : <>
+          {build.builtinCopy ? (build.keepsBuiltinPictures ? <p>{t('themeCopy.keepsPictures')}</p> : null) : <>
             <p>{t('themes.build.count', { ready: build.ready, total: build.total })}</p>
             <p>{t('themes.build.left', { today: build.left.today, month: build.left.month, build: build.left.build })}</p>
           </>}

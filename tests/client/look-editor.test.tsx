@@ -11,7 +11,7 @@ import { PackageDto } from '../../src/shared/contracts/themes.ts';
 import { teacherBuildLook, teacherEditBuildLook } from '../../src/shared/contracts/themeLooks.ts';
 import { definitionFromPackage } from '../../src/client/themes/custom.tsx';
 import { getCustomTheme } from '../../src/client/themes/registry.ts';
-import { en } from '../messages.ts';
+import { en, tr } from '../messages.ts';
 import { editColor } from '../../src/client/modules/themeDesign/editor/editColor.ts';
 import { BoxControls, SoundControls } from '../../src/client/modules/themeDesign/editor/SoundAndMotion.tsx';
 import { validateThemePackage } from '../../src/shared/themePackage/validate.ts';
@@ -143,6 +143,22 @@ describe('THM-15: editor working copy', () => {
     act(() => result.current.undo());
     expect(result.current.draft.look).toEqual(look);
     expect(result.current.canUndo).toBe(false);
+  });
+
+  it.each([['en', en], ['tr', tr]] as const)('D-372: Boxes never exposes a raw borrowing field (%s)', (locale, words) => {
+    const copy = { ...look, shape: { ...look.shape, borrowCorners: true as const } };
+    const fields = { look: copy, defaults: copy, pins: [], set: vi.fn(), release: vi.fn(), issue: () => null };
+    const { container, rerender } = render(<I18nProvider locale={locale}><BoxControls {...fields} /></I18nProvider>);
+    const check = () => {
+      const extra = screen.getByText(words['lookEditor.all'], { exact: true }).closest('details')!;
+      extra.open = true;
+      expect(extra.querySelector('input[type="number"]')).not.toBeNull();
+      expect(extra.querySelector('input[type="text"]')).toBeNull();
+      expect(container.querySelector('[data-look-path="shape.borrowCorners"]')).toBeNull();
+    };
+    check();
+    rerender(<I18nProvider locale={locale}><BoxControls {...fields} look={look} /></I18nProvider>);
+    check();
   });
 
   it('puts qualitative sliders and a sample button first and leaves numeric input under All settings', () => {

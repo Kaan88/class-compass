@@ -492,7 +492,8 @@ export function buildFailureWords(p: Pick<B.BuildPicture, 'id' | 'failure'>, loc
 
 export function outstandingBuildPictures(b: B.ThemeBuild) {
   const { mascotDone, other } = B.guidedPictures(b.pictures, { scheme: b.package.scheme === 'dark' ? 'dark' : 'light' });
-  return mascotDone ? other : b.pictures.filter((p) => p.id === 'mascot.idle').concat(other);
+  const pending = mascotDone ? other : b.pictures.filter((p) => p.id === 'mascot.idle').concat(other);
+  return b.builtinCopy ? pending.filter((p) => p.choice !== 'base') : pending;
 }
 
 const describeBuild = (b: B.ThemeBuild, locale: Locale) => ({

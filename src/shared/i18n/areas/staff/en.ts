@@ -692,6 +692,7 @@ export const en = {
   'themeCopy.busy': "Making your copy…",
   'themeCopy.error': "We couldn’t make your copy. Try again.",
   'themeCopy.keepsPictures': "This copy keeps the original pictures.",
+  'themeCopy.poseNeedsOwnIdle': "Make your own resting mascot before changing another pose.",
   'themeCopy.replaceOne': "Change a picture · 1 picture",
   'themeDesign.start': "Describe your theme",
   'themeDesign.design': "Design theme",

@@ -81,8 +81,10 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
   const conflict = Boolean(dirty && edit?.was !== stored);
   const needed = remakeNeeds(build, picture);
   const limit = B.pictureLimitBlock(build.left, needed);
-  const idleLeftOut = build.pictures.some((p) => p.id === 'mascot.idle' && p.choice === 'none');
-  const blockedPose = B.poseSkipped(picture, idleLeftOut ? 'none' : undefined);
+  const idle = build.pictures.find((p) => p.id === 'mascot.idle');
+  const idleLeftOut = idle?.choice === 'none';
+  const needsOwnIdle = build.builtinCopy && B.copyPoseNeedsOwnIdle(picture, idle?.choice === 'own' && Boolean(idle.sha));
+  const blockedPose = needsOwnIdle || B.poseSkipped(picture, idle?.choice);
   const basePose = idleLeftOut && build.pictures.some((p) => B.poseSkipped(p.id, 'none') && p.choice !== 'none');
   const anyDirty = build.pictures.some((p) => edits[p.id] && edits[p.id]!.note.trim() !== (p.note ?? ''));
   useEffect(() => {
@@ -149,7 +151,7 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
       <PictureAllowance left={build.left} />
       {build.maker && limit ? <p>{needed > 1 && !B.pictureLimitBlock(build.left, 1) ? t('themeDesign.remakePictureNeedsRoom') + ' ' : ''}{t(`themeDesign.blocked.${limit}`)}</p> : null}
       {conflict ? <p>{t('themeDesign.wordsChanged')}</p> : null}
-      {blockedPose ? <p>{t('themeDesign.poseNeedsMascot')}</p> : null}
+      {blockedPose ? <p>{t(needsOwnIdle ? 'themeCopy.poseNeedsOwnIdle' : 'themeDesign.poseNeedsMascot')}</p> : null}
       <div><Button isDisabled={unavailable || !build.maker || Boolean(limit) || conflict || blockedPose}
         onPress={() => void change('pay')}>{t(build.builtinCopy ? 'themeCopy.replaceOne' : 'themeDesign.retryOne')}</Button></div>
       {message ? <p role="status">{message}</p> : null}
@@ -224,7 +226,7 @@ function OwnBuild({ id, onBack, onRedesign, picturesOff, startOpen }: { id: stri
       showEditor={b.review.state !== 'waiting' && b.review.state !== 'published' && (b.builtinCopy
         ? Boolean(b.maker || b.working) : Boolean(b.working || b.pictures.some((p) => p.attempts || p.state === 'failed' || p.sha)))}
       steps={(dirty, busy) => b.builtinCopy ? <div className="cc-stack">
-        <p>{t('themeCopy.keepsPictures')}</p>
+        {b.pictures.every((p) => p.choice === 'base') ? <p>{t('themeCopy.keepsPictures')}</p> : null}
         <p role="status">{t(`themeDesign.state.${b.review.state}`)}</p>
         {b.review.state === 'returned' ? <Alert kind="warning"><p style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{b.review.note}</p></Alert> : null}
         <PictureGallery build={b} />
