@@ -60,8 +60,29 @@ const pageHtml = (page: Page) =>
     return copy.innerHTML;
   });
 
-/** After a new window or text size: the page has laid itself out and measured its pinned buttons (two frames). */
-const laidOut = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+/**
+ * After a new window or text size: the page has laid itself out, and no button has moved for six frames. Two frames are
+ * not enough: the spacing of a card can follow the new width a moment later. A page that never comes to rest fails here.
+ */
+const laidOut = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done, fail) => {
+        const places = () => [...document.querySelectorAll('button')].map((b) => b.getBoundingClientRect()).map((r) => [r.x, r.y, r.width, r.height].join()).join(' ');
+        const from = performance.now();
+        let last = places();
+        let still = 0;
+        const look = () => {
+          const now = places();
+          still = now === last ? still + 1 : 0;
+          last = now;
+          if (still >= 6) done();
+          else if (performance.now() - from > 5000) fail(new Error('the buttons of the page never came to rest'));
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
 
 /** Tab through the whole part: the focused control is never under the pinned buttons. */
 async function tabNeverHidden(page: Page, where: string) {
