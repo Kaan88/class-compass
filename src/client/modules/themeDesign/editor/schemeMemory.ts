@@ -1,5 +1,6 @@
 import { lookChanges, LookSettings } from '../../../../shared/themePackage/customLook.ts';
 import { z } from 'zod';
+import { claimLookTab } from '../../../lib/lookTab.ts';
 
 const Palette = LookSettings.pick({ colors: true, scheme: true });
 type Palette = z.infer<typeof Palette>;
@@ -16,7 +17,9 @@ export function priorPalette(key: string, current: Palette, scheme: 'light' | 'd
 export function keepPalette(key: string, before: Palette, after: Palette) {
   try {
     const palette = ({ colors, scheme }: Palette) => ({ colors, scheme });
-    if (key) sessionStorage.setItem(key, JSON.stringify({ before: palette(before), after: palette(after) }));
+    if (!key) return;
+    claimLookTab();
+    sessionStorage.setItem(key, JSON.stringify({ before: palette(before), after: palette(after) }));
   } catch { /* An unsaved setting can still be undone in the open editor. */ }
 }
 export function forgetPalette(key: string) {

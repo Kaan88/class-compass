@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LookPath, lookChanges, LookSettings } from '../../../../shared/themePackage/customLook.ts';
 import type { LookEdit, LookState } from '../../../../shared/contracts/themeLooks.ts';
+import { claimLookTab } from '../../../lib/lookTab.ts';
 
 export type SavedLook = z.infer<typeof LookState>;
 export type EditInput = z.infer<typeof LookEdit>;
@@ -60,6 +61,7 @@ export function keepDraft(key: string, pending: Pending | null) {
     if (pending) {
       const committed = pending.committed ?? pending.draft;
       const raw = lookChanges(committed.look, pending.draft.look).map((path) => ({ path, value: atPath(pending.draft.look, path) }));
+      claimLookTab();
       sessionStorage.setItem(key, JSON.stringify({ version: pending.version, base: pending.base,
         draft: { look: committed.look, pins: pending.draft.pins }, ...(raw.length ? { raw } : {}) }));
     } else sessionStorage.removeItem(key);

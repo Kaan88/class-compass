@@ -12,7 +12,7 @@ import { teacherBuildLook, teacherEditBuildLook } from '../../src/shared/contrac
 import * as D from '../../src/shared/contracts/themeDesigns.ts';
 import { ApiError } from '../../src/client/lib/api.ts';
 import { ME_KEY, resetSignedOut } from '../../src/client/lib/session.ts';
-import { ownLookTab } from '../../src/client/lib/lookTab.ts';
+import { clearLookTab, lookTabGeneration, ownLookTab, readLookTab, writeLookTab } from '../../src/client/lib/lookTab.ts';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { PictureSteps, type PictureStepsData } from '../../src/client/modules/themeDesign/PictureSteps.tsx';
 import { separateSendButton, teacherSendCopy } from '../../src/client/modules/themeDesign/TeacherThemes.tsx';
@@ -537,4 +537,24 @@ it('THM-15: the pictures-off step directs the teacher to Send and describes the 
 it('11: returned-theme copy points to changing the look in both languages', () => {
   expect(en['themeDesign.canChange']).toMatch(/Change the look/u);
   expect(tr['themeDesign.canChange']).toMatch(/Görünümü/u);
+});
+
+it('THM-15: signing in leaves nothing in the tab; the account is named with the first thing kept', () => {
+  clearLookTab();
+  sessionStorage.clear();
+  ownLookTab('fictional-teacher');
+  const generation = lookTabGeneration();
+  ownLookTab('fictional-teacher'); // The account is asked for again and again: an open editor goes on.
+  expect(lookTabGeneration()).toBe(generation);
+  expect(sessionStorage.length).toBe(0);
+  writeLookTab('manual.teacher.fictional', '1');
+  expect(readLookTab('account')).toBe('fictional-teacher');
+  ownLookTab('fictional-teacher');
+  expect(readLookTab('manual.teacher.fictional')).toBe('1');
+  ownLookTab('fictional-admin');
+  expect(sessionStorage.length).toBe(0);
+  sessionStorage.setItem('cc-look.leftover', 'draft');
+  clearLookTab();
+  ownLookTab('fictional-teacher');
+  expect(sessionStorage.length).toBe(0);
 });
