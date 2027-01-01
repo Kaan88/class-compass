@@ -56,6 +56,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   const notSaved = t(teacher ? 'themeDesign.notSent' : 'assistantChat.flow.notSaved');
   const afterPictures = t(teacher ? 'themeDesign.teacherAutoSend' : 'themeDesign.adminAutoSave');
   const manualNote = t(data.lookNeedsSave ? 'themeDesign.manualAfterChange' : 'themeDesign.manualAfterLook');
+  const progressNote = data.lookNeedsSave || tabHold || editorOpen ? manualNote : data.picturesOff ? null : afterPictures;
   const autoSave = canEdit && !manual && !editorOpen && !lookPending && !notePending && !pictureBusy && !busy && review === 'making' && completed && confirmed ? data.version : null;
 
   useEffect(() => {
@@ -108,7 +109,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
         state={mascot?.sha ? 'ready' : mascot?.state === 'making' || mascot?.state === 'queued' ? 'working' : mascot?.state ?? 'empty'}
         ready={data.ready} total={data.total} />
       {data.working ? <><p role="status">{t('themeDesign.pictureWork')}</p>
-        {mascotDone && review === 'making' ? <p>{manual || editorOpen ? manualNote : afterPictures}</p> : null}
+        {mascotDone && review === 'making' && progressNote ? <p>{progressNote}</p> : null}
       </> : null}
       {failures.length ? <ul>{failures.map((p) => <li key={p.id}>
         <strong>{pictureLabel(t, p.id)}</strong>{p.failure && p.failure !== 'uncertain' ? `: ${t(teacher ? `themeDesign.failure.${p.failure}` : `themes.build.failure.${p.failure}`)}` : null}
@@ -122,7 +123,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
     {showAction ? <>
       <PictureAllowance left={data.left} />
       {!data.maker || block ? <p role="status"><PictureBlock reason={!data.maker ? 'pictures' : block!} teacher={teacher} /></p> : null}
-      {mascotDone && review === 'making' ? <p>{manual || editorOpen ? manualNote : afterPictures}</p> : null}
+      {mascotDone && review === 'making' && progressNote ? <p>{progressNote}</p> : null}
       <div className="cc-row"><Button variant="primary" isPending={busy} isDisabled={!canBuy} onPress={() => buy(action)}>
         {t(retry ? action.length === 1 ? 'themeDesign.retryOne' : 'themeDesign.retryPictures' :
           mascotDone ? action.length === 1 ? 'themeDesign.buyOtherOne' : 'themeDesign.buyOther' : 'themeDesign.buyMascot', { count: action.length })}

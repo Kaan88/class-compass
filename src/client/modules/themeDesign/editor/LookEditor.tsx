@@ -15,16 +15,16 @@ import { Button } from '../../../ui/Button.tsx';
 import { InlineConfirm, InlineConfirmButton } from '../../../ui/InlineConfirm.tsx';
 import { pictureLabel } from '../ThemeStages.tsx';
 import { editorFloatPictures, EditorPreview, useEditorDefinition, type EditorArt } from './EditorPreview.tsx';
-import { luminance, parseHex } from '../../../../shared/themePackage/wcag.ts';
 import { ColorField } from './ColorField.tsx';
 import { LookField, numberBounds, Pin, type FieldProps } from './LookFields.tsx';
 import { BoxControls, MoveControls, SoundControls } from './SoundAndMotion.tsx';
 import { colorName, fieldName, fieldProblem, issueText, lookDetails, lookError, PaletteOffers, qualifiedFieldName } from './feedback.tsx';
-import { atPath, setAtPath, type SavedLook } from './draft.ts';
+import { atPath, setAtPath, type SavedLook, type Snapshot } from './draft.ts';
 import { getLook, LOOK_EDIT_PAUSE_MS, useLookDraft, type Target } from './useLookDraft.ts';
 import { WordsPanel } from './WordsPanel.tsx';
 import { editColor, keptColors } from './editColor.ts';
-import { nearestSound } from './prepareDraft.ts';
+import { nearestSound, prepareDraft } from './prepareDraft.ts';
+import { findSchemeRelease, schemePageFits } from './schemeRelease.ts';
 import { forgetPalette, keepPalette, priorPalette } from './schemeMemory.ts';
 import './lookEditor.css';
 
@@ -94,7 +94,7 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
   onSaved?: (() => void | Promise<unknown>) | undefined; onPending?: ((busy: boolean) => void) | undefined;
   readOnlyReason?: EditorProps['readOnlyReason']; reload: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const id = useId();
   const [group, setGroup] = useState<Group>('colors');
   const [offer, setOffer] = useState<Offer | null>(null);
@@ -104,7 +104,9 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
   const [floats, setFloats] = useState(false);
   const [motionNote, setMotionNote] = useState('');
   const [darkAsk, setDarkAsk] = useState(false);
-  const [schemeBlocked, setSchemeBlocked] = useState<'light' | 'dark' | null>(null);
+  const [schemeNotice, setSchemeNotice] = useState<{
+    scheme: 'light' | 'dark'; draft: Snapshot; next: ReturnType<typeof findSchemeRelease>;
+  } | null>(null);
   const schemeField = useRef<HTMLSelectElement>(null);
   const [revisionNotice, setRevisionNotice] = useState(false);
   const frame = useRef<number | null>(null);
@@ -127,6 +129,7 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
     }
   }, [dirty, writing, problemText, t]);
   const { look, pins } = draft;
+  const schemeBlocked = schemeNotice?.draft === draft ? schemeNotice : null;
   const locked = !saved.editable || Boolean(conflict);
   const base = themeOf(look.base);
   const defaults = useMemo(() => lookSettings(packageFromDefinition(base, { key: 'new-theme', copyOf: (_locale, name) => name })), [base]);
@@ -178,6 +181,7 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
     blocked.filter((path) => path.startsWith('colors.') && !except.includes(path))
       .reduce((next, path) => setAtPath(next, path, atPath(look, path)), fitted);
   const clearColorGesture = () => {
+    setSchemeNotice(null);
     typedColor.current = null;
     drag.current = null;
     if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -185,9 +189,11 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
     setLive(null);
     setDragging(false);
   };
-  const switchScheme = (scheme: 'light' | 'dark', releaseText = false) => {
+  const withScheme = (scheme: 'light' | 'dark', colors: LookSettings['colors'], nextPins: string[]): Snapshot => ({
+    look: heldColors({ ...look, scheme, colors }), pins: [...new Set([...nextPins, 'scheme'])],
+  });
+  const switchScheme = (scheme: 'light' | 'dark') => {
     clearColorGesture();
-    setSchemeBlocked(null);
     const source = parsePalette(preview);
     if (!source.success) { set('scheme', scheme); return; }
     const prior = priorPalette(paletteKey, source.data, scheme);
@@ -198,11 +204,14 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
       draftState.change({ look: heldColors({ ...look, ...prior, scheme: prior.scheme }), pins: [...new Set([...pins, 'scheme'])] });
       return;
     }
-    const nextPins = releaseText ? pins.filter((pin) => pin !== 'colors.text') : pins;
-    const result = deriveThemePalette(source.data, {}, keptColors(source.data, nextPins), scheme);
-    const pageLight = luminance(parseHex(result.colors.bg));
-    if (scheme === 'dark' ? pageLight > 0.5 : pageLight < 0.18) {
-      setSchemeBlocked(scheme);
+    const result = deriveThemePalette(source.data, {}, keptColors(source.data, pins), scheme);
+    if (!schemePageFits(result.colors, scheme)) {
+      const next = findSchemeRelease(preview, pins, scheme, (colors, keep, release) => {
+        const trial = prepareDraft(saved, withScheme(scheme, colors, keep), [...refused.keys()]).snapshot;
+        return trial.look.scheme === scheme && !lookChanges(colors, trial.look.colors).length &&
+          release.every((token) => !trial.pins.some((pin) => overlaps(pin, 'colors.' + token)));
+      });
+      setSchemeNotice({ scheme, draft, next });
       setOffer(null);
       return;
     }
@@ -213,7 +222,7 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
     setProposal(null);
     setRevisionNotice(false);
     if (!issues.length) keepPalette(paletteKey, source.data, requested);
-    draftState.change({ look: heldColors(requested), pins: [...new Set([...nextPins, 'scheme'])] });
+    draftState.change(withScheme(scheme, requested.colors, pins));
     setOffer(issues.length ? { token: null, issues,
       choices: result.issues.length ? [] : [{ replacement, look: { ...requested, colors: result.colors } }] } : null);
   };
@@ -299,9 +308,11 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
     setOffer(null);
     draftState.change({ look, pins: pins.filter((pin) => pin !== path) });
   } };
+  const colorLabel = (token: PackageColorToken, simple: boolean) =>
+    simple && token === 'deco-2' ? t('lookEditor.secondColor') : colorName(t, token);
   const colorField = (token: PackageColorToken, simple: boolean) => {
     const path = 'colors.' + token;
-    const label = simple && token === 'deco-2' ? t('lookEditor.secondColor') : colorName(t, token);
+    const label = colorLabel(token, simple);
     const individual = details.suggestions?.find((suggestion) => suggestion.token === token);
     const block = offer?.issues.filter((item) => item.tokens.includes(token));
     const current = look.colors[token] ?? packageColors(look)[token];
@@ -360,6 +371,9 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
   const groupPins = pins.filter((path) => pinGroups[group].some((root) => overlaps(root, path)));
   // An unfinished input is not part of the saved look the proposal is based on.
   const canAsk = !ready && !writing && !locked && !dragging;
+  const schemeName = t(schemeBlocked?.scheme === 'dark' ? 'lookEditor.schemeDark' : 'lookEditor.schemeLight');
+  const schemeRelease = schemeBlocked?.next;
+  const schemeReleaseLabel = schemeRelease?.release.length === 1 ? 'lookEditor.schemeReleaseOne' : 'lookEditor.schemeReleaseMany';
   return <section aria-label={t('lookEditor.heading')} className="cc-stack cc-look-editor" data-testid="theme-look-editor">
     {!saved.editable ? <p>{t(`lookEditor.${readOnlyReason ?? 'readOnly'}`)}</p> : null}
     {saved.editable ? <WordsPanel target={target} saved={saved} disabled={!canAsk} accept={draftState.external}
@@ -408,13 +422,20 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
                 schemeField.current?.focus();
               }} onCancel={() => { setDarkAsk(false); schemeField.current?.focus(); }} /> : null}
             {schemeBlocked ? <div className="cc-stack">
-              <p>{t(pins.includes('colors.text') ? 'lookEditor.schemeTextHeld' : 'lookEditor.schemeHeld', {
-                scheme: t(schemeBlocked === 'dark' ? 'themeDesign.dark' : 'themeDesign.light'),
-              })}</p>
-              {pins.includes('colors.text') ? <div><Button onPress={() => {
-                switchScheme(schemeBlocked, true);
+              <p role="status">{schemeRelease ? t(schemeRelease.release.length === 1 ? 'lookEditor.schemeHeldOne' : 'lookEditor.schemeHeldMany', {
+                scheme: schemeName,
+                colors: new Intl.ListFormat(locale).format(schemeRelease.release.map((token) =>
+                  colorLabel(token, MAIN_COLORS.some((main) => main === token)))),
+              }) : t('lookEditor.schemeUnavailable', { scheme: schemeName })}</p>
+              {schemeRelease ? <div><Button onPress={() => {
+                const target = withScheme(schemeBlocked.scheme, schemeRelease.colors, schemeRelease.nextPins);
+                clearColorGesture();
+                keepPalette(paletteKey, preview, target.look);
+                setProposal(null);
+                setRevisionNotice(false);
+                draftState.change(target);
                 schemeField.current?.focus();
-              }}>{t('lookEditor.releaseSchemeText')}</Button></div> : null}
+              }}>{t(schemeReleaseLabel)}</Button></div> : null}
             </div> : null}
             <Pin path="scheme" {...fields} />
             <div className="cc-look-fields">{MAIN_COLORS.map((token) => colorField(token, true))}</div>

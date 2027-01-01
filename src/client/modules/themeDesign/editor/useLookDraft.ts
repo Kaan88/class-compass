@@ -110,8 +110,9 @@ export function useLookDraft(target: Target, starter: SavedLook, storageKey: str
       setSaved(next);
       return;
     }
-    const draftToKeep = current.conflict ?? (sameSnapshot(current.saved, current.draft) || sameSnapshot(next, current.draft) ? null :
-      { version: current.saved.version, base: current.saved, draft: current.draft });
+    const { snapshot, blocked } = prepareDraft(current.saved, current.draft, [...current.refused.keys()]);
+    const settled = !blocked.length && (sameSnapshot(current.saved, snapshot) || sameSnapshot(next, snapshot));
+    const draftToKeep = current.conflict ?? (settled ? null : { version: current.saved.version, base: current.saved, draft: current.draft });
     latest.current = { ...current, saved: next, draft: next, conflict: draftToKeep };
     setSaved(next);
     setDraft(next);

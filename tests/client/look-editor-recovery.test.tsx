@@ -15,7 +15,7 @@ import { ME_KEY, resetSignedOut } from '../../src/client/lib/session.ts';
 import { ownLookTab } from '../../src/client/lib/lookTab.ts';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
 import { PictureSteps, type PictureStepsData } from '../../src/client/modules/themeDesign/PictureSteps.tsx';
-import { separateSendButton } from '../../src/client/modules/themeDesign/TeacherThemes.tsx';
+import { separateSendButton, teacherSendCopy } from '../../src/client/modules/themeDesign/TeacherThemes.tsx';
 import type { TeacherBuild } from '../../src/shared/contracts/themeBuilds.ts';
 import { EditLook } from '../../src/client/modules/themeDesign/EditLook.tsx';
 import { useState } from 'react';
@@ -263,8 +263,8 @@ describe('Look editor review walk-throughs', () => {
       review: 'making', ready: 1, total: 2, left: { today: 10, month: 10, build: 10 },
       pictures: [{ id: 'mascot.idle', choice: 'own', sha: 'a'.repeat(64), state: 'ready', attempts: 1, failure: null },
         { id: 'pattern', choice: 'own', sha: 'b'.repeat(64), state: 'ready', attempts: 1, failure: null }] };
-    const steps = (editorOpen: boolean, lookPending: boolean, working: number, lookNeedsSave = false) => <I18nProvider locale="en">
-      <PictureSteps data={{ ...data, working, lookNeedsSave, version: working ? 1 : 2 }} editorOpen={editorOpen} lookPending={lookPending}
+    const steps = (editorOpen: boolean, lookPending: boolean, working: number, lookNeedsSave = false, picturesOff = false) => <I18nProvider locale="en">
+      <PictureSteps data={{ ...data, working, lookNeedsSave, picturesOff, version: working ? 1 : 2 }} editorOpen={editorOpen} lookPending={lookPending}
         teacher={teacher} pictureUrl={() => ''} queue={vi.fn()} save={save} refresh={vi.fn()} />
     </I18nProvider>;
     const first = render(steps(true, true, 1));
@@ -289,6 +289,13 @@ describe('Look editor review walk-throughs', () => {
     expect(save).not.toHaveBeenCalled();
     fireEvent.click(button(teacher ? en['themeDesign.send'] : en['themes.import.saveDraft']));
     expect(save).toHaveBeenCalledExactlyOnceWith(2);
+    cleanup();
+    if (teacher) {
+      render(steps(false, false, 1, false, true));
+      expect(screen.getByText(en['themeDesign.pictureWork'])).toBeTruthy();
+      expect(screen.queryByText(en['themeDesign.manualAfterLook'])).toBeNull();
+      expect(screen.queryByText(en['themeDesign.teacherAutoSend'])).toBeNull();
+    }
   });
 });
 
@@ -312,6 +319,20 @@ it('THM-15: trailing spaces and line breaks leave saved actions enabled, a real 
   }
 });
 
+it.each([' ', '\n'])('THM-15: no false conflict on submission with trailing whitespace %j', async (tail) => {
+  const client = qc();
+  const first = render(view(client));
+  await screen.findByTestId('theme-editor-preview');
+  fireEvent.click(button('Name'));
+  enter(en['lookEditor.field.description.en'], 'Paper stars' + tail);
+  await savedField('description.en', 'Paper stars');
+  await waitFor(() => expect(screen.getByTestId('theme-look-status').textContent).toBe(en['common.saved']));
+  saved = { ...saved, editable: false, version: saved.version + 1 };
+  first.rerender(view(client, 2));
+  await screen.findByText(en['lookEditor.readOnly']);
+  expect(screen.queryByText(en['lookEditor.conflict'])).toBeNull();
+});
+
 it('THM-15: a cleared optional field survives storage beside an unfinished edit', () => {
   const base = { look: setAtPath(look, 'description', { en: 'Paper stars', tr: 'Kâğıt yıldızlar' }), pins: [] };
   const draft = { ...base, look: setAtPath(setAtPath(base.look, 'description', undefined), 'name.en', '') };
@@ -321,15 +342,49 @@ it('THM-15: a cleared optional field survives storage beside an unfinished edit'
   expect(recovered?.draft.look.description).toBeUndefined();
 });
 
-it('THM-15: a pinned dark text colour cannot silently turn Dark into a white page', async () => {
+const releaseAction = () => screen.queryByRole('button', { name: /change and try again$/u });
+
+it.each([
+  { pins: ['colors.text'] },
+  { pins: ['colors.bg', 'colors.text'] },
+  { pins: ['colors.bg', 'colors.surface', 'colors.text'] },
+])('THM-15: one press releases the blocking colours and Undo restores them ($pins)', async ({ pins }) => {
+  const startingPins = [...pins, 'typography.body'];
+  saved = { ...saved, pins: startingPins };
+  await mount();
+  enter(en['lookEditor.field.scheme'], 'dark');
+  const release = releaseAction();
+  expect(release).not.toBeNull();
+  expect(saved.look.scheme ?? 'light').toBe('light');
+  const firstNeeded = pins.includes('colors.bg') ? en['lookEditor.color.bg'] : en['lookEditor.color.text'];
+  expect(screen.getByText((line) => line.startsWith('To switch to a dark page') && line.includes(firstNeeded))).toBeTruthy();
+  fireEvent.click(release!);
+  await savedField('scheme', 'dark');
+  expect(releaseAction()).toBeNull();
+  expect(saved.pins).toContain('typography.body');
+  fireEvent.click(button(en['lookEditor.undo']));
+  await savedField('scheme', look.scheme);
+  expect(saved.pins).toEqual(startingPins);
+  expect(saved.look.colors).toEqual(look.colors);
+});
+
+it('THM-15: a blocked scheme notice is dismissed on a group change, value change or Undo', async () => {
   saved = { ...saved, pins: ['colors.text'] };
   await mount();
   enter(en['lookEditor.field.scheme'], 'dark');
-  expect(screen.getByText(en['lookEditor.schemeTextHeld'].replace('{scheme}', en['themeDesign.dark']))).toBeTruthy();
-  expect(saved.look.scheme ?? 'light').toBe('light');
-  fireEvent.click(button(en['lookEditor.releaseSchemeText']));
-  await savedField('scheme', 'dark');
-  expect(saved.pins).not.toContain('colors.text');
+  expect(releaseAction()).not.toBeNull();
+  fireEvent.click(button(en['lookEditor.group.letters']));
+  fireEvent.click(button(en['lookEditor.group.colors']));
+  expect(releaseAction()).toBeNull();
+  enter(en['lookEditor.field.scheme'], 'dark');
+  expect(releaseAction()).not.toBeNull();
+  enter(en['lookEditor.color.deco-1'], '#2aa36b');
+  await savedField('colors.deco-1', '#2aa36b');
+  expect(releaseAction()).toBeNull();
+  enter(en['lookEditor.field.scheme'], 'dark');
+  expect(releaseAction()).not.toBeNull();
+  fireEvent.click(button(en['lookEditor.undo']));
+  expect(releaseAction()).toBeNull();
 });
 
 it('7,20: the native picker keeps alpha on preview and commit, and blur ends a drag', () => {
@@ -443,6 +498,9 @@ it('23: only the guided Send is offered on a returned build with finished pictur
   ] };
   expect(separateSendButton(partial)).toBe(false);
   expect(separateSendButton(partial, true)).toBe(true);
+  expect(teacherSendCopy(partial)).toEqual({ action: 'themeDesign.send', missing: 'themeDesign.missingPicturesWithMascot' });
+  expect(teacherSendCopy({ ...partial, pictures: [] })).toEqual({ action: 'themeDesign.send', missing: 'themeDesign.missingPicturesFromBase' });
+  expect(teacherSendCopy(build).action).toBe('lookEditor.sendVersion');
 });
 
 it('11: returned-theme copy points to changing the look in both languages', () => {

@@ -162,6 +162,14 @@ export function separateSendButton(build: Pick<B.TeacherBuild, 'review' | 'pictu
       (picturesOff || !build.pictures.some((picture) => picture.attempts || picture.sha));
 }
 
+export function teacherSendCopy(build: Pick<B.TeacherBuild, 'review' | 'pictures'>) {
+  const ownMascot = build.pictures.some((picture) => picture.id === 'mascot.idle' && picture.choice === 'own' && picture.sha);
+  return {
+    action: build.review.state === 'making' ? 'themeDesign.send' : 'lookEditor.sendVersion',
+    missing: ownMascot ? 'themeDesign.missingPicturesWithMascot' : 'themeDesign.missingPicturesFromBase',
+  } as const;
+}
+
 function OwnBuild({ id, onBack, onRedesign, picturesOff }: { id: string; onBack: () => void; onRedesign: (() => void) | undefined; picturesOff: boolean }) {
   const { t, locale } = useI18n();
   const qc = useQueryClient();
@@ -177,6 +185,7 @@ function OwnBuild({ id, onBack, onRedesign, picturesOff }: { id: string; onBack:
   if (!b) return <div className="cc-stack">{problem ?? <p role="status">{t('common.loading')}</p>}<div><Button onPress={onBack}>{t('common.back')}</Button></div></div>;
   const current = () => qc.getQueryCache().find({ queryKey: buildKey(id), exact: true });
   const before = current();
+  const sendCopy = teacherSendCopy(b);
   const refresh = async () => { if (current() === before) await q.refetch(); };
   const update = (next: B.TeacherBuild) => {
     if (current() !== before) return;
@@ -189,9 +198,9 @@ function OwnBuild({ id, onBack, onRedesign, picturesOff }: { id: string; onBack:
     <EditLook role="teacher" kind="build" id={id} art={{ pictures: b.pictures, bandColor: null }} refreshToken={b.version}
       onSaved={refresh} onPending={setLookPending} onOpen={setLookOpen} readOnlyReason={b.review.state === 'waiting' ? 'waiting' : undefined} />
     {separateSendButton(b, picturesOff) ? <div>
-      {picturesOff && b.review.state !== 'published' ? <p>{t('themeDesign.missingPicturesFromBase')}</p> : null}
+      {picturesOff && b.review.state !== 'published' ? <p>{t(sendCopy.missing)}</p> : null}
       <InlineConfirmButton isDisabled={lookPending || sending || q.isError || Boolean(b.working)}
-        destructive={false} message={t('lookEditor.sendAsk')} confirmLabel={t('lookEditor.sendVersion')} cancelLabel={t('common.cancel')}
+        destructive={false} message={t('lookEditor.sendAsk')} confirmLabel={t(sendCopy.action)} cancelLabel={t('common.cancel')}
         onConfirm={async () => {
           if (lookPending || sending) return;
           setSending(true);
@@ -202,7 +211,7 @@ function OwnBuild({ id, onBack, onRedesign, picturesOff }: { id: string; onBack:
             if (!result.saved) setRemoveError(t('themeDesign.notSent'));
           } catch (err) { setRemoveError(buildError(t, err, true)); }
           finally { setSending(false); }
-        }}>{t('lookEditor.sendVersion')}</InlineConfirmButton>
+        }}>{t(sendCopy.action)}</InlineConfirmButton>
     </div> : null}
     <PictureChanges build={b} refresh={refresh} update={update} disabled={q.isError}
       showEditor={b.review.state !== 'waiting' && b.review.state !== 'published' && Boolean(b.working || b.pictures.some((p) => p.attempts || p.state === 'failed' || p.sha))}

@@ -238,6 +238,11 @@ async function walkThrough(admin: Page, browser: Browser, baseURL: string | unde
     await expect(editor.getByTestId('theme-look-status')).toHaveText(en['lookEditor.fixFirst']);
     await editor.getByRole('button', { name: /#[0-9A-F]{6}/iu }).first().click();
     await expect.poll(async () => (await load()).version).toBeGreaterThan(pinned.version);
+    if (shots) {
+      await editor.getByRole('combobox', { name: en['lookEditor.field.scheme'], exact: true }).selectOption('dark');
+      await expect(btn(teacher, en['lookEditor.schemeReleaseOne']).or(btn(teacher, en['lookEditor.schemeReleaseMany']))).toBeVisible();
+      await capture(teacher, `${locale}-${width}x${height}-scheme-blocked`, true);
+    }
 
     await btn(teacher, en['lookEditor.group.sounds']).click();
     const instrument = editor.getByRole('combobox', { name: en['lookEditor.field.sounds.style'], exact: true });
@@ -269,12 +274,13 @@ async function walkThrough(admin: Page, browser: Browser, baseURL: string | unde
     )).run();
     await teacher.goto('/teacher/themes?build=' + finishing);
     await expect(teacher.getByText(en['themeDesign.missingPicturesFromBase'], { exact: true })).toBeVisible();
-    await expect(btn(teacher, en['lookEditor.sendVersion'])).toBeEnabled();
+    await expect(btn(teacher, en['lookEditor.sendVersion'])).toHaveCount(0);
+    await expect(btn(teacher, en['themeDesign.send'])).toBeEnabled();
     expect((await ok<{ review: { state: string } }>(teacher, 'GET', heldUrl)).review.state).toBe('making');
     await capture(teacher, `${locale}-${width}x${height}-partial-pictures-off`, true);
-    await btn(teacher, en['lookEditor.sendVersion']).click();
+    await btn(teacher, en['themeDesign.send']).click();
     await teacher.getByRole('group', { name: en['lookEditor.sendAsk'], exact: true })
-      .getByRole('button', { name: en['lookEditor.sendVersion'], exact: true }).click();
+      .getByRole('button', { name: en['themeDesign.send'], exact: true }).click();
     await expect.poll(async () => (await ok<{ review: { state: string } }>(teacher, 'GET', heldUrl)).review.state).toBe('waiting');
     await open(teacher);
     await editor.getByText(en['lookEditor.words'], { exact: true }).click();
@@ -373,9 +379,9 @@ async function walkThrough(admin: Page, browser: Browser, baseURL: string | unde
     await btn(admin, english['lookEditor.view']).click();
     await expect(admin.getByText(english['lookEditor.teacherOwned'], { exact: true })).toBeVisible();
     await expect(admin.getByRole('textbox', { name: english['lookEditor.color.text'], exact: true })).toBeDisabled();
-    await btn(teacher, en['lookEditor.sendVersion']).click();
+    await btn(teacher, en['themeDesign.send']).click();
     await teacher.getByRole('group', { name: en['lookEditor.sendAsk'], exact: true })
-      .getByRole('button', { name: en['lookEditor.sendVersion'], exact: true }).click();
+      .getByRole('button', { name: en['themeDesign.send'], exact: true }).click();
     await expect(teacher.getByText(en['lookEditor.waiting'], { exact: true })).toBeVisible();
     const pending = await ok<{ selectedRevision: number; reviewDigest: string }>(admin, 'GET', theme);
     await ok(admin, 'POST', theme + '/publish', { revision: pending.selectedRevision, reviewed: true, reviewDigest: pending.reviewDigest });
