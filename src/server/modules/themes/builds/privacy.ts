@@ -74,13 +74,18 @@ export function promptGuard(db: Db, { singleLetterLabels = true } = {}) {
   const shortClasses = new Set(classLabels.map((label) => normal(label.fullName).trim())
     .filter((name) => [...name].length === 1).map(foldSameLength));
 
-  return (texts: readonly string[], noteOnly = false, fields: readonly string[] = BUILD_TEXT_FIELDS) => {
+  return (texts: readonly string[], noteOnly = false, fields: readonly string[] = BUILD_TEXT_FIELDS, builtinTitle?: string) => {
+    // A copy may keep the exact shipped title even if one of its words is a person's name part.
+    // Keep the whole text for full names and other checks: a match can cross the title's edge.
+    const escaped = builtinTitle && normal(builtinTitle).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    const title = escaped && new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escaped}(?![\\p{L}\\p{M}\\p{N}])`, 'gu');
     for (const [index, raw] of texts.entries()) {
       const value = normal(raw);
       let fullMatch = false;
       full.scrub(value, () => { fullMatch = true; return null; });
       const shortLabel = singleLetterLabels && shortLabels.size > 0 && value.match(/[\p{L}\p{M}\p{N}]+/gu)?.some((word) => shortLabels.has(word));
-      const capitalName = [...value.matchAll(CAPITAL_WORD)].some(([word]) => {
+      const capitalText = title ? value.replace(title, ' ') : value;
+      const capitalName = [...capitalText.matchAll(CAPITAL_WORD)].some(([word]) => {
         const folded = foldSameLength(word);
         return parts.has(folded) || [...folded].some((_, i) => parts.has(folded.slice(0, i)) && CASE_END.test(folded.slice(i)));
       });

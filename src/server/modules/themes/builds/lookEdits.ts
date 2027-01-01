@@ -16,13 +16,7 @@ export function checkLookLabels(db: Db, look: Pick<LookSettings, 'name' | 'descr
     for (const lang of ['en', 'tr'] as const) {
       const label = look[field][lang];
       if (label === before?.[field][lang] || label === builtin?.original[field][lang]) continue;
-      // Exempt the exact built-in title, not other words on either side of it.
-      const title = builtin?.name[lang];
-      const escaped = title?.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-      const text = field === 'name' && escaped
-        ? label.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escaped}(?![\\p{L}\\p{M}\\p{N}])`, 'gu'), ' ')
-        : label;
-      guard([text], false, [field + '.' + lang]);
+      guard([label], false, [field + '.' + lang], field === 'name' ? builtin?.name[lang] : undefined);
     }
   }
 }

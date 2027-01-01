@@ -119,24 +119,40 @@ it('D-372: both radius settings release the original corners; Reset restores the
   }
 });
 
-it('D-372: Reset, Undo and the built-in title work with a pupil named Deniz, but other names stay blocked', async () => {
-  await addStudent(school.teacherA, school.c3a.id, { fullName: 'Deniz Kurgu', givenNames: 'Deniz', familyName: 'Kurgu' });
+it.each([
+  ['tr', 'Derin Deniz', 'Deniz', 'Kaya', 'kopya', 'mavi'],
+  ['en', 'Deep Sea', 'Sea', 'Lane', 'copy', 'blue'],
+] as const)('D-372: full names overlapping a built-in title stay blocked (%s)', async (lang, title, givenNames, familyName, copy, colour) => {
+  const fullName = `${givenNames} ${familyName}`;
+  await addStudent(school.teacherA, school.c3a.id, { fullName, givenNames, familyName });
   const { id } = await ok(school.teacherA.post(TEACHER + '/copy', { key: 'deepsea', opId: randomUUID() }));
   const url = `${TEACHER}/${id}/look`;
   const initial = await ok(school.teacherA.get(url));
-  const rename = (state: typeof initial, tr: string) => school.teacherA.patch(url, { version: state.version, edit: {
-    kind: 'set', look: { ...state.look, name: { ...state.look.name, tr } },
+  const rename = (state: typeof initial, name: string) => school.teacherA.patch(url, { version: state.version, edit: {
+    kind: 'set', look: { ...state.look, name: { ...state.look.name, [lang]: name } },
   } });
-  const renamed = await ok(rename(initial, 'Mavi resif'));
-  const undo = await ok(school.teacherA.patch(url, { version: renamed.version, edit: { kind: 'undo' } }));
-  expect(undo.look.name).toEqual(initial.look.name);
-  const titled = await ok(rename(undo, 'Derin Deniz mavi'));
-  expect(titled.look.name.tr).toBe('Derin Deniz mavi');
-  const refused = await rename(titled, 'Derin Deniz — Deniz Kurgu');
-  expect(refused.status).toBe(400);
-  expect(refused.body.error.details).toMatchObject({ reason: 'NAME_IN_PROMPT', field: 'name.tr' });
-  const reset = await ok(school.teacherA.patch(url, { version: titled.version, edit: { kind: 'reset' } }));
+  const bare = await ok(rename(initial, title));
+  expect(bare.look.name[lang]).toBe(title);
+  const undo = await ok(school.teacherA.patch(url, { version: bare.version, edit: { kind: 'undo' } }));
+  expect(undo.look.name[lang]).toBe(`${title} (${copy})`);
+  const titled = await ok(rename(undo, `${title} ${colour}`));
+  expect(titled.look.name[lang]).toBe(`${title} ${colour}`);
+  const copied = await ok(rename(titled, `${title} (${copy})`));
+  expect(copied.look.name[lang]).toBe(`${title} (${copy})`);
+  const extended = await ok(rename(copied, `${title} ${colour}`));
+  for (const name of [`${title} ${familyName.toLowerCase()}`, `${title} ${familyName}`, `${title} — ${fullName}`, `${title} — ${givenNames}`]) {
+    const refused = await rename(extended, name);
+    expect(refused.status).toBe(400);
+    expect(refused.body.error.details).toMatchObject({ reason: 'NAME_IN_PROMPT', field: `name.${lang}` });
+    const reply = JSON.stringify(refused.body).toLowerCase();
+    expect(reply).not.toContain(givenNames.toLowerCase());
+    expect(reply).not.toContain(familyName.toLowerCase());
+  }
+  const reset = await ok(school.teacherA.patch(url, { version: extended.version, edit: { kind: 'reset' } }));
   expect(reset.look).toEqual(initial.original);
+  const restored = await ok(school.teacherA.patch(url, { version: reset.version, edit: { kind: 'undo' } }));
+  expect(restored.look).toEqual(extended.look);
+  expectNoPictureWork();
 });
 
 it.each([false, true])('D-372: reopening a published copy restores borrowed art and the real starting look (legacy: %s)', async (legacy) => {
