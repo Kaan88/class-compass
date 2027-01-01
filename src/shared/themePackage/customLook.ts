@@ -127,6 +127,10 @@ export function scopedLook(before: LookSettings, candidate: unknown, allowed: re
     // An omitted cue map may still contain individually pinned cues. Keep just those cues.
     const incoming = replaceGroups && next === undefined && path === 'sounds.overrides' && record(old) &&
       locked.some((key) => key.startsWith(path + '.')) ? {} : next;
+    // Float moves are indexed by picture. A pin on one index need not freeze the other moves.
+    if (path === 'ambient.moves' && Array.isArray(old) && Array.isArray(incoming) && old.length === incoming.length) {
+      return incoming.map((value, i) => project(old[i], value, floatMovePath(i)));
+    }
     if (record(incoming) && (record(old) || old == null)) {
       const previous = record(old) ? old : {};
       const keys = [...new Set([...Object.keys(previous), ...Object.keys(incoming)])]

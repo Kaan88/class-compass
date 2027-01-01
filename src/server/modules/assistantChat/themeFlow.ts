@@ -129,15 +129,15 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   const { locale } = requireUser(ctx);
   const resting = b.pictures.find((p) => p.id === MASCOT);
   const idleSettled = B.pictureSettled(resting);
-  const idleChoice = idleSettled ? 'none' : resting?.choice;
+  const ownIdle = B.usesOwnPicture(resting);
   const look = { scheme: b.package.scheme === 'dark' ? 'dark' : 'light' } as const;
-  const offered = b.pictures.filter((p) => !B.poseSkipped(p.id, idleChoice) && B.pictureOffered(p.id, look));
+  const offered = b.pictures.filter((p) => !(idleSettled && B.poseNeedsOwnIdle(p.id, ownIdle)) && B.pictureOffered(p.id, look));
   const decisions = decidedPictures(ctx.db, b.id);
   const pending = outstandingBuildPictures(b);
   const idle = offered.find((p) => p.id === MASCOT);
   const mascot = !idle ? 'empty' : idle.state === 'queued' || idle.state === 'making' ? 'working'
-    : idle.sha ? 'ready' : idle.state === 'failed' ? 'failed' : 'empty';
-  const image = idle?.sha ? `/api/admin/theme-builds/${encodeURIComponent(b.id)}/pictures/mascot.idle/${idle.sha}.webp` : null;
+    : idle.baseChosen ? 'base' : ownIdle ? 'ready' : idle.state === 'failed' ? 'failed' : 'empty';
+  const image = ownIdle && idle?.sha ? `/api/admin/theme-builds/${encodeURIComponent(b.id)}/pictures/mascot.idle/${idle.sha}.webp` : null;
   const label = (id: string) => buildPictureLabel(locale, id);
   const actions: FlowView['actions'] = [];
   const left = B.picturesAvailable(b.left);
@@ -148,10 +148,10 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
     prompts: B.quoteBuildPictures(pictures).map((p) => p.prompt),
   });
   if (!b.working && b.key === quote.key && b.maker && b.savedRevision === null) {
-    if (idle && left >= 1 + (mascot === 'ready' ? other.length : 0)) actions.push(action('mascot', [idle]));
+    if (idle && !idleSettled && left >= 1 + (mascot === 'ready' ? other.length : 0)) actions.push(action('mascot', [idle]));
     // The build queue orders the empty counter before the filled one and waits for the reference.
     // Don't silently truncate this count. If the allowance is short, wait or use the build page.
-    if ((mascot === 'ready' || idle?.baseChosen) && other.length && left >= other.length) {
+    if ((mascot === 'ready' || mascot === 'base') && other.length && left >= other.length) {
       actions.push(action('other', other));
     }
   }
@@ -164,9 +164,9 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   const save = b.key !== quote.key ? 'blocked' : b.savedRevision !== null ? 'saved'
     : !b.working && !missing.length && b.lookNeedsSave ? 'manual'
       : !b.working && !missing.length && quote.autoSave ? 'ready'
-        : !b.working && !missing.length && idleSettled && !idle?.sha ? 'manual' : 'waiting';
+        : !b.working && !missing.length && idleSettled ? 'manual' : 'waiting';
   let saveWithFallback: FlowView['saveWithFallback'] = null;
-  if (save === 'waiting' && !b.working && onlyFailures && mascot === 'ready' && idle?.choice === 'own') {
+  if (save === 'waiting' && !b.working && onlyFailures && mascot === 'ready') {
     const plan = B.buildMascotPlan((id) => offered.some((p) => p.id === id && p.choice === 'own' && p.sha));
     const restingPictures = offered.filter((p) => p.id !== MASCOT && p.id.startsWith('mascot.') &&
       plan.source(p.id) === MASCOT).map((p) => label(p.id));

@@ -138,11 +138,9 @@ it('D-372: a teacher cannot pay for an unused pose; the resting mascot uses the 
   await addStudent(school.teacherA, school.c3a.id, { fullName: 'Deniz Kurgu' });
   const { id } = await ok(school.teacherA.post(TEACHER + '/copy', { key: 'deepsea', opId: randomUUID() }));
   const b = await get(id);
-  for (const pictures of [['mascot.cheer'], ['mascot.cheer', 'mascot.idle']]) {
-    const refused = await make(b, pictures);
-    expect(refused.status).toBe(400);
-    expect(refused.body.error.details.reason).toBe('BUILD_PICTURE_NOT_OFFERED');
-  }
+  const refused = await make(b, ['mascot.cheer']);
+  expect(refused.status).toBe(400);
+  expect(refused.body.error.details.reason).toBe('BUILD_PICTURE_NOT_OFFERED');
   expect(paid()).toBe(0);
   expect(jobs(id)).toEqual([]);
   expect(hooks.picture).not.toHaveBeenCalled();

@@ -25,10 +25,11 @@ import { ACHIEVEMENT_FRAMES } from '../../src/shared/themePackage/engine.ts';
 import { OUTLINE_EDGES, OUTLINE_TRIMS } from '../../src/shared/themePackage/frame.ts';
 import { DECO_LEVELS } from '../../src/shared/themePackage/slots.ts';
 import { COLOR_TOKENS, SOUND_EVENTS } from '../../src/shared/themePackage/tokens.ts';
+import { hashThemeAsset } from '../../src/server/modules/files/themePicture.ts';
 import { writePicture } from '../../src/server/modules/themes/builds/storage.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
 import { Mcp, makeToken, setAi } from '../mcp-helpers.ts';
-import { BUILD_ID, BUILD_TEXTS, BUILD_TOOLS, mockThemeBuildEndpoints, SHA_MARKER } from '../theme-build-fixture.ts';
+import { BUILD_ID, BUILD_TEXTS, BUILD_TOOLS, mockThemeBuildEndpoints } from '../theme-build-fixture.ts';
 import { buildSchool, ok, type School } from '../school-fixture.ts';
 import { CUSTOM_CUES, CUSTOM_SOUNDS, OVER_LIMIT, withCustomSounds } from '../theme-sounds.ts';
 
@@ -102,12 +103,14 @@ describe('S62 theme-build tools (THM-10, THM-11)', () => {
     const { id } = await ok(school.admin.post('/api/admin/theme-builds', { source: JSON.stringify(source), texts: BUILD_TEXTS }));
     const url = `/api/admin/theme-builds/${id}`, lookUrl = url + '/look';
     const file = randomUUID();
-    writePicture(env.deps.config, id, file, await sharp({ create: { width: 16, height: 16, channels: 3, background: '#aaaaaa' } }).webp().toBuffer());
+    const bytes = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#aaaaaa' } }).webp().toBuffer();
+    const sha = hashThemeAsset(bytes);
+    writePicture(env.deps.config, id, file, bytes);
     const picture = and(eq(themeBuildPictures.buildId, id), eq(themeBuildPictures.picture, 'mascot.idle'));
-    env.db.update(themeBuildPictures).set({ file, sha: SHA_MARKER, origin: 'uploaded', note: 'A private picture note' }).where(picture).run();
+    env.db.update(themeBuildPictures).set({ file, sha, origin: 'uploaded', note: 'A private picture note' }).where(picture).run();
     const savedPicture = env.db.select().from(themeBuildPictures).where(picture).get()!;
     const build = await ok(school.admin.get(url));
-    expect(build.pictures).toContainEqual(expect.objectContaining({ id: 'mascot.idle', sha: SHA_MARKER }));
+    expect(build.pictures).toContainEqual(expect.objectContaining({ id: 'mascot.idle', sha }));
     const original = await ok(school.admin.get(lookUrl));
     const pinned = await ok(school.admin.patch(lookUrl, { version: original.version,
       edit: { kind: 'set', look: { ...original.look, ambient: source.ambient }, pins: ['patternOpacity', 'name.en', 'description'] } }));
@@ -117,7 +120,7 @@ describe('S62 theme-build tools (THM-10, THM-11)', () => {
     const visibleLook = Object.fromEntries(Object.entries(pinned.look).filter(([key]) => key !== 'name' && key !== 'description'));
     expect(read.data).toEqual({ look: visibleLook, pins: ['patternOpacity'], lookVersion: pinned.version });
     expect(read.text).not.toMatch(/Copper Shore|private picture note|yellow scarf|mascot\.idle|theme-assets|\/pictures\//u);
-    expect(read.text).not.toContain(SHA_MARKER);
+    expect(read.text).not.toContain(sha);
     expect(read.text).not.toContain(file);
     const missingId = await admin.call('theme_build_status', { includeLook: true });
     expect(missingId.isError).toBe(true);

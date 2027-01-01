@@ -465,8 +465,7 @@ For administrators (S61, S62). When somebody asks for a **new** theme, this is m
    example for the format only; do not adjust its values.
 3. **Set `base`** to the built-in theme whose pictures disturb least: it only lends pictures until the build has its own.
 4. **Validate** the package, then start the build (`theme_build_start`, or **Describe your theme → More options** on Admin → Themes). To start from words instead, use **Describe your theme**. The school chat model gets the JSON shape and length limits, the rules that combine fields, and the working sound ranges below. If a reply needs repair, the server sends field-specific feedback and only the known, checked parts of the design. The server validates the corrected design before offering any paid pictures. If there is no adaptation explanation, the preview explains the policy: a famous named idea is used only as inspiration for an original theme.
-5. **Make the resting mascot first** and have a person look at it: the other poses and the illustrations copy it. Then
-   the scene, then the rest. Each requested picture is paid. If the resting mascot has its own picture, any pose without one reuses it for free. If no pose has its own picture, the choices and saved references stay as they are. If another pose has its own picture but the resting mascot does not, all five use the base mascot.
+5. **Make the resting mascot first** and have a person look at it. Paid poses need the theme's own resting picture; a single confirmed request can make it first. Illustrations can proceed without it. Each requested picture is paid. With an own resting mascot, a pose without its own picture reuses it for free. If no pose has an own picture, the choices and saved references stay as they are. If only a non-resting pose has an own picture (for example, an upload), all five use the built-in theme's mascot.
 6. **Save as a draft** after a person has looked at all pictures. A person publishes it.
 
 ### Recipe: a complete package
@@ -533,7 +532,7 @@ both wings spread and the body in the middle. The build's generated picture for 
 A named move chosen in `moves` overrides the file setting. In a built-in copy, a replacement float uses
 Automatic unless its move was changed or pinned by hand. The built-in drawing retains its facing and hinge
 when borrowed again. A compact float list can put `spriteIndex` on a reference to keep its original position;
-the move list and file paths still follow the compact order. Density is a cap, not a promise: two, three or four
+the saved move list and file paths still follow the compact order. Reopening expands the moves with their pictures unless private motion already holds the original positions. Density is a cap, not a promise: two, three or four
 on a wide classroom display, one, one or two on phones, one, two or three in a preview. The classroom sample
 reserves room for the motion preview. Eligible rooms are drawn by usable area before choosing the route, so the longest strip does not win every time. Travel uses speeds suited to each move. Hover moves stay
 local. Sprites are normally 36–80 px on wide screens (at most 48 px on phones). Only if no regular flight fits an empty

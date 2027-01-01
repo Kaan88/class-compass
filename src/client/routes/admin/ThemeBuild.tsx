@@ -279,16 +279,16 @@ const offered = (build: Build.ThemeBuild, picture: Build.BuildPicture) =>
   Build.pictureOffered(picture.id, { scheme: build.package.scheme === 'dark' ? 'dark' : 'light' });
 const missing = (p: Build.BuildPicture, idle: Build.BuildPicture | undefined) =>
   !Build.pictureSettled(p) && !p.sha && p.failure !== 'uncertain' &&
-  !(idle?.baseChosen && Build.poseSkipped(p.id, 'none'));
+  !(Build.pictureSettled(idle) && Build.poseNeedsOwnIdle(p.id, Build.usesOwnPicture(idle)));
 
 function planPictures(build: Build.ThemeBuild, candidates: Build.BuildPicture[]) {
   let pictures = candidates.filter((p) => Build.BUILD_PICTURES.includes(p.id) && offered(build, p) && !isDerived(p.id) && !isWorking(p));
   const idle = build.pictures.find((p) => p.id === IDLE);
-  const idleFirst = !!idle && !idle.sha && !Build.pictureSettled(idle) && pictures.some((p) => Build.needsIdleMascot(p.id));
-  if (idleFirst) {
-    pictures = pictures.filter((p) => !Build.needsIdleMascot(p.id));
-    if (!pictures.includes(idle) && !isWorking(idle) && idle.failure !== 'uncertain') pictures.unshift(idle);
-  }
+  const ownIdle = Build.usesOwnPicture(idle);
+  const idleFirst = !!idle && !ownIdle && !Build.pictureSettled(idle) &&
+    pictures.length > 1 && pictures.some((p) => Build.isMascotPose(p.id));
+  pictures = pictures.filter((p) => !Build.poseNeedsOwnIdle(p.id, ownIdle));
+  if (idleFirst && !pictures.includes(idle) && !isWorking(idle) && idle.failure !== 'uncertain') pictures.unshift(idle);
   return { pictures, idleFirst };
 }
 
@@ -433,6 +433,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
     if (busy) return 'busy';
     if (dirty || lookPending) return 'unsaved';
     if (!makerReady) return 'connection';
+    if (Build.poseNeedsOwnIdle(source, Build.usesOwnPicture(idle))) return 'ownIdle';
     if (retry) return retry.source === source ? null : 'retry';
     if (!available) return 'limit';
     const plan = planPictures(build, candidates);
@@ -447,7 +448,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
         onPress={({ target }) => ask(source, candidates, target)}>{label}</Button>
       {reason ? <span id={hintId} className="cc-muted">{reason === 'limit'
         ? <PictureBlock reason={Build.pictureLimitBlock(build.left, 1) ?? 'build'} />
-        : t(`themes.build.makeBlock.${reason}`)}</span> : null}
+        : reason === 'ownIdle' ? t('themeCopy.poseNeedsOwnIdle') : t(`themes.build.makeBlock.${reason}`)}</span> : null}
     </>;
   };
   const ask = (source: string, candidates: Build.BuildPicture[], trigger: Element) => {
@@ -603,8 +604,8 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
         return (
           <section key={group} className="cc-stack" aria-labelledby={`theme-build-${group}`}>
             <h2 id={`theme-build-${group}`} className="cc-h2">{label}</h2>
-            {!build.builtinCopy && (group === 'mascot' || group === 'illustrations') && !Build.pictureSettled(idle) && (!idle?.sha || (group === 'mascot' && idleRequested))
-              ? <p>{t(idle?.sha ? 'themes.build.idleReview' : 'themes.build.idleFirst')}</p> : null}
+            {!build.builtinCopy && group === 'mascot' && idleRequested && Build.usesOwnPicture(idle)
+              ? <p>{t('themes.build.idleReview')}</p> : null}
             {!build.builtinCopy ? <div className="cc-row">{makeButton(group, candidates, t('themes.build.makeGroup', { group: label }))}</div> : null}
             {feedbackAt(group)}
             <div className="cc-theme-build-grid">

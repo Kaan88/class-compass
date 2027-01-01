@@ -125,6 +125,29 @@ it.each([
 });
 
 describe('S62 theme-build cards (THM-10)', () => {
+  it.each([1, 2])('THM-10: the built-in mascot leads to the other pictures (allowance: %s)', async (today) => {
+    const msg = detail().messages[1]!;
+    answers['GET /api/teacher/assistant-chat/chats/:chatId'] = detail({ messages: [{
+      ...msg, calls: [{ ...pendingCall, id: 'start-owl', tool: 'theme_build_start', state: 'approved',
+        failed: false, themeFlow: true, themeBuildPath: '/admin/themes?build=owl', pictureCount: 1, changes: [] }],
+    }] });
+    answers['GET /api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build'] = {
+      version: 9, maker: 'maker', left: { today, month: 30, build: 4 }, mascot: 'base', image: null,
+      ready: 0, total: 2, working: 0, otherNeeded: 2, missing: [], uncertain: [], failures: [],
+      actions: today >= 2 ? [{ kind: 'other', pictures: ['scene.back', 'pattern'], names: ['Board scene', 'Background pattern'], prompts: [] }] : [],
+      save: 'waiting', saveWithFallback: null, saveWarnings: [],
+    };
+    wrap(<AssistantChatPage area="admin" search={{ chat: CHAT }} />);
+    expect(await screen.findByRole('heading', { name: 'Step 3 of 4: Other pictures' })).toBeTruthy();
+    expect(screen.getByText(/^This theme uses the built-in mascot\./u)).toBeTruthy();
+    expect(screen.queryByText(/no mascot was queued/iu)).toBeNull();
+    if (today === 1) {
+      expect(screen.getByText('There aren’t enough pictures left today. Try tomorrow.')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Make the other/u })).toBeNull();
+    } else expect(screen.getByRole('button', { name: 'Make the other 2 pictures (paid)' })).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+  });
+
   it('F5: waits for a press on the free save when the resting mascot was left out', async () => {
     const endpoint = '/api/admin/assistant-chat/chats/:chatId/messages/:messageId/calls/:callId/build';
     const msg = detail().messages[1]!;

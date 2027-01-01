@@ -1,5 +1,5 @@
 /** Theme builds (S61, THM-10). No request or provider error text is written to the audit log. */
-import { and, desc, eq, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, notExists, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import sharp from 'sharp';
 import type { z } from 'zod';
@@ -84,10 +84,11 @@ function plannedReference(ctx: AppDeps, id: string, picture: string, rows: Map<s
   if (!anchor) return {};
   const seq = queued.get(anchor);
   if (seq !== undefined && supportsReference) return { referenceSeq: seq };
-  if (seq !== undefined && picture === 'counter.filled') return { afterSeq: seq };
+  if (seq !== undefined && (picture === 'counter.filled' || C.isMascotPose(picture))) return { afterSeq: seq };
   if (!supportsReference) return {};
   const p = rows.get(anchor);
-  return p?.origin === 'generated' && p.sha && pictureExists(ctx.config, id, p.file) ? { referenceSha: p.sha } : {};
+  return p?.origin === 'generated' && p.choice !== 'base' && p.choice !== 'none' &&
+    p.sha && pictureExists(ctx.config, id, p.file) ? { referenceSha: p.sha } : {};
 }
 
 const hasReference = (plan: { referenceSeq?: number | null; referenceSha?: string | null }) => plan.referenceSeq != null || plan.referenceSha != null;
@@ -132,8 +133,9 @@ const pictureWhere = (id: string, picture: string) => and(eq(themeBuildPictures.
 const picturesOf = (db: Db, id: string) => new Map(db.select().from(themeBuildPictures).where(eq(themeBuildPictures.buildId, id)).all().map((p) => [p.picture, p]));
 const usedPictures = (db: Db, id: string) => db.select({ n: sql<number>`count(*)` }).from(themeBuildJobs)
   .where(and(eq(themeBuildJobs.buildId, id), eq(themeBuildJobs.refunded, false), sql`${themeBuildJobs.reservedDay} is not null`)).get()!.n;
-const hasOwnIdle = (ctx: AppDeps, build: Build, idle: Picture | undefined) =>
-  Boolean(idle && idle.choice !== 'base' && idle.choice !== 'none' && pictureExists(ctx.config, build.id, idle.file));
+const ownPictureBytes = (ctx: AppDeps, id: string, picture: Picture | undefined) =>
+  picture && picture.choice !== 'base' && picture.choice !== 'none' ? storedPicture(ctx.config, id, picture) : null;
+const hasOwnIdle = (ctx: AppDeps, build: Build, idle: Picture | undefined) => Boolean(ownPictureBytes(ctx, build.id, idle));
 const activeJobs = (db: Db, id: string) => db.select({ picture: themeBuildJobs.picture }).from(themeBuildJobs)
   .where(and(eq(themeBuildJobs.buildId, id), inArray(themeBuildJobs.state, WORKING))).all();
 
@@ -181,7 +183,7 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
   const slots: C.BuildPicture[] = C.BUILD_PICTURES.map((picture) => {
     const p = pictures.get(picture)!;
     const j = latest.get(picture);
-    const exists = pictureExists(ctx.config, id, p.file);
+    const exists = picture === 'mascot.idle' ? Boolean(storedPicture(ctx.config, id, p)) : pictureExists(ctx.config, id, p.file);
     let state: C.BuildPicture['state'] = exists ? 'ready' : 'empty';
     if (j?.job.state === 'queued' || j?.job.state === 'making') state = j.job.state;
     else if (p.choice !== 'base' && p.choice !== 'none' && j?.job.state === 'failed' && j.job.seq > p.uploadedAfterSeq && (!p.file || exists)) state = 'failed';
@@ -195,7 +197,7 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
       const cutOff = wasCutOff(j?.lastPaid, p.uploadedAfterSeq);
       prompt = active?.prompt ?? buildPrompt(picture, pkg, texts, p.note, { cutOff, reference: reference !== 'missing' }).prompt;
       const anchor = referencePicture(picture);
-      if (anchor && (supportsReference || picture === 'counter.filled')) {
+      if (anchor && (supportsReference || picture === 'counter.filled' || C.isMascotPose(picture))) {
         withAnchor = { id: anchor, reference: supportsReference ? 'sent' : 'missing',
           prompt: buildPrompt(picture, pkg, texts, p.note, { cutOff, reference: supportsReference }).prompt };
       }
@@ -212,9 +214,10 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
       note: p.note, prompt, reference, referenceKey: referenceKey(quotedReference), withAnchor, attempts: j?.attempts ?? 0,
     };
   });
-  const skipPoses = C.pictureSettled(slots.find((p) => p.id === 'mascot.idle'));
+  const idle = slots.find((p) => p.id === 'mascot.idle');
   const counted = slots.filter((p) => !C.DERIVED_PICTURES.includes(p.id) && C.pictureOffered(p.id, look) &&
-    !C.pictureSettled(p) && !(row.textsJson.builtinSource && p.choice === 'base') && !(skipPoses && p.id.startsWith('mascot.')));
+    !C.pictureSettled(p) && !(row.textsJson.builtinSource && p.choice === 'base') &&
+    !(C.pictureSettled(idle) && C.poseNeedsOwnIdle(p.id, C.usesOwnPicture(idle))));
   return {
     id, key: row.key, name: pkg.name, version: row.version, createdAt: row.createdAt, updatedAt: row.updatedAt, savedRevision: row.savedRevision,
     ...(row.textsJson.builtinSource ? { builtinCopy: true as const,
@@ -400,7 +403,21 @@ export function resumeThemeBuild(ctx: RequestContext, input: In<typeof C.resumeT
     tx(ctx.db, () => {
       const texts = copy ? { ...builtinPictureTexts(copy.source), builtinSource: copy.source,
         lookHistory: { original: copy.original, locked: origin?.motion?.pins ?? [] } } : defaultPictureTexts;
-      const workingPackage = origin?.motion ? { ...pkg, ambient: origin.motion.ambient } : pkg;
+      const refs = pkg.pictures?.['ambient.sprites'];
+      let ambient = origin?.motion ? origin.motion.ambient : pkg.ambient;
+      if (!origin?.motion && ambient?.moves && Array.isArray(refs) && refs.some((ref: PictureRef) => ref.spriteIndex !== undefined)) {
+        const savedMoves = ambient.moves;
+        const moves: NonNullable<typeof ambient.moves> = [];
+        refs.forEach((ref: PictureRef, i) => {
+          const move = savedMoves[i];
+          if (move === undefined) return;
+          const index = ref.spriteIndex ?? i;
+          while (moves.length <= index) moves.push('automatic');
+          moves[index] = move;
+        });
+        ambient = { ...ambient, moves };
+      }
+      const workingPackage = ambient === pkg.ambient ? pkg : { ...pkg, ambient };
       ctx.db.insert(themeBuilds).values({ id, key: pkg.key, packageJson: workingPackage, textsJson: texts, savedRevision: input.revision, createdAt: now, updatedAt: now }).run();
       ctx.db.insert(themeBuildPictures).values(C.BUILD_PICTURES.map((picture) => ({
         buildId: id, picture, choice: pkg.pictures ? C.savedPictureChoice(C.savedPictureRef(pkg.pictures, picture)) : copy ? 'base' : null, ...pictures.get(picture),
@@ -575,12 +592,8 @@ export function queueBuildPictures(ctx: RequestContext, input: In<typeof C.makeB
     const active = new Map(ctx.db.select().from(themeBuildJobs).where(and(eq(themeBuildJobs.buildId, build.id),
       inArray(themeBuildJobs.state, WORKING))).all().map((job) => [job.picture, job.seq]));
     const pictures = picturesOf(ctx.db, build.id);
-    if (user.role === 'teacher' && !requested.includes('mascot.idle') &&
-        requested.some((p) => C.poseSkipped(p, pictures.get('mascot.idle')?.choice))) {
-      throw invalid('This picture is not offered for this theme', { reason: 'BUILD_PICTURE_NOT_OFFERED' });
-    }
-    if (user.role === 'teacher' && build.textsJson.builtinSource &&
-        requested.some((p) => C.copyPoseNeedsOwnIdle(p, hasOwnIdle(ctx, build, pictures.get('mascot.idle'))))) {
+    const makesIdle = requested.includes('mascot.idle') && !active.has('mascot.idle');
+    if (!makesIdle && requested.some(C.isMascotPose) && !hasOwnIdle(ctx, build, pictures.get('mascot.idle'))) {
       throw invalid('Make a resting mascot before changing its pose', { reason: 'BUILD_PICTURE_NOT_OFFERED' });
     }
     const guard = promptGuard(ctx.db);
@@ -765,8 +778,8 @@ export function listBuildsForLook(ctx: RequestContext, limit: number) {
 function eligibleLookPicture(ctx: RequestContext, build: Build, rows: Map<string, Picture>, picture: string) {
   const id = build.id;
   const p = rows.get(picture);
-  if (!p || !C.pictureOffered(picture, { scheme: build.packageJson.scheme ?? 'light' }) || C.poseSkipped(picture, rows.get('mascot.idle')?.choice) ||
-      p.choice === 'none' || p.choice === 'base') return 'not offered';
+  if (!p || !C.pictureOffered(picture, { scheme: build.packageJson.scheme ?? 'light' }) || p.choice === 'none' || p.choice === 'base' ||
+      C.isMascotPose(picture) && !hasOwnIdle(ctx, build, rows.get('mascot.idle'))) return 'not offered';
   if (p.origin === 'uploaded') return 'uploaded';
   if (p.origin === 'derived') {
     if (picture !== STRIP) return 'not offered';
@@ -805,7 +818,7 @@ async function buildBundle(ctx: RequestContext, build: Build): Promise<{
     : []);
   const choices = new Map(C.BUILD_PICTURES.map((id) => {
     const p = rows.get(id)!;
-    const bytes = p.choice === 'none' || p.choice === 'base' ? null : storedPicture(ctx.config, build.id, p);
+    const bytes = ownPictureBytes(ctx, build.id, p);
     return [id, { choice: p.choice === 'none' || p.choice === 'base' ? p.choice : bytes ? 'own' : 'base', bytes, origin: p.origin }] as const;
   }));
   if (build.textsJson.builtinSource && [...choices.values()].every((p) => p.choice === 'base')) {
@@ -842,9 +855,14 @@ async function buildBundle(ctx: RequestContext, build: Build): Promise<{
     if ((SPRITE_SLOTS as readonly string[]).includes(slot)) {
       const refs: PictureRef[] = [];
       const nativeRefs = borrowsWholeSlot(slot) ? native?.[slot] : undefined;
-      const count = Array.isArray(nativeRefs) ? nativeRefs.length : C.BUILD_SPRITES;
+      const savedRefs = pkg.pictures?.[slot];
+      const count = Array.isArray(nativeRefs) ? nativeRefs.length
+        : Math.max(C.BUILD_SPRITES, ...(Array.isArray(savedRefs) ? savedRefs.map((r: PictureRef, i) => (r.spriteIndex ?? i) + 1) : []));
       for (let i = 0; i < count; i++) {
-        const r = i >= C.BUILD_SPRITES ? { from: pkg.base } : ref(`${slot}.${i}`, `${slot}.${refs.length}`);
+        // A published or exported copy can have more borrowed sprites than the editor has cards.
+        const savedRef = C.savedPictureRef(pkg.pictures, `${slot}.${i}`);
+        const r = i < C.BUILD_SPRITES ? ref(`${slot}.${i}`, `${slot}.${refs.length}`)
+          : nativeRefs ? { from: pkg.base } : savedRef && 'from' in savedRef ? savedRef : undefined;
         if (!r) continue;
         refs.push(slot === 'ambient.sprites' && i !== refs.length ? { ...r, spriteIndex: i } : r);
         if (slot !== 'ambient.sprites') continue;
@@ -1034,9 +1052,9 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry:
     tx(db, () => failJob(ctx, job, 'makerChanged'));
     return;
   }
-  const copyPoseBlocked = () => user.role === 'teacher' && build.textsJson.builtinSource &&
-    C.copyPoseNeedsOwnIdle(job.picture, hasOwnIdle(ctx, build, db.select().from(themeBuildPictures).where(pictureWhere(build.id, 'mascot.idle')).get()));
-  if (!C.pictureOffered(job.picture, { scheme: build.packageJson.scheme ?? 'light' }) || copyPoseBlocked()) {
+  const poseBlocked = () => C.isMascotPose(job.picture) &&
+    !hasOwnIdle(ctx, build, db.select().from(themeBuildPictures).where(pictureWhere(build.id, 'mascot.idle')).get());
+  if (!C.pictureOffered(job.picture, { scheme: build.packageJson.scheme ?? 'light' }) || poseBlocked()) {
     tx(db, () => failJob(ctx, job, 'cancelled'));
     return;
   }
@@ -1123,7 +1141,7 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry:
             throw error;
           }
           if (hasReference(job) && !canSendReference(fresh)) throw new BuildSendRefused('cancelled');
-          if (signal.aborted || noRetry.has(job.seq) || copyPoseBlocked()) throw new BuildSendRefused('cancelled');
+          if (signal.aborted || noRetry.has(job.seq) || poseBlocked()) throw new BuildSendRefused('cancelled');
           if (quotedFile) {
             const p = db.select().from(themeBuildPictures).where(pictureWhere(build.id, quotedFile.picture)).get();
             if (!p || p.origin !== 'generated' || p.file !== quotedFile.file || p.sha !== quotedFile.sha) throw new BuildSendRefused('cancelled');
@@ -1158,7 +1176,7 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry:
             .where(eq(themeBuildJobs.seq, job.seq)).run();
         }
         if (putBack) bump(ctx, job.buildId);
-        else if (!retry) failJob(ctx, job, failure, failure === 'uncertain');
+        else if (!retry) failJob(ctx, job, failure, failure === 'uncertain' && !signal.aborted);
       });
       if (putBack) return 'putBack';
       if (!retry) return;
@@ -1192,11 +1210,12 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry:
   putPictures(ctx, build.id, output, () => db.update(themeBuildJobs).set({ state: 'ready', failure: null }).where(eq(themeBuildJobs.seq, job.seq)).run());
 }
 
-/** One process owns the DB. Interrupted reservations stay charged and are never dispatched again. */
+/** One process owns the DB. Keep unsent jobs, but never dispatch an interrupted reservation again. */
 export function startThemeBuildRunner(deps: AppDeps, report: (code: string, detail?: PictureDiagnostic) => void) {
   const { db } = deps;
+  const attempted = and(eq(themeBuildJobs.state, 'queued'), isNotNull(themeBuildJobs.reservedDay));
   const recover = (restart: boolean) => tx(db, () => {
-    const interrupted = db.select().from(themeBuildJobs).where(restart ? inArray(themeBuildJobs.state, WORKING) : eq(themeBuildJobs.state, 'queued')).all();
+    const interrupted = db.select().from(themeBuildJobs).where(restart ? or(attempted, eq(themeBuildJobs.state, 'making')) : attempted).all();
     for (const job of interrupted) failJob(deps, job, job.state === 'making' ? 'uncertain' : 'cancelled');
   });
   recover(true);
@@ -1220,6 +1239,7 @@ export function startThemeBuildRunner(deps: AppDeps, report: (code: string, deta
     return true;
   };
   const anchors = alias(themeBuildJobs, 'anchors');
+  const poses = C.BUILD_PICTURES.filter(C.isMascotPose);
   const abort = new AbortController();
   let scheduled = false;
   const wake = () => {
@@ -1241,6 +1261,11 @@ export function startThemeBuildRunner(deps: AppDeps, report: (code: string, deta
               db.select({ seq: anchors.seq }).from(anchors).where(inArray(anchors.state, WORKING)))),
             or(isNull(themeBuildJobs.afterSeq), notInArray(themeBuildJobs.afterSeq,
               db.select({ seq: anchors.seq }).from(anchors).where(inArray(anchors.state, WORKING)))),
+            // A batch queued by an older runner may not have stored an explicit pose dependency.
+            or(notInArray(themeBuildJobs.picture, poses), notExists(db.select({ seq: anchors.seq }).from(anchors).where(and(
+              eq(anchors.buildId, themeBuildJobs.buildId), eq(anchors.requestId, themeBuildJobs.requestId),
+              eq(anchors.picture, 'mascot.idle'), inArray(anchors.state, WORKING),
+            )))),
           )).orderBy(themeBuildJobs.seq).get();
           if (!job) break;
           let putBack = false;
@@ -1270,6 +1295,7 @@ export function startThemeBuildRunner(deps: AppDeps, report: (code: string, deta
     });
   };
   runners.set(db, { wake, noRetry });
+  wake();
   return async () => {
     abort.abort();
     runners.delete(db);

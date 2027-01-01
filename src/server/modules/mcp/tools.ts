@@ -618,11 +618,12 @@ export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promis
   const { notReady } = await buildEndpoint(env, B.listThemeBuilds, {});
   const b = await buildEndpoint(env, B.getThemeBuild, { id: input.id });
   const idle = b.pictures.find((p) => p.id === 'mascot.idle');
+  const ownIdle = B.usesOwnPicture(idle);
   const mascotStatus = idle && busyPicture(idle) ? 'The resting mascot is queued or being made.'
-    : idle?.state === 'failed' ? `The resting mascot failed. ${buildFailureWords(idle, env.ctx.user?.locale ?? 'en') ?? 'No reason was recorded.'}`
-      : idle?.sha ? 'The resting mascot is ready.'
-        : idle?.choice === 'none' ? 'The resting mascot was set to No picture.'
-          : 'The resting mascot is missing. It is not being made.';
+    : idle?.baseChosen ? 'The built-in theme’s resting mascot is used.'
+      : idle?.choice === 'none' ? 'The resting mascot was set to No picture.'
+        : idle?.state === 'failed' ? `The resting mascot failed. ${buildFailureWords(idle, env.ctx.user?.locale ?? 'en') ?? 'No reason was recorded.'}`
+          : ownIdle ? 'The resting mascot is ready.' : 'The resting mascot is missing. It is not being made.';
   if (notReady) throw new AppError('VALIDATION', `${readinessWords[notReady]} ${mascotStatus}`);
   if ('pictures' in input && input.pictures.some(derived)) throw new AppError('VALIDATION', buildErrors.BUILD_PICTURE_DERIVED);
   const requested = 'pictures' in input ? new Set(input.pictures) : null;
@@ -632,18 +633,19 @@ export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promis
     throw new AppError('VALIDATION', buildErrors.BUILD_PICTURE_NOT_OFFERED);
   }
   const offered = b.pictures.filter((p) => B.BUILD_PICTURES.includes(p.id) && !derived(p.id) && !busyPicture(p) &&
-    B.pictureOffered(p.id, look) && !B.poseSkipped(p.id, requested?.has('mascot.idle') ? 'own' : B.pictureSettled(idle) ? 'none' : idle?.choice) &&
+    B.pictureOffered(p.id, look) &&
     ('group' in input ? p.choice !== 'none' && inGroup(p, input.group) : requested?.has(p.id)));
-  const waiting = !B.pictureSettled(idle) && !idle?.sha && (!idle || !busyPicture(idle)) && offered.some((p) => B.needsIdleMascot(p.id));
-  const eligible = offered.filter((p) => !waiting || !B.needsIdleMascot(p.id));
+  const makesIdle = requested?.has('mascot.idle') && offered.some((p) => p.id === 'mascot.idle');
+  const waiting = !makesIdle && offered.some((p) => B.poseNeedsOwnIdle(p.id, ownIdle));
+  const eligible = offered.filter((p) => makesIdle || !B.poseNeedsOwnIdle(p.id, ownIdle));
   if (!eligible.length) {
-    const needsMascot = b.pictures.some((p) => B.needsIdleMascot(p.id) &&
-      ('group' in input ? inGroup(p, input.group) : requested?.has(p.id)));
-    const detail = needsMascot || 'group' in input && input.group === 'mascot-first' || requested?.has('mascot.idle')
-      ? `${waiting && needsMascot ? 'Make the resting mascot first. The other poses and illustrations wait until it is ready. ' : ''}${mascotStatus}`
+    const detail = waiting
+      ? `${translate(env.ctx.user?.locale ?? 'en', 'themeCopy.poseNeedsOwnIdle')} ${mascotStatus}`
       : `There are no pictures to make in this selection. Pictures already queued or being made were left out. ${mascotStatus}`;
     throw new AppError('VALIDATION', detail);
   }
+  // The cap must never leave a dependent pose in the quote but remove the resting mascot.
+  if (makesIdle && !ownIdle) eligible.sort((a, b) => Number(b.id === 'mascot.idle') - Number(a.id === 'mascot.idle'));
   const available = B.picturesAvailable(b.left);
   if (!available) throw new AppError('VALIDATION', `No pictures can be made now. Check the picture limits in Admin → AI tools. ${mascotStatus}`);
   const shown = B.quoteBuildPictures(eligible.slice(0, available))

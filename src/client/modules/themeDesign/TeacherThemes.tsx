@@ -84,9 +84,8 @@ export function PictureChanges({ build, refresh, update, disabled, lookPending =
   const limit = B.pictureLimitBlock(build.left, needed);
   const idle = build.pictures.find((p) => p.id === 'mascot.idle');
   const idleLeftOut = B.pictureSettled(idle);
-  const needsOwnIdle = build.builtinCopy && B.copyPoseNeedsOwnIdle(picture, idle?.choice === 'own' && Boolean(idle.sha));
-  const blockedPose = needsOwnIdle || B.poseSkipped(picture, idleLeftOut ? 'none' : idle?.choice);
-  const basePose = idleLeftOut && build.pictures.some((p) => B.poseSkipped(p.id, 'none') && p.choice !== 'none');
+  const blockedPose = B.poseNeedsOwnIdle(picture, B.usesOwnPicture(idle));
+  const basePose = idleLeftOut && build.pictures.some((p) => B.isMascotPose(p.id) && p.choice !== 'none');
   const anyDirty = build.pictures.some((p) => edits[p.id] && edits[p.id]!.note.trim() !== (p.note ?? ''));
   useEffect(() => {
     // Only a changed stored value can acknowledge a lost reply. Keep the request's error.
@@ -148,7 +147,7 @@ export function PictureChanges({ build, refresh, update, disabled, lookPending =
       <PictureAllowance left={build.left} />
       {build.maker && limit ? <p>{needed > 1 && !B.pictureLimitBlock(build.left, 1) ? t('themeDesign.remakePictureNeedsRoom') + ' ' : ''}{t(`themeDesign.blocked.${limit}`)}</p> : null}
       {conflict ? <p>{t('themeDesign.wordsChanged')}</p> : null}
-      {blockedPose ? <p>{t(needsOwnIdle ? 'themeCopy.poseNeedsOwnIdle' : 'themeDesign.poseNeedsMascot')}</p> : null}
+      {blockedPose ? <p>{t('themeCopy.poseNeedsOwnIdle')}</p> : null}
       {!dirty && saved?.prompt ? <details className="cc-theme-build-prompt">
         <summary>{t('themes.build.prompt')}</summary><pre>{saved.prompt}</pre>
       </details> : null}

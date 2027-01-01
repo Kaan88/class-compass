@@ -10,8 +10,11 @@ import { assistantPrivacy, assistantTools, runAssistantTool } from '../../src/se
 import type { ToolEnv } from '../../src/server/modules/mcp/toolkit.ts';
 import { prepareThemeBuildMake } from '../../src/server/modules/mcp/tools.ts';
 import { validateThemeBundle } from '../../src/server/modules/themes/bundle.ts';
+import { readBundleZip, writeBundleZip } from '../../src/server/modules/themes/bundleZip.ts';
+import type { ThemePackage } from '../../src/shared/themePackage/schema.ts';
 import { finishPicture } from '../../src/server/modules/themes/builds/pictures.ts';
-import { BUILD_PICTURES, DERIVED_PICTURES, type ThemeBuild } from '../../src/shared/contracts/themeBuilds.ts';
+import { purgeThemeBuilds } from '../../src/server/modules/themes/builds/service.ts';
+import { BUILD_PICTURES, BUILD_SPRITES, DERIVED_PICTURES, type ThemeBuild } from '../../src/shared/contracts/themeBuilds.ts';
 import { FAKE_KEYS, FakeProvider } from '../ai-fake.ts';
 import { makeEnv, type TestEnv } from '../helpers.ts';
 import { buildSchool, ok, type School } from '../school-fixture.ts';
@@ -143,6 +146,115 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
   expect(fake.requests.filter((r) => r.path.includes('/images/'))).toHaveLength(paid.length + 2);
 }, 120_000);
 
+it.each([
+  ['admin', false], ['admin', true], ['teacher', false], ['teacher', true],
+] as const)('THM-10: %s pays only for usable mascot poses (copy: %s)', async (role, copy) => {
+  await ok(s.admin.put('/api/admin/ai-connection-settings', { teacherPicturesAllowed: true }));
+  fake.picture = await svg(1024, 1024, '<circle cx="512" cy="560" r="300" fill="#c6603f"/>');
+  const base = JSON.parse(fs.readFileSync(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8'));
+  const prefix = `/api/${role}/theme-builds`;
+  const actor = role === 'admin' ? s.admin : s.teacherA;
+  const { id } = copy ? await ok(actor.post(prefix + '/copy', { key: 'explorer', opId: randomUUID() }))
+    : await ok(s.admin.post('/api/admin/theme-builds', { source: JSON.stringify({ ...base, key: 'paper-hill' }),
+      texts: { mascot: 'a small fox', scene: 'a quiet meadow', style: 'cut paper' } }));
+  if (!copy && role === 'teacher') env.db.update(themeBuilds).set({ ownerUserId: s.ayse.id }).where(eq(themeBuilds.id, id)).run();
+  const at = `${prefix}/${id}`;
+  if (!copy && role === 'admin') await ok(actor.patch(at + '/pictures/mascot.idle', { choice: 'base' }));
+  const get = () => ok(actor.get(at));
+  const before = fake.requests.length;
+  const current = await get();
+  const pose = 'mascot.cheer', idle = 'mascot.idle';
+  const refused = await actor.post(at + '/make', { version: current.version, maker: current.maker, opId: randomUUID(), pictures: [pose] });
+  expect(refused.status).toBe(400);
+  expect(refused.body).toMatchObject({ error: { details: { reason: 'BUILD_PICTURE_NOT_OFFERED' } } });
+  expect(await get()).toMatchObject({ used: 0, working: 0 });
+  expect(fake.requests).toHaveLength(before);
+
+  // Confirm both in one request, even if the request listed the pose first.
+  const input = { version: current.version, maker: current.maker, opId: randomUUID(), pictures: [pose, idle] };
+  await ok(actor.post(at + '/make', input));
+  const done = await vi.waitFor(async () => {
+    const b = await get();
+    expect(b.working).toBe(0);
+    return b;
+  }, { timeout: 6000 });
+  expect(done.used).toBe(2);
+  expect(fake.requests).toHaveLength(before + 2);
+  await ok(actor.post(at + '/make', input));
+  expect((await get()).used).toBe(2);
+  expect(fake.requests).toHaveLength(before + 2);
+  const result = await ok(actor.post(at + '/save', { version: done.version }));
+  if (role === 'teacher') expect(result.saved).toBe(true);
+  const { key } = await ok(s.admin.get('/api/admin/theme-builds/' + id));
+  const saved = (await ok(s.admin.get('/api/admin/themes/' + key))).package;
+  expect(saved.pictures).toMatchObject({ [idle]: { file: 'assets/mascot.idle.webp' }, [pose]: { file: 'assets/mascot.cheer.webp' } });
+});
+
+it.each([
+  { version: 'one-gap', slots: [1, 2], moves: ['drift', 'sway', 'flap'], working: ['automatic', 'sway', 'flap'], copy: false },
+  { version: 'two-gaps', slots: [2], moves: ['drift', 'sway', 'spin'], working: ['automatic', 'automatic', 'spin'], copy: true },
+  { version: 'behaviour-only', slots: [1, 2], moves: undefined, working: undefined, copy: false },
+  { version: 'no-indices', slots: [0, 1], moves: ['drift', 'sway'], working: ['drift', 'sway'], copy: false },
+] as const)('THM-10: reopens the saved moves alongside their floats ($version)', async ({ version, slots, moves, working, copy }) => {
+  const admin = '/api/admin/theme-builds';
+  const themes = '/api/admin/themes';
+  const base = JSON.parse(fs.readFileSync(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8'));
+  const key = `floating-${version}`;
+  const { id } = await ok(copy ? s.admin.post(admin + '/copy', { key: 'arena', opId: randomUUID() })
+    : s.admin.post(admin, { source: JSON.stringify({ ...base, key, ambient: { behaviour: 'fall', moves } }),
+      texts: { mascot: 'a small fox', scene: 'a quiet meadow', style: 'cut paper' } }));
+  const at = admin + '/' + id;
+  if (copy) {
+    const state = await ok(s.admin.get(at + '/look'));
+    await ok(s.admin.patch(at + '/look', { version: state.version, edit: {
+      kind: 'set', look: { ...state.look, ambient: { ...state.look.ambient, behaviour: 'fall', moves } },
+      pins: ['ambient.moves.2'],
+    } }));
+  }
+  const boundary = 'fictional-theme-float';
+  const multipart = (name: string, bytes: Buffer) => Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\n\r\n`),
+    bytes, Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  const headers = { 'content-type': `multipart/form-data; boundary=${boundary}` };
+  for (let i = 0; i < BUILD_SPRITES; i++) {
+    const path = at + '/pictures/ambient.sprites.' + i;
+    if (slots.some((slot) => slot === i)) {
+      const picture = await svg(128, 128, `<circle cx="64" cy="64" r="35" fill="rgb(${50 + i * 40},70,100)"/>`);
+      await ok(s.admin.req('POST', path + '/upload?rights=yes', multipart('float.png', picture), headers));
+    } else await ok(s.admin.patch(path, { choice: 'none' }));
+  }
+  const { theme } = await ok(s.admin.post(at + '/save'));
+  let revision = theme.revision;
+  if (copy) {
+    const downloaded = await env.app.inject({ url: `${themes}/${theme.key}/bundle`,
+      headers: { cookie: [...s.admin.cookies].map(([k, v]) => `${k}=${v}`).join('; ') } });
+    expect(downloaded.statusCode).toBe(200);
+    const entries = await readBundleZip(downloaded.rawPayload);
+    const exported = JSON.parse(entries.get('theme.json')!.toString('utf8'));
+    expect(exported.builtinCopyOrigin).toBeUndefined();
+    entries.set('theme.json', Buffer.from(JSON.stringify({ ...exported, key })));
+    await ok(s.admin.req('POST', themes + '/bundle', multipart('copy.cctheme', writeBundleZip(entries)), headers));
+    revision = (await ok(s.admin.get(themes + '/' + key))).selectedRevision;
+  }
+  const before: ThemePackage = (await ok(s.admin.get(themes + '/' + key))).package;
+  expect(before.ambient?.moves).toEqual(moves && slots.map((slot) => moves[slot]));
+  const refs = before.pictures?.['ambient.sprites'];
+  expect(Array.isArray(refs) && refs.map((ref) => 'spriteIndex' in ref ? ref.spriteIndex : undefined)).toEqual(slots.map((slot, i) => slot === i ? undefined : slot));
+  env.clock.advance(31 * 86_400_000);
+  purgeThemeBuilds(env.deps);
+  await s.admin.login('root.admin');
+  const reopened = await ok(s.admin.post(admin + '/resume', { key, revision }));
+  expect(reopened.id).not.toBe(id);
+  expect(reopened.package.ambient.moves).toEqual(working);
+  expect(reopened.pictures.filter((p: { id: string; sha: string | null }) => p.id.startsWith('ambient.sprites.') && p.sha)
+    .map((p: { id: string }) => p.id)).toEqual(slots.map((slot) => `ambient.sprites.${slot}`));
+  await ok(s.admin.post(`${admin}/${reopened.id}/save`));
+  const after: ThemePackage = (await ok(s.admin.get(themes + '/' + key))).package;
+  expect(after.ambient).toEqual(before.ambient);
+  expect(after.pictures).toEqual(before.pictures);
+});
+
 it('keeps a more visible pattern within contrast limits for every light example package', async () => {
   const source = await svg(1024, 1024, '<rect width="1024" height="1024" fill="#fff"/><circle cx="400" cy="400" r="140" fill="#000"/>');
   const tile = await finishPicture('pattern', source);
@@ -221,8 +333,9 @@ it('THM-10/11: Assistant starts, confirms a limited batch and reads status throu
   expect(start.content).toContain(build.id);
   expect(fake.requests).toHaveLength(0);
 
-  await expect(prepareThemeBuildMake(toolEnv, { id: build.id, group: 'illustrations' })).rejects.toThrow('illustrations wait');
-  await expect(prepareThemeBuildMake(toolEnv, { id: build.id, group: 'mascot-poses' })).rejects.toThrow('Make the resting mascot first');
+  expect((await prepareThemeBuildMake(toolEnv, { id: build.id, group: 'illustrations' })).pictures)
+    .toEqual([expect.stringMatching(/^illustration\./u)]);
+  await expect(prepareThemeBuildMake(toolEnv, { id: build.id, group: 'mascot-poses' })).rejects.toThrow('Make your own resting mascot');
   const args = { id: build.id, group: 'missing' };
   const plan = await prepareThemeBuildMake(toolEnv, args);
   expect(plan).toMatchObject({ pictures: ['mascot.idle'], left: { build: 1 }, limited: true, waiting: true, version: build.version });

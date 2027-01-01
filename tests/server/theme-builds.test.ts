@@ -232,20 +232,22 @@ describe('S61 theme build server', () => {
     expect(uploaded.statusCode).toBe(200);
     expect(uploaded.headers).toMatchObject({ 'cache-control': 'no-store', 'content-type': 'image/webp', 'content-security-policy': 'sandbox', 'x-content-type-options': 'nosniff' });
     const opId = randomUUID();
-    const slots = ['scene.back', 'ambient.sprites.2', 'mascot.cheer'];
+    const slots = ['scene.back', 'ambient.sprites.2'];
     const queued = await ok(make(b, slots, opId));
     expect(queued.working).toBe(slots.length);
     b = await complete(b.id);
     expect((await ok(make(b, slots, opId))).version).toBe(b.version);
-    expect(b.used).toBe(3);
+    expect(b.used).toBe(slots.length);
     expect(picture(b, 'scene.back')).toMatchObject({ origin: 'generated', choice: 'own', state: 'ready', attempts: 1 });
     expect(picture(b, 'scene.strip')).toMatchObject({ origin: 'derived', choice: 'own', state: 'ready', prompt: null });
-    expect(posted().map((r) => r.path)).toEqual(Array(3).fill('/v1/images/generations'));
+    expect(posted().map((r) => r.path)).toEqual(Array(slots.length).fill('/v1/images/generations'));
     for (const request of posted()) {
       expect(request.raw.includes(uploaded.rawPayload)).toBe(false);
       expect(request.raw.includes(picture(b, 'counter.filled').sha!)).toBe(false);
     }
     expect(jobs(b.id).map((j) => j.picture)).toEqual(slots);
+    // A partial mascot can still come from a free upload, but must never be bought.
+    b = await upload(b, 'mascot.cheer');
     await ok(s.admin.patch(pic(b.id, 'ambient.sprites.0'), { choice: 'none' }));
     const other = await create('other-paper-bay');
     await ok(make(other, ['counter.empty']));
@@ -273,9 +275,9 @@ describe('S61 theme build server', () => {
     await ok(s.admin.del(route(b.id)));
     expect(fs.existsSync(work)).toBe(false);
     expect(jobs(b.id)).toEqual([]);
-    expect(auditOf(b.id).map((a) => a.action)).toEqual(['themeBuild.create', 'themeBuild.choice', 'themeBuild.upload', 'themeBuild.make', 'themeBuild.choice', 'themeBuild.save', 'themeBuild.save', 'themeBuild.delete']);
+    expect(auditOf(b.id).map((a) => a.action)).toEqual(['themeBuild.create', 'themeBuild.choice', 'themeBuild.upload', 'themeBuild.make', 'themeBuild.upload', 'themeBuild.choice', 'themeBuild.save', 'themeBuild.save', 'themeBuild.delete']);
     expect(JSON.parse(auditOf(b.id).find((a) => a.action === 'themeBuild.upload')!.afterJson!)).toMatchObject({ rights: 'yes', picture: 'counter.filled' });
-    expect(JSON.parse(auditOf(b.id).find((a) => a.action === 'themeBuild.make')!.afterJson!)).toMatchObject({ count: 3, pictures: slots });
+    expect(JSON.parse(auditOf(b.id).find((a) => a.action === 'themeBuild.make')!.afterJson!)).toMatchObject({ count: slots.length, pictures: slots });
     expect(logs.join('')).not.toContain(TEXTS.mascot);
   });
 
@@ -303,7 +305,7 @@ describe('S61 theme build server', () => {
     expect(auditOf(b.id).at(-1)).toMatchObject({ action: 'themeBuild.purge', actorType: 'system', beforeJson: null, afterJson: null });
   });
 
-  it('never re-dispatches any making or queued job after a simulated crash', async () => {
+  it('never re-dispatches an interrupted job or sends a legacy job without a confirmed maker', async () => {
     const b = await create(), opId = randomUUID();
     const release = holdCalls();
     const slots = independent.slice(0, PICTURES_AT_ONCE + 1);
@@ -319,9 +321,9 @@ describe('S61 theme build server', () => {
     }
     env.app = await buildApp(env.deps);
     await env.app.ready();
-    const restored = await get(b.id);
+    const restored = await complete(b.id);
     expect(restored.used).toBe(PICTURES_AT_ONCE);
-    expect(slots.map((id) => picture(restored, id).failure)).toEqual([...Array(PICTURES_AT_ONCE).fill('uncertain'), 'cancelled']);
+    expect(slots.map((id) => picture(restored, id).failure)).toEqual([...Array(PICTURES_AT_ONCE).fill('uncertain'), 'makerChanged']);
     expect((await ok(make(b, slots, opId))).working).toBe(0);
     expect(posted()).toHaveLength(PICTURES_AT_ONCE);
   });
@@ -586,7 +588,7 @@ describe('S61 theme build server', () => {
     },
   );
 
-  it('keeps a queued 429 put-back refunded across crash recovery without re-sending it', async () => {
+  it('THM-10: resumes unsent jobs but never re-sends an interrupted request or a refunded 429 put-back', async () => {
     let b = await create();
     const slots = independent.slice(0, PICTURES_AT_ONCE + 1), opId = randomUUID();
     b = await ok(s.admin.patch(pic(b.id, slots[0]!), { note: THROTTLED }));
@@ -603,16 +605,17 @@ describe('S61 theme build server', () => {
       for (const { seq, state, failure } of snapshot) {
         env.db.update(themeBuildJobs).set({ state, failure }).where(eq(themeBuildJobs.seq, seq)).run();
       }
+      fake.override = null;
       env.app = await buildApp(env.deps);
       await env.app.ready();
-      const restored = await get(b.id);
+      const restored = await complete(b.id);
       expect(picture(restored, slots[0]!)).toMatchObject({ failure: 'cancelled', attempts: 1 });
       for (const id of slots.slice(1, -1)) expect(picture(restored, id).failure).toBe('uncertain');
-      expect(picture(restored, slots.at(-1)!)).toMatchObject({ failure: 'cancelled', attempts: 0 });
-      expect(restored.used).toBe(PICTURES_AT_ONCE - 1);
-      expect(totalUsage() - before).toBe(PICTURES_AT_ONCE - 1);
+      expect(picture(restored, slots.at(-1)!)).toMatchObject({ state: 'ready', attempts: 1 });
+      expect(restored.used).toBe(PICTURES_AT_ONCE);
+      expect(totalUsage() - before).toBe(PICTURES_AT_ONCE);
       expect((await ok(make(b, slots, opId))).working).toBe(0);
-      expect(posted()).toHaveLength(PICTURES_AT_ONCE);
+      expect(posted()).toHaveLength(PICTURES_AT_ONCE + 1);
     } finally {
       fake.override = null;
       calls.forEach((c) => c.send());
@@ -1260,6 +1263,62 @@ describe('S61 theme build server', () => {
     const final = await complete(b.id);
     expect(picture(final, 'mascot.cheer')).toMatchObject({ origin: 'generated', choice: 'own' });
     expect(posted()[0]).toMatchObject({ path: '/v1/images/generations', body: { prompt: preview.prompt } });
+  });
+
+  it('THM-10: rechecks a queued pose before any provider charge when its resting picture is no longer selected', async () => {
+    let b = await upload(await create(), 'mascot.idle');
+    const releases = holdCalls();
+    try {
+      const slots = independent.filter((id) => id !== 'mascot.idle').slice(0, PICTURES_AT_ONCE);
+      await ok(make(b, slots));
+      await vi.waitFor(() => expect(releases).toHaveLength(PICTURES_AT_ONCE));
+      b = await get(b.id);
+      const opId = randomUUID();
+      await ok(make(b, ['mascot.cheer'], opId));
+      expect(picture(await get(b.id), 'mascot.cheer').state).toBe('queued');
+      await ok(s.admin.patch(pic(b.id, 'mascot.idle'), { choice: 'base' }));
+      fake.override = null;
+      releases.splice(0).forEach((release) => release());
+      const finished = await complete(b.id);
+      expect(picture(finished, 'mascot.cheer')).toMatchObject({ failure: 'cancelled', attempts: 0 });
+      expect(finished.used).toBe(PICTURES_AT_ONCE);
+      await ok(make(finished, ['mascot.cheer'], opId));
+      expect(posted()).toHaveLength(PICTURES_AT_ONCE);
+    } finally {
+      fake.override = null;
+      releases.forEach((release) => release());
+    }
+  });
+
+  it('THM-10: an older queued batch waits for its own resting mascot before dispatching the pose', async () => {
+    let b = await create();
+    const releases = holdCalls();
+    try {
+      const slots = independent.filter((id) => id !== 'mascot.idle').slice(0, PICTURES_AT_ONCE);
+      await ok(make(b, slots));
+      await vi.waitFor(() => expect(releases).toHaveLength(PICTURES_AT_ONCE));
+      b = await get(b.id);
+      const opId = randomUUID();
+      await ok(make(b, ['mascot.cheer', 'mascot.idle'], opId));
+      const pose = jobs(b.id).find((j) => j.picture === 'mascot.cheer')!;
+      env.db.update(themeBuildJobs).set({ referenceSeq: null, afterSeq: null }).where(eq(themeBuildJobs.seq, pose.seq)).run();
+      releases.splice(0).forEach((release) => release());
+      await vi.waitFor(async () => {
+        const waiting = await get(b.id);
+        expect(releases).toHaveLength(1);
+        expect(picture(waiting, 'mascot.idle').state).toBe('making');
+        expect(picture(waiting, 'mascot.cheer').state).toBe('queued');
+      });
+      fake.override = null;
+      releases.splice(0).forEach((release) => release());
+      const finished = await complete(b.id);
+      expect(picture(finished, 'mascot.cheer')).toMatchObject({ state: 'ready', attempts: 1 });
+      expect(finished.used).toBe(PICTURES_AT_ONCE + 2);
+      expect(posted()).toHaveLength(PICTURES_AT_ONCE + 2);
+    } finally {
+      fake.override = null;
+      releases.forEach((release) => release());
+    }
   });
 
   it('keeps a generated idle mascot private when the selected model cannot take references', async () => {

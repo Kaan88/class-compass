@@ -937,12 +937,18 @@ describe('S62 picture cards (THM-10, THM-11)', () => {
       expect((await prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'missing' })).pictures).not.toContain('mascot.cheer');
       idle.choice = 'base';
       await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow('resting mascot is missing');
+      idle.baseChosen = true;
+      await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow('built-in theme’s resting mascot is used');
+      expect((await prepareThemeBuildMake(toolEnv, { id: BUILD_ID, pictures: ['mascot.cheer', 'mascot.idle'] })).pictures)
+        .toEqual(['mascot.idle', 'mascot.cheer']);
+      delete idle.baseChosen;
       Object.assign(idle, { state: 'failed', failure: 'unusable' });
       await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-poses' })).rejects.toThrow(
         translate('en', 'themes.build.failure.unusable'));
       Object.assign(idle, { state: 'making', failure: null });
-      // An active mascot allows a later batch; an attempt to queue the mascot again is refused truthfully.
+      // An active mascot is not the same as a ready one and cannot be bought again.
       await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, group: 'mascot-first' })).rejects.toThrow('queued or being made');
+      await expect(prepareThemeBuildMake(toolEnv, { id: BUILD_ID, pictures: ['mascot.idle', 'mascot.cheer'] })).rejects.toThrow('queued or being made');
       expect(builds.make).not.toHaveBeenCalled();
     } finally {
       builds.restore();

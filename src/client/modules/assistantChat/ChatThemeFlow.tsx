@@ -88,9 +88,10 @@ export function ChatThemeFlow({ chatId, messageId, callId, buildPath, name, newe
   const charged = data?.failures.filter((p) => p.charged).length ?? 0;
   const repeated = data?.failures.filter((p) => p.repeated).map((p) => p.name) ?? [];
   const fallback = data?.saveWithFallback;
-  const batchBlock = data && pictureLimitBlock(data.left, data.mascot === "ready" ? data.otherNeeded : 1);
+  const hasMascot = data?.mascot === "ready" || data?.mascot === "base";
+  const batchBlock = data && pictureLimitBlock(data.left, hasMascot ? data.otherNeeded : 1);
   const remakeBlock = data?.mascot === "ready" ? pictureLimitBlock(data.left, data.otherNeeded + 1) : null;
-  const step = data?.save === "manual" ? "stepSave" : !data || data.mascot !== "ready" && !data.image ? "stepMascot"
+  const step = data?.save === "manual" ? "stepSave" : !data || !hasMascot && !data.image ? "stepMascot"
     : data.save !== "waiting" ? "stepSave" : "stepOther";
   const gone = q.error instanceof ApiError && q.error.status === 404;
   // Older completed builds already have a link on their original card. Keep any save warnings.

@@ -165,6 +165,7 @@ export function buildMascotPlan(own: (id: string) => boolean) {
   };
 }
 
+/** Slots that can use a generated resting mascot as a provider reference, not a payment guard. */
 export const needsIdleMascot = (picture: string) => picture !== 'mascot.idle' && (picture.startsWith('mascot.') || picture.startsWith('illustration.'));
 
 /** Pictures that are worth making for this look: a card texture is never readable on a dark theme. */
@@ -284,11 +285,11 @@ export const ThemeLook = z.object({
   letters: Typography, frame: ThemeOutlineSchema.nullable(),
   sounds: Sounds, scheme: z.enum(['light', 'dark']),
 });
-export const poseSkipped = (picture: string, idleChoice: BuildPicture['choice'] | null | undefined) =>
-  idleChoice === 'none' && picture !== 'mascot.idle' && picture.startsWith('mascot.');
-
-/** A new pose is discarded on save unless the copy has a resting mascot of its own. */
-export const copyPoseNeedsOwnIdle = (picture: string, ownIdle: boolean) => !ownIdle && poseSkipped(picture, 'none');
+/** Save uses a new pose only if the theme also uses a resting mascot of its own. */
+export const isMascotPose = (picture: string) => picture !== 'mascot.idle' && picture.startsWith('mascot.');
+export const poseNeedsOwnIdle = (picture: string, ownIdle: boolean) => isMascotPose(picture) && !ownIdle;
+export const usesOwnPicture = (picture: Pick<BuildPicture, 'choice' | 'sha'> | undefined) =>
+  picture?.choice === 'own' && Boolean(picture.sha);
 
 type WorkPicture = Pick<BuildPicture, 'id' | 'choice' | 'baseChosen' | 'sha' | 'attempts'>;
 export const pictureSettled = (picture: Pick<WorkPicture, 'choice' | 'baseChosen'> | undefined) =>
@@ -297,9 +298,11 @@ export const pictureSettled = (picture: Pick<WorkPicture, 'choice' | 'baseChosen
 /** Same completeness rule on the guided pages and in the teacher's list. */
 export function guidedPictures<T extends WorkPicture>(pictures: T[], look: { scheme: 'light' | 'dark' }) {
   const idle = pictures.find((p) => p.id === 'mascot.idle');
-  const mascotDone = Boolean(idle?.sha) || pictureSettled(idle);
+  const ownIdle = usesOwnPicture(idle);
+  const mascotDone = ownIdle || pictureSettled(idle);
+  // Before the resting choice is made, include poses in the planned total, not in a paid request.
   const other = pictures.filter((p) => p.id !== 'mascot.idle' && !DERIVED_PICTURES.includes(p.id) &&
-    pictureOffered(p.id, look) && !pictureSettled(p) && !p.sha && !poseSkipped(p.id, pictureSettled(idle) ? 'none' : idle?.choice));
+    pictureOffered(p.id, look) && !pictureSettled(p) && !p.sha && !(mascotDone && poseNeedsOwnIdle(p.id, ownIdle)));
   const confirmed = pictures.some((p) => !DERIVED_PICTURES.includes(p.id) && p.id !== 'mascot.idle' && (p.attempts > 0 || p.sha));
   return { mascotDone, other, confirmed };
 }

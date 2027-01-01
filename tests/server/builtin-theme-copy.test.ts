@@ -13,6 +13,8 @@ import { aiConnections, aiConnectionUsage, auditEvents, classes, customThemes, s
 import { outstandingBuildPictures } from '../../src/server/modules/mcp/tools.ts';
 import { builtinPictureTexts } from '../../src/server/modules/themes/builds/builtinCopies.ts';
 import { purgeThemeBuilds } from '../../src/server/modules/themes/builds/service.ts';
+import { proposedLook } from '../../src/server/modules/themes/builds/lookEdits.ts';
+import { LookSettings } from '../../src/shared/themePackage/customLook.ts';
 import { generateImage, streamChat } from '../../src/server/modules/aiConnections/provider.ts';
 import { PATTERN_LIMITS } from '../../src/shared/themePackage/limits.ts';
 import { THEME_KEYS } from '../../src/shared/themes.ts';
@@ -97,6 +99,23 @@ it('D-372: a class named a does not block the app’s own copy text', async () =
   env.db.update(classes).set({ name: 'a' }).where(eq(classes.id, school.c3a.id)).run();
   for (const key of THEME_KEYS) await ok(school.teacherA.post(TEACHER + '/copy', { key, opId: randomUUID() }));
   expectNoPictureWork();
+});
+
+it('THM-15: words can change another float without changing a hand-set move', async () => {
+  const { id } = await ok(school.admin.post(ADMIN + '/copy', { key: 'arena', opId: randomUUID() }));
+  const before = LookSettings.parse((await ok(school.admin.get(`${ADMIN}/${id}/look`))).look);
+  const pin = 'ambient.moves.0';
+  const [first, second, ...rest] = before.ambient!.moves!;
+  const next = second === 'bob' ? 'spin' : 'bob';
+  const patch = { ambient: { moves: [first, next, ...rest] } };
+  expect(proposedLook(before, patch, ['ambient'], [pin]).proposed).toMatchObject({
+    success: true, data: { ambient: patch.ambient },
+  });
+  const changed = proposedLook(before, { ambient: { moves: [first === 'sway' ? 'drift' : 'sway', next, ...rest] } }, ['ambient'], [pin]);
+  expect(changed.proposed).toMatchObject({ success: true, data: { ambient: patch.ambient } });
+  expect(changed.keptPins).toEqual([pin]);
+  const shorter = proposedLook(before, { ambient: { moves: [first] } }, ['ambient'], [pin]);
+  expect(shorter.keptPins).toEqual([pin]);
 });
 
 it('D-372: both radius settings release the original corners; Reset restores them for every copy', async () => {

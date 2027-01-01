@@ -26,8 +26,15 @@ export function proposedLook(before: LookSettings, patch: unknown, fields: reado
   const project = (locks: readonly string[]) => LookSettings.safeParse(scopedLook(before, patch, fields, locks, replaceGroups));
   const proposed = project(pins);
   const requested = pins.length ? project([]) : proposed;
-  const keptPins = requested.success ? pins.filter((path) => changedLookPath(before, requested.data, path) &&
-    (!proposed.success || changedLookPath(requested.data, proposed.data, path))) : [];
+  const keptPins = requested.success ? pins.filter((path) => {
+    if (changedLookPath(before, requested.data, path) &&
+        (!proposed.success || changedLookPath(requested.data, proposed.data, path))) return true;
+    // If a differently sized list cannot be merged, say which float pin held back the list.
+    return path.startsWith('ambient.moves.') && proposed.success &&
+      changedLookPath(before, requested.data, 'ambient.moves') &&
+      !changedLookPath(before, proposed.data, 'ambient.moves') &&
+      before.ambient?.moves?.length !== requested.data.ambient?.moves?.length;
+  }) : [];
   const blocksScheme = keptPins.includes('scheme') && requested.success &&
     (requested.data.scheme ?? 'light') !== (before.scheme ?? 'light');
   const blockingPins: string[] = blocksScheme ? ['scheme'] : [];

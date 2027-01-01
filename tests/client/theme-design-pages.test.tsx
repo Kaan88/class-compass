@@ -390,19 +390,27 @@ function openExtraWords() {
   return screen.getByRole<HTMLTextAreaElement>('textbox', { name: en['themeDesign.pictureNote'] });
 }
 
-it('D-372: the teacher sees why a copied mascot pose cannot be bought first', async () => {
+it.each([false, true])('D-372: the teacher cannot buy a pose before their own resting mascot (copy: %s)', async (copy) => {
   const user = userEvent.setup();
-  const b = { ...extraWordsBuild, builtinCopy: true as const, pictures: extraWordsBuild.pictures.map((p) =>
-    p.id === 'mascot.idle' ? { ...p, choice: 'base' as const, sha: null } : p) };
+  const b = { ...extraWordsBuild, ...(copy ? { builtinCopy: true as const } : {}), pictures: [
+    ...extraWordsBuild.pictures.map((p) => p.id === 'mascot.idle'
+      ? { ...p, choice: 'base' as const, ...(copy ? { baseChosen: true as const } : { sha: null, state: 'empty' as const }) } : p),
+    { ...extraWordsBuild.pictures[2]!, id: 'mascot.cheer' },
+  ] };
+  api.mockResolvedValue(b);
   wrap(<PictureChanges build={b} update={vi.fn()} refresh={vi.fn()} disabled={false} />, 'en');
   openExtraWords();
-  const pay = screen.getByRole('button', { name: en['themeCopy.replaceOne'] });
+  const pay = screen.getByRole('button', { name: en[copy ? 'themeCopy.replaceOne' : 'themeDesign.retryOne'] });
+  const select = screen.getByRole('combobox', { name: en['themeDesign.editPictures'] });
   expect(pay).toHaveProperty('disabled', false);
-  await user.selectOptions(screen.getByRole('combobox', { name: en['themeDesign.editPictures'] }), 'mascot.cheer');
+  await user.selectOptions(select, 'mascot.cheer');
   expect(pay).toHaveProperty('disabled', true);
   expect(screen.getByText(en['themeCopy.poseNeedsOwnIdle'])).toBeTruthy();
   await user.click(pay);
   expect(api).not.toHaveBeenCalled();
+  await user.selectOptions(select, 'illustration.celebration');
+  await user.click(pay);
+  expect(api).toHaveBeenCalledExactlyOnceWith(B.teacherMakeBuildPictures, expect.objectContaining({ pictures: ['illustration.celebration'] }));
 });
 
 it('THM-10 C1: typing spaces and newlines preserves the exact extra words until Save', async () => {
@@ -465,7 +473,7 @@ it('THM-10 D5/D6: explains the borrowed poses and does not sell one while the re
   openExtraWords();
   await user.selectOptions(screen.getByRole('combobox', { name: en['themeDesign.editPictures'] }), 'mascot.cheer');
   expect(screen.getByText(en['themeDesign.baseMascotElsewhere'])).toBeTruthy();
-  expect(screen.getByText(en['themeDesign.poseNeedsMascot'])).toBeTruthy();
+  expect(screen.getByText(en['themeCopy.poseNeedsOwnIdle'])).toBeTruthy();
   expect(screen.getByRole('button', { name: en['themeDesign.retryOne'] })).toHaveProperty('disabled', true);
 });
 

@@ -273,7 +273,7 @@ describe('Admin theme builds', () => {
   it('confirms the exact number and excludes derived, working and already-made pictures', async () => {
     const paid = Build.BUILD_PICTURES.filter((id) => !id.startsWith('mascot.') && !Build.DERIVED_PICTURES.includes(id)).slice(0, 12);
     build = work({ pictures: Build.BUILD_PICTURES.map((id) => paid.includes(id) || id === 'scene.strip'
-      ? picture(id) : id === 'celebration.sprites.2' ? picture(id, { state: 'queued' }) : picture(id, { state: 'ready', sha })) });
+      ? picture(id) : id === 'celebration.sprites.2' ? picture(id, { state: 'queued' }) : picture(id, { state: 'ready', choice: 'own', sha })) });
     api.mockImplementation(async (ep) => ep === Build.listThemeBuilds ? { builds: [build], notReady } : build);
     await detail();
     click(makeAll());
@@ -352,7 +352,7 @@ describe('Admin theme builds', () => {
     expect(uses(Build.makeBuildPictures)).toHaveLength(1);
   });
 
-  it('offers only the remaining allowance and holds illustrations and other poses until idle is ready', async () => {
+  it('offers only the remaining allowance and holds other poses until idle is ready', async () => {
     build = work({ left: { today: 7, month: 3, build: 10 } });
     api.mockImplementation(async (ep) => ep === Build.listThemeBuilds ? { builds: [build], notReady } : build);
     await detail();
@@ -365,7 +365,7 @@ describe('Admin theme builds', () => {
     await acceptMake();
     expect(uses(Build.makeBuildPictures)[0]?.[1]).toMatchObject({
       version: 1,
-      pictures: ['mascot.idle', 'scene.back', 'pattern'],
+      pictures: ['mascot.idle', 'illustration.lockScreen', 'illustration.emptyState'],
     });
   });
 
@@ -510,7 +510,7 @@ describe('Admin theme builds', () => {
     await detail();
     click(makeAll());
     await acceptMake();
-    expect(uses(Build.makeBuildPictures)[0]?.[1].pictures).toEqual(['mascot.cheer', 'scene.back']);
+    expect(uses(Build.makeBuildPictures)[0]?.[1].pictures).toEqual(['scene.back']);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const group = within(screen.getByRole('region', { name: label('themes.build.group.scene') }));
     click(group.getByRole('button', { name: 'Make missing pictures in Scene and backgrounds' }));
@@ -520,6 +520,26 @@ describe('Admin theme builds', () => {
     click(card(label('themes.build.picture.pattern')).getByRole('button', { name: 'Make: Background pattern' }));
     await acceptMake();
     expect(uses(Build.makeBuildPictures)[2]?.[1].pictures).toEqual(['pattern']);
+  });
+
+  it.each([false, true])('THM-10: explains why a pose cannot be bought with a built-in resting mascot (copy: %s)', async (copy) => {
+    const pose = picture('mascot.cheer');
+    build = work({ ...(copy ? { builtinCopy: true } : {}), pictures: [
+      picture('mascot.idle', { baseChosen: true, state: 'ready', sha }), pose, picture('illustration.celebration'),
+    ] });
+    api.mockImplementation(async (ep) => ep === Build.listThemeBuilds ? { builds: [build], notReady } : build);
+    await detail();
+    const reason = label('themeCopy.poseNeedsOwnIdle');
+    const button = card('Cheering mascot').getByRole('button', { name: 'Make: Cheering mascot', description: reason });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    click(button);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(uses(Build.makeBuildPictures)).toHaveLength(0);
+    const art = label('themes.build.picture.illustration.celebration');
+    click(card(art).getByRole('button', { name: named(label('themes.build.make'), art) }));
+    expect((await dialog()).getByText('This makes 1 picture. Your school pays the picture provider for it.')).toBeTruthy();
+    await acceptMake();
+    expect(uses(Build.makeBuildPictures).map(([, input]) => input.pictures)).toEqual([['illustration.celebration']]);
   });
 
   it('does not offer dark card texture on the grid or in a bulk request', async () => {
@@ -534,7 +554,7 @@ describe('Admin theme builds', () => {
 
   it('warns before payment when the resting mascot or the empty counter is not sent', async () => {
     build = work({ pictures: [
-      picture('mascot.idle', { state: 'ready', origin: 'uploaded', sha }),
+      picture('mascot.idle', { state: 'ready', origin: 'uploaded', choice: 'own', sha }),
       picture('mascot.cheer', { reference: 'missing' }),
       picture('mascot.celebrate', { reference: 'sent' }),
       picture('counter.filled', { reference: 'missing' }),
