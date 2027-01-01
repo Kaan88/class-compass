@@ -63,7 +63,10 @@ export function prepareDraft(base: Snapshot, draft: Snapshot, withheld: readonly
 
   function projectPins(look: LookSettings, pinnedArrays = new Set<string>()) {
     const heldPin = (path: string) => blocked.some((key) => overlaps(path, key) && !pinnedArrays.has(key));
-    return { snapshot: { look, pins: [...new Set([
+    // An incomplete or refused radius must not save the loss of borrowed corners by itself.
+    const shape = base.look.shape.borrowCorners && look.shape.radiusRem === base.look.shape.radiusRem &&
+      look.shape.radiusSmRem === base.look.shape.radiusSmRem ? { ...look.shape, borrowCorners: true as const } : look.shape;
+    return { snapshot: { look: shape === look.shape ? look : { ...look, shape }, pins: [...new Set([
       ...draft.pins.filter((path) => !heldPin(path)),
       ...base.pins.filter(heldPin),
     ])] }, blocked };

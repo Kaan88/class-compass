@@ -32,7 +32,8 @@ export function borrowedPicture(base: ThemeDefinition | null, id: string, fallba
 
 type PreviewPicture = Pick<BuildPicture, 'id' | 'choice' | 'sha' | 'autoFlap'>;
 export function buildPreview(base: ThemeDefinition, id: string, work: PreviewPicture[], bandColor: string | null,
-  fallback?: ThemeDefinition | null, resolve = ownPicture, fillUnmade = false): ThemeDefinition {
+  fallback?: ThemeDefinition | null, resolve = ownPicture, fillUnmade = false, builtinCopy = false): ThemeDefinition {
+  if (builtinCopy && work.every((p) => p.choice === 'base')) return base;
   const chosen = new Map(work.map((picture) => [picture.id, picture]));
   const own = new Set<string>();
   const pictures: ThemePictures = {};
@@ -56,7 +57,16 @@ export function buildPreview(base: ThemeDefinition, id: string, work: PreviewPic
   const ambientArt: NonNullable<ThemeDefinition['ambientArt']>[number][] = [];
   for (const slot of PICTURE_SLOTS) {
     if (slot === 'ambient.sprites' || slot === 'celebration.sprites') {
-      pictures[slot] = BUILD_PICTURES.filter((key) => key.startsWith(`${slot}.`)).flatMap((key, i) => {
+      const keys = BUILD_PICTURES.filter((key) => key.startsWith(`${slot}.`));
+      if (builtinCopy && keys.every((key) => chosen.get(key)?.choice === 'base')) {
+        pictures[slot] = base.pictures[slot];
+        if (slot === 'ambient.sprites') {
+          ambientPaths.push(...(base.ambientPaths ?? []));
+          ambientArt.push(...(base.ambientArt ?? []));
+        }
+        continue;
+      }
+      pictures[slot] = keys.flatMap((key, i) => {
         const url = choose(key);
         if (!url) return [];
         if (slot === 'ambient.sprites') {

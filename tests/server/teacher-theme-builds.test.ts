@@ -128,6 +128,36 @@ function modelReply(value: unknown) {
   };
 }
 
+it('D-372: a teacher cannot pay for an unused pose; the resting mascot uses the built-in style', async () => {
+  await switchPictures(true);
+  const bytes = await sharp(Buffer.from('<svg width="512" height="512"><circle cx="250" cy="265" r="145" fill="#aa623a"/></svg>')).webp().toBuffer();
+  hooks.picture.mockImplementation(async (req) => { req.beforeSend?.(); return { ...paidImage, bytes }; });
+  await addStudent(school.teacherA, school.c3a.id, { fullName: 'Deniz Kurgu' });
+  const { id } = await ok(school.teacherA.post(TEACHER + '/copy', { key: 'deepsea', opId: randomUUID() }));
+  const b = await get(id);
+  for (const pictures of [['mascot.cheer'], ['mascot.cheer', 'mascot.idle']]) {
+    const refused = await make(b, pictures);
+    expect(refused.status).toBe(400);
+    expect(refused.body.error.details.reason).toBe('BUILD_PICTURE_NOT_OFFERED');
+  }
+  expect(paid()).toBe(0);
+  expect(jobs(id)).toEqual([]);
+  expect(hooks.picture).not.toHaveBeenCalled();
+  await ok(make(b, ['mascot.idle']));
+  await flush(id);
+  expect(hooks.picture).toHaveBeenCalledTimes(1);
+  expect(hooks.picture.mock.calls[0]![0].prompt).toMatch(/Mascot: Deniz, a friendly sea turtle/u);
+  const resting = await get(id);
+  expect(resting.pictures.find((p: { id: string }) => p.id === 'mascot.idle')).toMatchObject({ choice: 'own', state: 'ready' });
+  await ok(make(resting, ['mascot.cheer']));
+  await flush(id);
+  const made = await get(id);
+  expect(made.pictures.find((p: { id: string }) => p.id === 'mascot.cheer')).toMatchObject({ choice: 'own', state: 'ready' });
+  const submitted = await ok(school.teacherA.post(`${TEACHER}/${id}/save`, { version: made.version }));
+  expect(submitted.saved).toBe(true);
+  expect(paid()).toBe(2);
+});
+
 it('THM-15: all Assistant appearance keys are editable look settings, not identity or picture fields', () => {
   expect(BUILD_APPEARANCE).toHaveLength(17);
   expect(Object.keys(updateThemeBuild.input.shape.appearance.unwrap().shape).sort()).toEqual([...BUILD_APPEARANCE].sort());

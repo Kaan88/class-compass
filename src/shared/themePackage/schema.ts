@@ -73,6 +73,7 @@ export const Shape = z.strictObject({
   borderStrongPx: range(...STYLE_LIMITS.borderStrongPx),
   shadow: z.enum(keysOf(SHADOW_PRESETS)).describe('Card elevation preset.'),
   shadowRaised: z.enum(keysOf(SHADOW_PRESETS)).describe('Dialog elevation preset.'),
+  borrowCorners: z.literal(true).optional().describe('Keep the base theme’s separate button and student card corners.'),
 });
 
 export const Avatar = z.strictObject({

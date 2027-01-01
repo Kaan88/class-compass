@@ -27,8 +27,9 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type * as C from '../../../shared/contracts/themes.ts';
 import { THEME_DRAFTS_PER_SCHOOL, THEME_DRAFTS_PER_TEACHER, type CustomThemeStatus, type CustomThemeSummary, type ThemeReportDto } from '../../../shared/contracts/themes.ts';
-import { DEFAULT_THEME, isThemeKey, type ThemeKey } from '../../../shared/themes.ts';
+import { DEFAULT_THEME, isThemeKey, type BuiltinThemeKey, type ThemeKey } from '../../../shared/themes.ts';
 import { CELEBRATION_BEATS } from '../../../shared/themePackage/motion.ts';
+import { LookSettings } from '../../../shared/themePackage/customLook.ts';
 import { PACKAGE_LIMITS } from '../../../shared/themePackage/limits.ts';
 import { StoredThemePackage, type ThemePackage } from '../../../shared/themePackage/schema.ts';
 import { validateThemeManifest, validateThemePackage } from '../../../shared/themePackage/validate.ts';
@@ -186,7 +187,18 @@ function packageAt(db: Db, row: Row, revision: number): ThemePackage {
   const saved = revisionRow(db, row.key, revision);
   if (!saved && row.formatVersion === 1 && revision === row.revision) return pkgOf(row);
   if (!saved) throw notFound('Theme revision');
-  return saved.manifestJson as ThemePackage;
+  const { builtinCopyOrigin: _origin, ...manifest } = saved.manifestJson;
+  return manifest as ThemePackage;
+}
+
+type BuiltinCopyOrigin = { source: BuiltinThemeKey; original: LookSettings };
+
+/** Revision-private provenance; never part of a package, public response, or export. */
+export function builtinCopyOriginAt(db: Db, key: string, revision: number): BuiltinCopyOrigin | undefined {
+  const origin = revisionRow(db, key, revision)?.manifestJson.builtinCopyOrigin as Partial<BuiltinCopyOrigin> | undefined;
+  if (!origin?.source || !isThemeKey(origin.source)) return;
+  const original = LookSettings.safeParse(origin.original);
+  if (original.success) return { source: origin.source, original: original.data };
 }
 
 export function getTheme(ctx: RequestContext, input: In<typeof C.getCustomTheme>) {
@@ -459,7 +471,7 @@ export function assertThemeRoom(ctx: RequestContext, replacing?: string) {
 }
 
 /** Store a candidate without moving the public pointer. A concurrent replacement cannot overwrite a draft. */
-export function saveBundleDraft(ctx: RequestContext, pkg: ThemePackage, report: ThemeReportDto, assets: InspectedAsset[], expected?: number, onSaved?: (theme: CustomThemeSummary) => void): CustomThemeSummary {
+export function saveBundleDraft(ctx: RequestContext, pkg: ThemePackage, report: ThemeReportDto, assets: InspectedAsset[], expected?: number, onSaved?: (theme: CustomThemeSummary) => void, builtinCopyOrigin?: BuiltinCopyOrigin): CustomThemeSummary {
   const db = ctx.db;
   const user = requireUser(ctx);
   assertPackageKey(pkg.key);
@@ -487,7 +499,8 @@ export function saveBundleDraft(ctx: RequestContext, pkg: ThemePackage, report: 
     } else {
       db.insert(customThemes).values({ ...row, packageJson: asJson(pkg), createdBy: user.id, createdAt: now }).run();
     }
-    db.insert(themeRevisions).values({ themeKey: pkg.key, revision, manifestJson: asJson(pkg) }).run();
+    db.insert(themeRevisions).values({ themeKey: pkg.key, revision,
+      manifestJson: builtinCopyOrigin ? { ...asJson(pkg), builtinCopyOrigin } : asJson(pkg) }).run();
     saveAssetRefs(ctx, pkg.key, revision, assets, ids);
     if (before && before.revision !== publishedRevision) {
       const prior = db.select().from(themeRevisions).where(and(eq(themeRevisions.themeKey, pkg.key), eq(themeRevisions.revision, before.revision))).get();

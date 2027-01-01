@@ -224,6 +224,10 @@ Tema; sınıf ekranının, öğrenci sayfalarının ve Süper Konuşmacılar pan
 
 Bir tema **resimli paket (.cctheme)** ya da **renk paketi (.json)** olarak gelebilir. Resimli paket kendi sabit resimlerini içerebilir. Renk paketi renkleri, yazıları, biçimleri, çerçeveleri, hareketleri ve sesleri değiştirir ama hazır temanın resimlerini kullanır. Her iki biçim de program çalıştıramaz veya başka bir siteden resim alamaz.
 
+### Kendi sürümünüzü yapın
+
+**Hazır temalar** bölümünde **Kendi sürümümü yap**'ı seçin. Görünümü hemen düzenleyebilirsiniz. Kopya, hazır temanın resimlerini ücretsiz kullanır ve hazır temayı değiştirmez. Yeni renkler deneyebilir veya temaya başka bir ad verebilirsiniz. Sıfırlarsanız başladığınız görünüme dönersiniz. **Taslak olarak kaydet**'i seçin. Hazır olduğunda **Temalar** sayfasından inceleyip yayımlayın. Aynı temadan dilediğiniz zaman yeni bir kopya yapabilirsiniz. **Resimleri değiştir** isteğe bağlıdır.
+
 ### Resimli tema hazırlama
 
 **Yönetim → Temalar** sayfasında bir tema çalışması başlatıp temel temayı seçin; maskotu, sahneyi ve çizim tarzını anlatın. Renk paketi eklemek isteğe bağlıdır.
@@ -327,7 +331,7 @@ Bir modelin yanındaki **Modeli dene: …** düğmesi okul verisi içermeyen kü
 
 ### Tema resimleri
 
-**Tema resimleri** (**Okulun varsayılanı** altında), okulun resim bağlantısını ayarlar. Yöneticiler **Temalar** bölümünde resim yapabilir. Öğretmenler için resim yapmayı açtığınızda **Temalarım** sayfasını kullanabilirler.
+**Tema resimleri** (**Okulun varsayılanı** altında), okulun resim bağlantısını ayarlar. Yöneticiler **Temalar** bölümünde resim yapabilir. Öğretmenler **Temalarım** sayfasında hazır bir temayı her zaman kopyalayıp değiştirebilir. Yeni resim yapabilmeleri için öğretmenlere resim yapma izni verin.
 
 - **Hangi bağlantılar resim yapabilir**: OpenAI, Google Gemini, OpenRouter ya da OpenAI uyumlu bir sunucuya giden, resim yapan bir modeli olan okul bağlantısı (örneğin bir OpenAI GPT görsel modeli, bir Gemini görsel modeli ya da Imagen). Anthropic resim yapmaz. Listede böyle bir bağlantının her modelinin yanında **Resim üretimini dene: …** düğmesi vardır: önce beyaz üzerine düz kırmızı bir daire, sonra bu ilk resimden aynı dairenin mavisini ister ve modelin resim yapıp yapamadığını, örnek bir resimden çalışıp çalışamadığını söyler. İki deneme resmi de aşağıdaki sınırlardan düşer. Liste her modeli "resim yapabiliyor", "resim yapabiliyor, örnek resimden de", "resim denemesi başarısız" ya da "resim denenmedi" olarak gösterir.
 - **Resim bağlantısı ve model**: tema resimlerinin yapıldığı tek bağlantı. Asistanın varsayılanından ayrıdır; böylece asistan resim yapmayan bir sağlayıcıyı kullanabilir. Resimler hiçbir zaman bir öğretmenin kendi bağlantısıyla yapılmaz. Bağlantıyı silmek ya da modeli listesinden çıkarmak seçimi temizler.

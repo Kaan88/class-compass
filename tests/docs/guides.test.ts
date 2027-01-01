@@ -26,6 +26,13 @@ function headingIds(blocks: Block[]): Set<string> {
 }
 
 describe('user guides', () => {
+  it.each([['en', staffEn], ['tr', staffTr]] as const)('D-372: the copy instructions name the buttons on screen (%s)', (lang, staff) => {
+    for (const [role, button] of [['teacher', staff['themeDesign.send']], ['admin', staff['themeDesign.editPictures']]] as const) {
+      const copy = read(path.join(root, lang, role + '.md')).split('\n').find((line) =>
+        line.includes(`**${staff['themeCopy.make']}**`));
+      expect(copy).toContain(`**${button}**`);
+    }
+  });
   it('uses achievement wording for Secret Student and explains both theme import formats', () => {
     expect(read(path.join(root, 'en', 'teacher.md'))).toContain('An achievement that a child earns this way (such as "Secret star")');
     expect(read(path.join(root, 'tr', 'teacher.md'))).toContain('Öğrencinin bu yolla kazandığı başarı da ("Gizli yıldız" gibi)');

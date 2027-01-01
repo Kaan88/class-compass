@@ -1189,9 +1189,13 @@ describe('S61 theme build server', () => {
     }
   });
 
-  it('registers twenty-five admin-only build, design and look endpoints and refuses an anonymous or teacher session', async () => {
+  it('registers twenty-six admin-only build, design, look and copy endpoints and refuses an anonymous or teacher session', async () => {
     const routes = new Map(registeredEndpoints.filter((e) => e.path.startsWith(PREFIX)).map((e) => [`${e.method} ${e.path}`, e]));
-    expect(routes.size).toBe(25);
+    expect(routes.size).toBe(26);
+    expect(routes.get(`POST ${PREFIX}/copy`)).toMatchObject({ access: 'admin' });
+    expect(registeredEndpoints.find((e) => e.method === 'POST' && e.path === '/api/teacher/theme-builds/copy'))
+      .toMatchObject({ access: 'teacher' });
+    expect(registeredEndpoints.some((e) => e.path === '/api/teacher/theme-builds/copy' && e.mcp)).toBe(false);
     expect([...routes.values()].every((e) => e.access === 'admin' && !e.mcp)).toBe(true);
     const teacherLookRoutes = [...new Set(registeredEndpoints.filter((e) => e.path.startsWith('/api/teacher/theme-builds/') &&
       (e.path.endsWith('/look') || e.path.includes('/design/words'))))];

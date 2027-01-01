@@ -72,7 +72,7 @@ function Input({ schema: description, value, onValue, path, label, canClear, iss
       onValue(first(s));
       focusLookField(scope, scope?.querySelector('legend'));
     }}>{t('lookEditor.customize')}</Button></div> :
-      Object.entries(s.properties).map(([key, child]) => <Input key={key} schema={child} path={path + '.' + key}
+      Object.entries(s.properties).filter(([key]) => path !== 'shape' || key !== 'borrowCorners').map(([key, child]) => <Input key={key} schema={child} path={path + '.' + key}
         label={fieldName(t, path + '.' + key)} value={atPath(value, key)} canClear={!s.required?.includes(key)}
         onValue={(next, typing) => {
           const updated = { ...value as Record<string, unknown>, [key]: next };

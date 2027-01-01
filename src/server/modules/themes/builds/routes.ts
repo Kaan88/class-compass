@@ -10,7 +10,7 @@ import { AppError, invalid } from '../../../lib/errors.ts';
 import { rawRoute, route } from '../../../lib/http.ts';
 import { hashThemeAsset } from '../../files/themePicture.ts';
 import {
-  buildLook, changeBuildLook, cancelBuildPictures, createThemeBuild, deleteThemeBuild, getThemeBuild, listThemeBuilds,
+  buildLook, changeBuildLook, cancelBuildPictures, copyBuiltinTheme, createThemeBuild, deleteThemeBuild, getThemeBuild, listThemeBuilds,
   makeBuildPictures, readBuildPicture, readRefusedBuildPicture, resumeThemeBuild, saveThemeBuild, startThemeBuildRunner,
   getTeacherThemeBuild, listTeacherThemeBuilds, queueBuildPictures, updateBuildPicture, updateThemeBuild, uploadBuildPicture,
 } from './service.ts';
@@ -56,6 +56,7 @@ export function registerThemeBuildRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, C.listThemeBuilds, (ctx) => listThemeBuilds(ctx, guidedDesignIds(ctx.db)));
   route(app, deps, C.getThemeBuild, async (ctx, input, meta) => conditional(await getThemeBuild(ctx, input), meta));
   route(app, deps, C.createThemeBuild, createThemeBuild);
+  route(app, deps, C.copyBuiltinTheme, copyBuiltinTheme);
   route(app, deps, C.resumeThemeBuild, resumeThemeBuild);
   route(app, deps, C.updateThemeBuild, updateThemeBuild);
   route(app, deps, C.updateBuildPicture, updateBuildPicture);
@@ -64,6 +65,7 @@ export function registerThemeBuildRoutes(app: FastifyInstance, deps: AppDeps) {
   route(app, deps, C.saveThemeBuild, saveThemeBuild);
   route(app, deps, C.deleteThemeBuild, deleteThemeBuild);
   route(app, deps, C.teacherBuilds, listTeacherThemeBuilds);
+  route(app, deps, C.teacherCopyBuiltinTheme, copyBuiltinTheme);
   route(app, deps, C.teacherBuild, (ctx, input, meta) => conditional(getTeacherThemeBuild(ctx, input), meta));
   route(app, deps, C.teacherMakeBuildPictures, (ctx, input) => {
     queueBuildPictures(ctx, input);

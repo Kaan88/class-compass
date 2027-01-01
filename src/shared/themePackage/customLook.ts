@@ -37,6 +37,14 @@ export function withLook(pkg: Package, look: LookSettings): Package {
   return { ...next, ...look };
 }
 
+/** Corner adjustments replace the built-in's separate button and student card radii. */
+export function applyCornerEdit(before: LookSettings, next: LookSettings): LookSettings {
+  if (!before.shape.borrowCorners || !next.shape.borrowCorners || (next.shape.radiusRem === before.shape.radiusRem &&
+    next.shape.radiusSmRem === before.shape.radiusSmRem)) return next;
+  const { borrowCorners: _borrowed, ...shape } = next.shape;
+  return { ...next, shape };
+}
+
 export function validateLook(look: LookSettings) {
   return validateThemeManifest({ ...look, format: 'class-compass-theme', version: 2, key: 'new-theme' });
 }

@@ -97,6 +97,8 @@ export function definitionFromPackage(raw: unknown, status: CustomStatus, key?: 
       borderWidthStrong: `${s.borderStrongPx}px`,
       shadow: SHADOW_PRESETS[s.shadow],
       shadowRaised: SHADOW_PRESETS[s.shadowRaised],
+      ...(s.borrowCorners && base.shape.radiusButton !== undefined ? { radiusButton: base.shape.radiusButton } : {}),
+      ...(s.borrowCorners && base.shape.radiusStudent !== undefined ? { radiusStudent: base.shape.radiusStudent } : {}),
     },
     avatar: { ...pkg.avatar },
     icons: { ...pkg.icons },

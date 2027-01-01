@@ -7,10 +7,11 @@ import type { EditorProps } from './editor/LookEditor.tsx';
 
 const LookEditor = lazy(() => import('./editor/LookEditor.tsx'));
 
-export function EditLook({ startOpen = false, onPending, onOpen, closedPreview, ...props }: EditorProps & {
-  startOpen?: boolean; closedPreview?: ReactNode; onOpen?: (open: boolean) => void;
+export function EditLook({ startOpen = false, headingLevel = 3, onPending, onOpen, closedPreview, ...props }: EditorProps & {
+  startOpen?: boolean; headingLevel?: 2 | 3; closedPreview?: ReactNode; onOpen?: (open: boolean) => void;
 }) {
   const { t } = useI18n();
+  const Heading = headingLevel === 2 ? 'h2' : 'h3';
   const account = useQueryClient().getQueryData<Me | null>(ME_KEY);
   const [resume] = useState(() => {
     try { return Boolean(account && sessionStorage.getItem(`cc-look.${account.id}.${props.role}.${props.kind}.${props.id}`)); }
@@ -43,7 +44,7 @@ export function EditLook({ startOpen = false, onPending, onOpen, closedPreview, 
       else { onOpen?.(true); requested.current = true; setOpen(true); }
     }}>{t(open ? 'lookEditor.close' : props.readOnlyReason ? 'lookEditor.view' : 'lookEditor.heading')}</Button></div>
     {open ? <>
-      <h3 className="cc-h3" ref={heading} tabIndex={-1}>{t('lookEditor.heading')}</h3>
+      <Heading className="cc-h3" ref={heading} tabIndex={-1}>{t('lookEditor.heading')}</Heading>
       <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
         <LookEditor {...props} onPending={report} />
       </Suspense>
