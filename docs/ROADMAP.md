@@ -968,6 +968,7 @@ The administrator page saves a draft; publishing is a separate, human step. The 
 - [ ] Follow-up: consider a capability check under “Test picture generation” for the provider’s background options.
 - [x] D-373: check tile detail and seams through save and import, sharp cut-outs, exact retry quotes and free choices after mixed refusals with local fixtures and fakes.
 - [x] D-373: verify pale sticker repeats, legacy texture notes and the earliest cut-out palette wording with local fixtures and fakes.
+- [x] D-372/D-373 join fix: replacement floats keep only hand-set moves; free built-in picture choices close refusals; refusal and pending-change screens checked in both languages at 1366 px and 375 px.
 - [ ] D-373: have a person review picture quality from an approved real maker.
 
 **S62a AI tools on v2 and picture visibility** (D-347; THM-11)

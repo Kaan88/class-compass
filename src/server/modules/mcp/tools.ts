@@ -608,7 +608,7 @@ function inGroup(p: B.BuildPicture, group: Extract<MakeRequest, { group: string 
     case 'counters': return p.id.startsWith('counter.');
     case 'small': return p.id === 'frame.cornerAccent' || p.id.includes('.sprites.');
     case 'illustrations': return p.id.startsWith('illustration.');
-    case 'missing': return !p.sha && p.failure !== 'uncertain' && (p.state === 'empty' || p.state === 'failed');
+    case 'missing': return !B.pictureSettled(p) && !p.sha && p.failure !== 'uncertain' && (p.state === 'empty' || p.state === 'failed');
   }
 }
 
@@ -632,9 +632,9 @@ export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promis
     throw new AppError('VALIDATION', buildErrors.BUILD_PICTURE_NOT_OFFERED);
   }
   const offered = b.pictures.filter((p) => B.BUILD_PICTURES.includes(p.id) && !derived(p.id) && !busyPicture(p) &&
-    B.pictureOffered(p.id, look) && !B.poseSkipped(p.id, requested?.has('mascot.idle') ? 'own' : idle?.choice) &&
+    B.pictureOffered(p.id, look) && !B.poseSkipped(p.id, requested?.has('mascot.idle') ? 'own' : B.pictureSettled(idle) ? 'none' : idle?.choice) &&
     ('group' in input ? p.choice !== 'none' && inGroup(p, input.group) : requested?.has(p.id)));
-  const waiting = idle?.choice !== 'none' && !idle?.sha && (!idle || !busyPicture(idle)) && offered.some((p) => B.needsIdleMascot(p.id));
+  const waiting = !B.pictureSettled(idle) && !idle?.sha && (!idle || !busyPicture(idle)) && offered.some((p) => B.needsIdleMascot(p.id));
   const eligible = offered.filter((p) => !waiting || !B.needsIdleMascot(p.id));
   if (!eligible.length) {
     const needsMascot = b.pictures.some((p) => B.needsIdleMascot(p.id) &&
@@ -647,7 +647,8 @@ export async function prepareThemeBuildMake(env: ToolEnv, args: unknown): Promis
   const available = B.picturesAvailable(b.left);
   if (!available) throw new AppError('VALIDATION', `No pictures can be made now. Check the picture limits in Admin → AI tools. ${mascotStatus}`);
   const shown = B.quoteBuildPictures(eligible.slice(0, available))
-    .map(({ id, prompt, state, reference, referenceKey, choice, sha, attempts }) => ({ id, prompt, state, reference, referenceKey, choice, sha, attempts }));
+    .map(({ id, prompt, state, reference, referenceKey, choice, baseChosen, sha, attempts }) =>
+      ({ id, prompt, state, reference, referenceKey, choice, baseChosen, sha, attempts }));
   return { id: input.id, pictures: shown.map((p) => p.id), shown, name: summarizeBuild(b).name, maker: b.maker,
     version: b.version, opId: newId(), left: b.left, limited: eligible.length > available, waiting, omitted: offered.filter((p) => !shown.some((s) => s.id === p.id)).map((p) => p.id) };
 }

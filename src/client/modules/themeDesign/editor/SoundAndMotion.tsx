@@ -70,8 +70,9 @@ export function SoundControls(props: FieldProps) {
 
 const ambient = ThemePackage.shape.ambient.unwrap().shape;
 const moves = ambient.moves.unwrap().element.options;
-export function MoveControls({ sprites, play, toggleFloats, floats, ...props }: FieldProps & {
+export function MoveControls({ sprites, play, toggleFloats, floats, copyMove, ...props }: FieldProps & {
   sprites?: readonly (string | undefined)[] | undefined; play: () => void; toggleFloats: () => void; floats: boolean;
+  copyMove?: { get: (index: number) => AmbientMove | undefined; set: (index: number, move: AmbientMove | '') => void } | undefined;
 }) {
   const { t } = useI18n();
   return <>
@@ -82,8 +83,9 @@ export function MoveControls({ sprites, play, toggleFloats, floats, ...props }: 
         return <div key={index} className="cc-look-sprite">
           {url ? <img src={url} alt="" /> : null}
           <label>{t('lookEditor.floatNumber', { number: index + 1 })}
-            <select value={props.look.ambient?.moves?.[index] ?? ''} onChange={(e) => {
+            <select value={(copyMove ? copyMove.get(index) : props.look.ambient?.moves?.[index]) ?? ''} onChange={(e) => {
               const chosen = e.currentTarget.value as AmbientMove | '';
+              if (copyMove) { copyMove.set(index, chosen); return; }
               const current = [...(props.look.ambient?.moves ?? [])];
               if (chosen) {
                 while (current.length <= index) current.push('automatic');

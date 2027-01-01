@@ -196,10 +196,10 @@ describe('S62 theme-build cards (THM-10)', () => {
     expect(screen.getByRole('link', { name: /check on the build page/iu }).getAttribute('href')).toBe(buildPath);
     expect(screen.getByText(/A curled ribbon/u).closest('details')?.open).toBe(false);
     const advice = screen.getByText(/refused more than once: Celebration picture 2/u);
-    expect(advice.textContent).toMatch(/Each try counts.*Original theme’s picture.*No picture.*Upload picture.*extra words/u);
+    expect(advice.textContent).toMatch(/Each try counts.*Built-in theme’s picture.*No picture.*Upload picture.*extra words/u);
     expect(screen.queryByText(/same reason/u)).toBeNull();
     expect(screen.getByRole('link', { name: 'Open picture choices' }).getAttribute('href')).toBe(buildPath);
-    expect(screen.getByText(/1 place will use the base theme’s picture: Celebration picture 2/u)).toBeTruthy();
+    expect(screen.getByText(/1 place will use the built-in theme’s picture: Celebration picture 2/u)).toBeTruthy();
     expect(screen.getByText(/These poses will use your resting mascot: Sleepy mascot/u)).toBeTruthy();
     expect(screen.getByText(/Keep this chat open, or open it again/u)).toBeTruthy();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
@@ -267,8 +267,8 @@ describe('S62 theme-build cards (THM-10)', () => {
   });
 
   it.each([
-    ['en', '3 pictures will be made. The school pays for each picture.', 'Look at the pictures', '1 item', 'Show what is sent', /the base picture stays/u],
-    ['tr', '3 resim oluşturulacak. Okul her resim için ücret öder.', 'Resimlere bak', '1 öğe', 'Gönderilecek talimatları göster', /temel temanın resmi kalır/u],
+    ['en', '3 pictures will be made. The school pays for each picture.', 'Look at the pictures', '1 item', 'Show what is sent', /the built-in theme’s picture stays/u],
+    ['tr', '3 resim oluşturulacak. Okul her resim için ücret öder.', 'Resimlere bak', '1 öğe', 'Gönderilecek talimatları göster', /hazır temanın resmi kalır/u],
   ] as const)('labels the cost, omitted pictures and folded instructions in %s without polling an old start card', async (locale, cost, link, singular, instructions, fallback) => {
     const path = '/admin/themes?build=test-fox';
     const current = detail();

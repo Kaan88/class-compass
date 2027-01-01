@@ -951,6 +951,11 @@
                   "autoMove": {
                     "type": "string",
                     "const": "flap"
+                  },
+                  "spriteIndex": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
                   }
                 },
                 "required": [
@@ -971,6 +976,11 @@
                       "popstage",
                       "strawberry-milk"
                     ]
+                  },
+                  "spriteIndex": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
                   }
                 },
                 "required": [

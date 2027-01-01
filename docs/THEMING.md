@@ -530,7 +530,10 @@ An absent entry takes the old `behaviour`, then Automatic. Automatic uses the kn
 or a gentle non-folding move for a picture of your own. For `flap`, use a single front- or top-view cutout with
 both wings spread and the body in the middle. The build's generated picture for ambient slot 1 follows this recipe
 (zero-based). Automatic flap is saved on that file, not on the slot; replacing the file loses its automatic flap.
-A named move chosen in `moves` overrides the file setting. Density is a cap, not a promise: two, three or four
+A named move chosen in `moves` overrides the file setting. In a built-in copy, a replacement float uses
+Automatic unless its move was changed or pinned by hand. The built-in drawing retains its facing and hinge
+when borrowed again. A compact float list can put `spriteIndex` on a reference to keep its original position;
+the move list and file paths still follow the compact order. Density is a cap, not a promise: two, three or four
 on a wide classroom display, one, one or two on phones, one, two or three in a preview. The classroom sample
 reserves room for the motion preview. Eligible rooms are drawn by usable area before choosing the route, so the longest strip does not win every time. Travel uses speeds suited to each move. Hover moves stay
 local. Sprites are normally 36–80 px on wide screens (at most 48 px on phones). Only if no regular flight fits an empty

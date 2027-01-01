@@ -1266,7 +1266,11 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
             expect(base.pictures).toContainEqual(expect.objectContaining({ id: 'ambient.sprites.0', choice: 'base', sha: null }));
             await ok(s.admin.patch(`${buildRoute}/${buildId}/pictures/ambient.sprites.0`, { choice: 'base' }));
             await ok(s.admin.patch(`${buildRoute}/${buildId}/pictures/ambient.sprites.1`, { choice: 'none' }));
+            const beforeChoices = ready.total;
             ready = await settled('ready');
+            expect(ready.total).toBe(beforeChoices - 2);
+            expect(make(ready, 'other').pictures).not.toContain('ambient.sprites.0');
+            expect(make(ready, 'other').pictures).not.toContain('ambient.sprites.1');
             expect(ready.missing).not.toContain(translate('en', 'themes.build.picture.ambient.sprites', { number: 1 }));
             expect(ready.missing).not.toContain(translate('en', 'themes.build.picture.ambient.sprites', { number: 2 }));
           }
@@ -1368,14 +1372,14 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
           expect(other.pictures).not.toContain('scene.strip');
           const filled = ready.actions.find((a: any) => a.kind === 'other').prompts[other.pictures.indexOf('counter.filled')];
           expect(filled).toContain('Match the empty counter');
-          expect(other.pictures).toHaveLength(ready.total - (queueRefused ? 1 : 2)); // 'No picture' is not in the total
+          expect(other.pictures).toHaveLength(ready.total - 1); // Resting mascot is ready; settled slots are not in the total.
           expect((await s.admin.post(flow + '/make', { ...other, pictures: other.pictures.slice(1) })).status).toBe(409);
           const batchRequests = [other, { ...other, opId: randomUUID() }];
           const racing = await Promise.all(batchRequests.map((batch) => s.admin.post(flow + '/make', batch)));
           expect(racing.map((r) => r.status).sort()).toEqual([200, 409]);
           await ok(s.admin.post(flow + '/make', batchRequests[racing.findIndex((r) => r.status === 200)]));
           const finished = await settled('ready');
-          expect(finished).toMatchObject({ save: 'ready', missing: [], failures: [], ready: finished.total - (queueRefused ? 0 : 1) });
+          expect(finished).toMatchObject({ save: 'ready', missing: [], failures: [], ready: finished.total });
           expect(account() - before).toBe(other.pictures.length + (queueRefused ? 2 : 3));
           let saveInput = { version: finished.version, acceptFallback: false };
           if (queueRefused) {

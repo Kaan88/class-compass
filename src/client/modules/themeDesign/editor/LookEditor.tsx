@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { applyCornerEdit, LookPath, LookSettings, lookChanges, lookSettings, overlaps } from '../../../../shared/themePackage/customLook.ts';
+import { applyCornerEdit, floatMove, floatMovePath, LookPath, LookSettings, lookChanges, lookSettings, overlaps } from '../../../../shared/themePackage/customLook.ts';
 import { deriveThemePalette, MAIN_COLORS, type PaletteIssue } from '../../../../shared/themePackage/customPalette.ts';
 import { packageColors } from '../../../../shared/themePackage/art.ts';
+import type { AmbientMove } from '../../../../shared/themePackage/schema.ts';
 import { isTranslucentToken, PACKAGE_COLOR_TOKENS, type PackageColorToken } from '../../../../shared/themePackage/tokens.ts';
 import { useI18n } from '../../../lib/i18n.tsx';
 import { ApiError } from '../../../lib/api.ts';
@@ -149,7 +150,24 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
   const defaults = useMemo(() => lookSettings(packageFromDefinition(base, { key: 'new-theme', copyOf: (_locale, name) => name })), [base]);
   const parsed = useMemo(() => LookSettings.safeParse(look), [look]);
   const shownLook = proposal && !ready && !conflict && !live ? proposal : live ?? preview;
-  const definition = useEditorDefinition(shownLook, art, target.role, target.id);
+  const copyMotion = useMemo(() => art?.builtinCopy && saved.original
+    ? { original: saved.original.ambient ?? null, pins } : undefined, [art?.builtinCopy, saved.original, pins]);
+  const definition = useEditorDefinition(shownLook, art, target.role, target.id, copyMotion);
+
+  const chooseFloat = (index: number, chosen: AmbientMove | '') => {
+    const path = floatMovePath(index);
+    const moves = [...(look.ambient?.moves ?? [])];
+    const original = copyMotion?.original?.moves?.[index];
+    const move = chosen || original;
+    while (moves.length < index) moves.push(copyMotion?.original?.moves?.[moves.length] ?? look.ambient?.behaviour ?? 'automatic');
+    if (move) moves[index] = move;
+    else if (index === moves.length - 1) moves.pop();
+    else if (index < moves.length) moves[index] = look.ambient?.behaviour ?? 'automatic';
+    draftState.change({
+      look: setAtPath(look, 'ambient.moves', moves.length ? moves : undefined),
+      pins: chosen ? [...new Set([...pins, path])] : pins.filter((pin) => pin !== path),
+    });
+  };
 
   useEffect(() => {
     if (!ready || locked || writing || problem || dragging) return;
@@ -477,7 +495,15 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
             key: 'new-theme', copyOf: (_locale, name) => name,
           }).sounds }} /> : null}
           {group === 'movement' ? <>
-            <MoveControls {...fields} sprites={editorFloatPictures(shownLook, art, target.role, target.id)} floats={floats} toggleFloats={() => {
+            <MoveControls {...fields} sprites={editorFloatPictures(shownLook, art, target.role, target.id)}
+              copyMove={copyMotion ? {
+                get: (index) => {
+                  const picture = art?.pictures.find((p) => p.id === 'ambient.sprites.' + index);
+                  return floatMove(look.ambient, index, picture?.choice === 'own' && Boolean(picture.sha), copyMotion.original, pins);
+                },
+                set: chooseFloat,
+              } : undefined}
+              floats={floats} toggleFloats={() => {
               if (motionMode(getDisplay()) !== 'full') { setMotionNote(t('lookEditor.motionOff')); return; }
               if (definition?.level !== 'full') { setMotionNote(t('lookEditor.floatsNeedFull')); return; }
               if (!definition.pictures['ambient.sprites']?.length) { setMotionNote(t('lookEditor.noFloats')); return; }

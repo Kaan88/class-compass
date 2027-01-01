@@ -277,12 +277,14 @@ type MakePlan = {
 
 const offered = (build: Build.ThemeBuild, picture: Build.BuildPicture) =>
   Build.pictureOffered(picture.id, { scheme: build.package.scheme === 'dark' ? 'dark' : 'light' });
-const missing = (p: Build.BuildPicture) => p.choice !== 'none' && !p.sha && p.failure !== 'uncertain';
+const missing = (p: Build.BuildPicture, idle: Build.BuildPicture | undefined) =>
+  !Build.pictureSettled(p) && !p.sha && p.failure !== 'uncertain' &&
+  !(idle?.baseChosen && Build.poseSkipped(p.id, 'none'));
 
 function planPictures(build: Build.ThemeBuild, candidates: Build.BuildPicture[]) {
   let pictures = candidates.filter((p) => Build.BUILD_PICTURES.includes(p.id) && offered(build, p) && !isDerived(p.id) && !isWorking(p));
   const idle = build.pictures.find((p) => p.id === IDLE);
-  const idleFirst = !!idle && !idle.sha && idle.choice !== 'none' && pictures.some((p) => Build.needsIdleMascot(p.id));
+  const idleFirst = !!idle && !idle.sha && !Build.pictureSettled(idle) && pictures.some((p) => Build.needsIdleMascot(p.id));
   if (idleFirst) {
     pictures = pictures.filter((p) => !Build.needsIdleMascot(p.id));
     if (!pictures.includes(idle) && !isWorking(idle) && idle.failure !== 'uncertain') pictures.unshift(idle);
@@ -387,11 +389,12 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
   const pictures = useMemo(() => build.pictures.filter((p) => Build.pictureOffered(p.id, { scheme })), [build.pictures, scheme]);
   const restored = useMemo(() => PictureManifest.safeParse(build.package.pictures).data, [build.package.pictures]);
   const fallback = useMemo(() => restored ? buildBase({ ...build.package, pictures: undefined }) : null, [build.package, restored]);
-  const preview = useMemo(() => base ? buildPreview(base, id, pictures, build.bandColor, fallback, undefined, false, build.builtinCopy) : null,
-    [base, id, pictures, build.bandColor, fallback, build.builtinCopy]);
+  const preview = useMemo(() => base ? buildPreview(base, id, pictures, build.bandColor, fallback, undefined, false, build.copyMotion) : null,
+    [base, id, pictures, build.bandColor, fallback, build.copyMotion]);
   const mascot = Build.buildMascotPlan((id) => pictures.some((p) => p.id === id && p.choice === 'own' && p.sha));
   const idle = pictures.find((p) => p.id === IDLE);
-  const refused = build.working ? [] : pictures.filter((p) => p.state === 'failed' && p.choice !== 'none' && p.failure !== 'cancelled');
+  const missingPicture = (p: Build.BuildPicture) => missing(p, idle);
+  const refused = build.working ? [] : pictures.filter((p) => p.state === 'failed' && !Build.pictureSettled(p) && p.failure !== 'cancelled');
   const available = Build.picturesAvailable(build.left);
   const makerReady = canMake && build.maker !== null;
 
@@ -538,7 +541,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
           {refused.length ? <p>{t('themes.build.refusedBatch', { count: refused.length })}</p> : null}
         </div>
         <div className="cc-row">
-          {!build.builtinCopy ? makeButton('all', pictures.filter(missing), t('themes.build.makeAll')) : null}
+          {!build.builtinCopy ? makeButton('all', pictures.filter(missingPicture), t('themes.build.makeAll')) : null}
           {!build.builtinCopy || build.working ? <Button aria-disabled={busy || !build.working} onPress={() => {
             if (build.working) void run('all', async () => { setBuild(await call(Build.cancelBuildPictures, { id })); });
           }}>{t('themes.build.stop')}</Button> : null}
@@ -594,24 +597,26 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
       </form>
       {GROUPS.map((group) => {
         const items = pictures.filter((p) => Build.BUILD_PICTURES.includes(p.id) && groupOf(p.id) === group);
-        const candidates = items.filter(missing);
+        const candidates = items.filter(missingPicture);
         if (!items.length) return null;
         const label = t(`themes.build.group.${group}`);
         return (
           <section key={group} className="cc-stack" aria-labelledby={`theme-build-${group}`}>
             <h2 id={`theme-build-${group}`} className="cc-h2">{label}</h2>
-            {!build.builtinCopy && (group === 'mascot' || group === 'illustrations') && idle?.choice !== 'none' && (!idle?.sha || (group === 'mascot' && idleRequested))
+            {!build.builtinCopy && (group === 'mascot' || group === 'illustrations') && !Build.pictureSettled(idle) && (!idle?.sha || (group === 'mascot' && idleRequested))
               ? <p>{t(idle?.sha ? 'themes.build.idleReview' : 'themes.build.idleFirst')}</p> : null}
             {!build.builtinCopy ? <div className="cc-row">{makeButton(group, candidates, t('themes.build.makeGroup', { group: label }))}</div> : null}
             {feedbackAt(group)}
             <div className="cc-theme-build-grid">
               {items.map((picture) => {
                 const own = ownPicture(id, picture);
-                const borrowed = borrowedPicture(base, picture.id, fallback);
-                const url = own ?? (picture.choice === 'base' && borrowed && isTrustedPictureUrl(borrowed) ? borrowed : undefined);
+                const borrowed = borrowedPicture(build.builtinCopy ? fallback ?? base : base, picture.id, fallback);
+                const url = picture.choice === 'own' ? own : picture.choice === 'base' && borrowed && isTrustedPictureUrl(borrowed) ? borrowed : undefined;
                 const derived = isDerived(picture.id);
                 const slot = pictureSlot(picture.id)?.slot;
-                const failure = picture.failure === 'unusable' && slot && SLOTS[slot].kind !== 'cutout' ? 'unusableFull' : picture.failure;
+                const failure = Build.pictureSettled(picture) ? null :
+                  picture.failure === 'unusable' && slot && SLOTS[slot].kind !== 'cutout' ? 'unusableFull' : picture.failure;
+                const automatic = picture.choice === 'base' && !picture.baseChosen;
                 const name = pictureName(t, picture.id);
                 const note = edits.notes[picture.id]?.value ?? picture.note;
                 const unsavedNoteId = edits.notes[picture.id] === undefined ? undefined : `build-picture-${picture.id}-unsaved`;
@@ -625,10 +630,10 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
                       <img src={url} alt={name} loading="lazy" decoding="async" />
                     </div> : <p>{t('themes.build.noPicture')}</p>}
                     <div role="status">
-                      <p>{t(build.builtinCopy && picture.choice === 'base' && picture.state === 'empty' ? 'themes.build.choice.base' : `themes.build.state.${picture.state}`)}</p>
+                      <p>{t(picture.baseChosen && picture.state !== 'queued' && picture.state !== 'making' ? 'themes.build.choice.base' : `themes.build.state.${picture.state}`)}</p>
                       {failure ? <p>{t(`themes.build.failure.${failure}`)}</p> : null}
                     </div>
-                    {picture.repeatedRefusal && picture.choice !== 'none' ? <p>{t(Build.pictureTakesExtraWords(picture.id)
+                    {picture.repeatedRefusal && !Build.pictureSettled(picture) ? <p>{t(Build.pictureTakesExtraWords(picture.id)
                       ? 'themes.build.repeatedRefusal' : 'themes.build.repeatedTextureRefusal')}</p> : null}
                     {derived ? <p>{t('themes.build.derived')}</p> : null}
                     {picture.refusedFile ? <figure className="cc-theme-build-image">
@@ -646,10 +651,13 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
                     </div>
                     {unsavedNoteId ? <p id={unsavedNoteId}>{t('themes.build.unsavedNote')}</p> : null}
                     {feedbackAt(picture.id)}
-                    <Select label={named(t('themes.build.choice'))} value={picture.choice}
-                      description={t(`themes.build.choice.${picture.choice}`)} descriptionWhenCut items={Build.BUILD_CHOICES.map((choice) => ({
-                        id: choice, label: t(`themes.build.choice.${choice}`), disabled: choice === 'own' && !own,
-                      }))} onChange={(choice) => {
+                    <Select label={named(t('themes.build.choice'))} value={automatic ? 'default' : picture.choice}
+                      description={t(automatic ? 'themes.build.choice.default' : `themes.build.choice.${picture.choice}`)} descriptionWhenCut items={[
+                        ...(automatic ? [{ id: 'default', label: t('themes.build.choice.default'), disabled: true }] : []),
+                        ...Build.BUILD_CHOICES.map((choice) => ({
+                          id: choice, label: t(`themes.build.choice.${choice}`), disabled: choice === 'own' && !own,
+                        })),
+                      ]} onChange={(choice) => {
                         if (choice === 'own' || choice === 'base' || choice === 'none') void updatePicture(picture.id, { choice });
                       }} />
                     {feedbackAt(`${picture.id}:choice`)}

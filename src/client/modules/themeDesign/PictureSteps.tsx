@@ -9,7 +9,7 @@ import { Button } from '../../ui/Button.tsx';
 import { Alert } from '../../ui/Feedback.tsx';
 import { PictureAllowance, PictureBlock, pictureLabel, ThemeMascot, ThemeStepHeading } from './ThemeStages.tsx';
 
-type Picture = Pick<B.BuildPicture, 'id' | 'sha' | 'choice' | 'state' | 'attempts' | 'failure' | 'repeatedRefusal' | 'withAnchor'> & Partial<Pick<B.BuildPicture, 'prompt'>>;
+type Picture = Pick<B.BuildPicture, 'id' | 'sha' | 'choice' | 'baseChosen' | 'state' | 'attempts' | 'failure' | 'repeatedRefusal' | 'withAnchor'> & Partial<Pick<B.BuildPicture, 'prompt'>>;
 export type PictureStepsData = {
   id: string; version: number; maker: string | null; left: B.BuildPicturesLeft; ready: number; total: number; working: number;
   pictures: Picture[]; scheme: 'light' | 'dark';
@@ -26,6 +26,26 @@ function failureMessage(picture: Picture, teacher: boolean) {
   if (failure === 'unusable' && isPictureSlot(id) && SLOTS[id].kind !== 'cutout') return 'themes.build.failure.unusableFull';
   return `themes.build.failure.${failure}` as const;
 }
+export function PictureFailures({ pictures, teacher, canEdit, copy = false }: { pictures: Picture[]; teacher: boolean; canEdit: boolean; copy?: boolean }) {
+  const { t } = useI18n();
+  const failures = pictures.filter((p) => p.state === 'failed' && !B.pictureSettled(p));
+  const uncertain = failures.filter((p) => p.failure === 'uncertain').map((p) => pictureLabel(t, p.id));
+  return <>
+    {failures.length ? <ul aria-live={copy ? 'polite' : undefined}>{failures.map((p) => {
+      const failure = failureMessage(p, teacher);
+      const words = B.pictureTakesExtraWords(p.id);
+      const advice = copy ? words ? 'themeCopy.repeatedRefusal' : 'themeCopy.repeatedTextureRefusal'
+        : teacher ? words ? 'themeDesign.repeatedRefusal' : 'themeDesign.repeatedTextureRefusal'
+          : words ? 'themes.build.repeatedRefusal' : 'themes.build.repeatedTextureRefusal';
+      return <li key={p.id}>
+        <strong>{pictureLabel(t, p.id)}</strong>{failure ? `: ${t(failure)}` : null}
+        {p.repeatedRefusal && canEdit ? <p>{t(advice)}{!teacher ? <> {t('themeDesign.adminRefusalChoices')}</> : null}</p> : null}
+      </li>;
+    })}</ul> : null}
+    {uncertain.length ? <p role="status">{t('assistantChat.flow.uncertain', { pictures: uncertain.join(', ') })}</p> : null}
+  </>;
+}
+
 export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, refresh, stop, preview, manualSend, canEdit = true, notePending = false, lookPending = false, editorOpen = false, pictureBusy = false }: {
   data: PictureStepsData; teacher?: boolean; canEdit?: boolean;
   pictureUrl: (picture: string, sha: string) => string;
@@ -107,14 +127,11 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   const settled = review === 'waiting' || review === 'published';
   const canSendWithoutPictures = Boolean(data.picturesOff && manualSend && !data.working);
   const step = settled || completed || canSendWithoutPictures ? 'stepSave' : mascotDone ? 'stepOther' : 'stepMascot';
-  const baseMascot = mascot?.choice === 'none' || data.picturesOff && !mascot?.sha && !data.working;
+  const baseMascot = B.pictureSettled(mascot) || data.picturesOff && !mascot?.sha && !data.working;
   const showAction = !data.picturesOff && !data.working && !settled && action.length > 0;
   const block = B.pictureLimitBlock(data.left, action.length);
   const retryBlock = B.pictureLimitBlock(data.left, other.length + 1);
   const canBuy = canEdit && !notePending && !lookPending && !pictureBusy && Boolean(data.maker) && !block;
-  const failures = data.pictures.filter((p) => p.state === 'failed' && p.choice !== 'none');
-  const uncertain = failures.filter((p) => p.failure === 'uncertain').map((p) => pictureLabel(t, p.id));
-
   return <section className="cc-stack" data-testid="theme-picture-steps">
     <ThemeStepHeading step={step} focus={!editorOpen} teacher={teacher} level={teacher ? 3 : 2} />
     {review !== 'making' ? <p role="status">{t(`themeDesign.state.${review}`)}</p> : null}
@@ -126,17 +143,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
       {data.working ? <><p role="status">{t('themeDesign.pictureWork')}</p>
         {mascotDone && review === 'making' && progressNote ? <p>{progressNote}</p> : null}
       </> : null}
-      {failures.length ? <ul>{failures.map((p) => {
-        const failure = failureMessage(p, teacher);
-        const words = B.pictureTakesExtraWords(p.id);
-        const advice = teacher ? words ? 'themeDesign.repeatedRefusal' : 'themeDesign.repeatedTextureRefusal'
-          : words ? 'themes.build.repeatedRefusal' : 'themes.build.repeatedTextureRefusal';
-        return <li key={p.id}>
-          <strong>{pictureLabel(t, p.id)}</strong>{failure ? `: ${t(failure)}` : null}
-          {p.repeatedRefusal && canEdit ? <p>{t(advice)}{!teacher ? <> {t('themeDesign.adminRefusalChoices')}</> : null}</p> : null}
-        </li>;
-      })}</ul> : null}
-      {uncertain.length ? <p role="status">{t('assistantChat.flow.uncertain', { pictures: uncertain.join(', ') })}</p> : null}
+      <PictureFailures pictures={data.pictures} teacher={teacher} canEdit={canEdit} />
     </> : null}
     {(notePending || lookPending) && !settled && (showAction || completed) ? <p role="status">
       {t(lookPending ? 'themeDesign.fixLookFirst' : 'themeDesign.saveWordsFirst')}

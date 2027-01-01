@@ -5,7 +5,7 @@ import sharp from 'sharp';
 import type { z } from 'zod';
 import * as C from '../../../../shared/contracts/themeBuilds.ts';
 import type { LookState } from '../../../../shared/contracts/themeLooks.ts';
-import { changedLookPath, lookChanges, LOOK_FIELDS, lookSettings, withLook, type LookHistory } from '../../../../shared/themePackage/customLook.ts';
+import { changedLookPath, floatMove, lookChanges, LOOK_FIELDS, lookSettings, withLook, type LookHistory } from '../../../../shared/themePackage/customLook.ts';
 import { proposedLook, revisedLook, type Edit } from './lookEdits.ts';
 import { bundlePictures, PictureManifest, pictureFile } from '../../../../shared/themePackage/bundle.ts';
 import type { PictureRef } from '../../../../shared/themePackage/bundle.ts';
@@ -142,7 +142,7 @@ function hasAutomaticFlap(ctx: RequestContext, build: Build, id: string, p: { sh
   if (!p.sha || !id.startsWith('ambient.sprites.')) return false;
   const saved = C.savedPictureRef(build.packageJson.pictures, id);
   if (p.origin !== 'generated' && saved && 'file' in saved && saved.autoMove === 'flap' && build.savedRevision) {
-    const sha = savedSha ?? revisionAssets(ctx.db, build.key, build.savedRevision).find(({ asset }) => asset.slot === id)?.asset.sha256;
+    const sha = savedSha ?? revisionAssets(ctx.db, build.key, build.savedRevision).find(({ asset }) => asset.slot === C.savedPictureId(build.packageJson.pictures, id))?.asset.sha256;
     if (p.sha === sha) return true;
   }
   if (id !== 'ambient.sprites.1' || p.origin !== 'generated') return false;
@@ -184,7 +184,7 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
     const exists = pictureExists(ctx.config, id, p.file);
     let state: C.BuildPicture['state'] = exists ? 'ready' : 'empty';
     if (j?.job.state === 'queued' || j?.job.state === 'making') state = j.job.state;
-    else if (j?.job.state === 'failed' && j.job.seq > p.uploadedAfterSeq && (!p.file || exists)) state = 'failed';
+    else if (p.choice !== 'base' && p.choice !== 'none' && j?.job.state === 'failed' && j.job.seq > p.uploadedAfterSeq && (!p.file || exists)) state = 'failed';
     const offered = C.pictureOffered(picture, look);
     const active = j && (state === 'queued' || state === 'making') ? j.job : null;
     const quotedReference = active ?? plannedReference(ctx, id, picture, pictures, queued, supportsReference);
@@ -202,6 +202,7 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
     }
     return {
       id: picture, state, choice: p.choice === 'none' ? 'none' : exists ? p.choice ?? 'own' : 'base',
+      ...(p.choice === 'base' ? { baseChosen: true as const } : {}),
       sha: exists ? p.sha : null, origin: exists ? p.origin : null,
       ...(exists && p.choice !== 'base' && p.choice !== 'none' && hasAutomaticFlap(ctx, row, picture, p) ? { autoFlap: true as const } : {}),
       failure: state === 'failed' ? j?.job.failure ?? null : null,
@@ -211,9 +212,9 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
       note: p.note, prompt, reference, referenceKey: referenceKey(quotedReference), withAnchor, attempts: j?.attempts ?? 0,
     };
   });
-  const skipPoses = slots.some((p) => p.id === 'mascot.idle' && p.choice === 'none');
+  const skipPoses = C.pictureSettled(slots.find((p) => p.id === 'mascot.idle'));
   const counted = slots.filter((p) => !C.DERIVED_PICTURES.includes(p.id) && C.pictureOffered(p.id, look) &&
-    p.choice !== 'none' && !(row.textsJson.builtinSource && p.choice === 'base') && !(skipPoses && p.id.startsWith('mascot.')));
+    !C.pictureSettled(p) && !(row.textsJson.builtinSource && p.choice === 'base') && !(skipPoses && p.id.startsWith('mascot.')));
   return {
     id, key: row.key, name: pkg.name, version: row.version, createdAt: row.createdAt, updatedAt: row.updatedAt, savedRevision: row.savedRevision,
     ...(row.textsJson.builtinSource ? { builtinCopy: true as const,
@@ -221,6 +222,9 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
     ready: counted.filter((p) => p.sha !== null).length,
     working: slots.filter((p) => p.state === 'queued' || p.state === 'making').length,
     total: counted.length, package: pkg, texts: C.BuildTexts.parse(texts), pictures: slots, used,
+    ...(row.textsJson.builtinSource && row.textsJson.lookHistory ? {
+      copyMotion: { original: row.textsJson.lookHistory.original.ambient ?? null, pins: row.textsJson.lookHistory.locked.filter((pin) => pin.startsWith('ambient.')) },
+    } : {}),
     limit: connectionSettings(ctx.db).pictureBuildLimit, left: pictureAllowance(ctx, used, true),
     maker: ready.ready && canMake ? makerTag(ready) : null,
     lookNeedsSave: row.textsJson.lookHistory?.byHand === true,
@@ -379,23 +383,25 @@ export function resumeThemeBuild(ctx: RequestContext, input: In<typeof C.resumeT
   if (!parsed.success && input.lookOnly) throw invalid('This older theme cannot be changed here', { reason: 'BUILD_OLDER_THEME' });
   if (!parsed.success) throw invalid('This theme has no saved pictures to restore', { reason: 'BUILD_NO_SAVED_PICTURES' });
   const pkg = parsed.data;
-  const copy = builtinCopyOriginAt(ctx.db, pkg.key, input.revision) ?? (isLegacyBuiltinCopy(pkg)
+  const origin = builtinCopyOriginAt(ctx.db, pkg.key, input.revision);
+  const copy = origin ?? (isLegacyBuiltinCopy(pkg)
     ? { source: pkg.base, original: lookSettings(builtinCopyPackage(pkg.base, pkg.key)) } : undefined);
   if (!owned.length && !input.lookOnly && !copy) throw invalid('This theme has no saved pictures to restore', { reason: 'BUILD_NO_SAVED_PICTURES' });
   const contents = assetBytes(ctx, input.key, input.revision);
   const id = newId(), now = ctx.now();
   try {
-    const pictures = new Map(owned.map(({ id: picture, file: name }) => {
+    const pictures = new Map(owned.map(({ id: picture, slot, file: name, ref }) => {
       const bytes = contents.get(name);
       if (!bytes) throw notFound('Theme picture');
       const file = newId();
       writePicture(ctx.config, id, file, bytes);
-      return [picture, { file, sha: hashThemeAsset(bytes), origin: 'uploaded' as const }];
+      return [ref.spriteIndex === undefined ? picture : `${slot}.${ref.spriteIndex}`, { file, sha: hashThemeAsset(bytes), origin: 'uploaded' as const }];
     }));
     tx(ctx.db, () => {
       const texts = copy ? { ...builtinPictureTexts(copy.source), builtinSource: copy.source,
-        lookHistory: { original: copy.original, locked: [] } } : defaultPictureTexts;
-      ctx.db.insert(themeBuilds).values({ id, key: pkg.key, packageJson: pkg, textsJson: texts, savedRevision: input.revision, createdAt: now, updatedAt: now }).run();
+        lookHistory: { original: copy.original, locked: origin?.motion?.pins ?? [] } } : defaultPictureTexts;
+      const workingPackage = origin?.motion ? { ...pkg, ambient: origin.motion.ambient } : pkg;
+      ctx.db.insert(themeBuilds).values({ id, key: pkg.key, packageJson: workingPackage, textsJson: texts, savedRevision: input.revision, createdAt: now, updatedAt: now }).run();
       ctx.db.insert(themeBuildPictures).values(C.BUILD_PICTURES.map((picture) => ({
         buildId: id, picture, choice: pkg.pictures ? C.savedPictureChoice(C.savedPictureRef(pkg.pictures, picture)) : copy ? 'base' : null, ...pictures.get(picture),
       }))).run();
@@ -820,7 +826,7 @@ async function buildBundle(ctx: RequestContext, build: Build): Promise<{
     if (p.choice === 'base') return saved && 'from' in saved ? saved : { from: pkg.base };
     const file = pictureFile(compiledId);
     contents.set(file, p.bytes!);
-    const stored = savedAssets.get(id);
+    const stored = savedAssets.get(C.savedPictureId(pkg.pictures, id));
     const sameSavedPicture = stored && rows.get(id)?.sha === stored.sha256;
     // A resumed picture cannot be a provider reference, but keeps its saved provenance.
     origins.set(compiledId, sameSavedPicture ? stored.origin :
@@ -831,6 +837,7 @@ async function buildBundle(ctx: RequestContext, build: Build): Promise<{
   const pictures: PictureManifest = {};
   const moves: NonNullable<NonNullable<ThemePackage['ambient']>['moves']> = [];
   let indexedMoves = false;
+  const copyHistory = build.textsJson.builtinSource ? build.textsJson.lookHistory : undefined;
   for (const slot of PICTURE_SLOTS) {
     if ((SPRITE_SLOTS as readonly string[]).includes(slot)) {
       const refs: PictureRef[] = [];
@@ -839,11 +846,11 @@ async function buildBundle(ctx: RequestContext, build: Build): Promise<{
       for (let i = 0; i < count; i++) {
         const r = i >= C.BUILD_SPRITES ? { from: pkg.base } : ref(`${slot}.${i}`, `${slot}.${refs.length}`);
         if (!r) continue;
-        refs.push(r);
+        refs.push(slot === 'ambient.sprites' && i !== refs.length ? { ...r, spriteIndex: i } : r);
         if (slot !== 'ambient.sprites') continue;
-        const move = pkg.ambient?.moves?.[i];
-        indexedMoves ||= move !== undefined;
-        moves.push(move ?? pkg.ambient?.behaviour ?? 'automatic');
+        const move = floatMove(pkg.ambient, i, 'file' in r, copyHistory ? copyHistory.original.ambient ?? null : undefined, copyHistory?.locked);
+        indexedMoves ||= move !== undefined && move !== pkg.ambient?.behaviour;
+        moves.push(move ?? 'automatic');
       }
       if (refs.length) pictures[slot] = refs;
     } else {
@@ -925,10 +932,15 @@ export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.sav
     throw conflict('Reload the theme before replacing it', { reason: 'THEME_REVISION_CHANGED', revision: current ?? null });
   }
   const theme = saveBundleDraft(ctx, { ...pkg, key }, report, assets.map((a) => ({ ...a, origin: origins.get(a.id) })), expected, (saved) => {
-    bump(ctx, build.id, { key, packageJson: { ...build.packageJson, key }, savedRevision: saved.revision,
+    const packageJson = build.textsJson.builtinSource && build.packageJson.pictures
+      ? { ...build.packageJson, pictures: pkg.pictures, key } : { ...build.packageJson, key };
+    bump(ctx, build.id, { key, packageJson, savedRevision: saved.revision,
       ...(history ? { textsJson: { ...build.textsJson, lookHistory: { ...history, dirty: false, byHand: false } } } : {}) });
     logChange(ctx, build.id, 'save', { revision: saved.revision });
-  }, build.textsJson.builtinSource && history ? { source: build.textsJson.builtinSource, original: history.original } : undefined);
+  }, build.textsJson.builtinSource && history ? {
+    source: build.textsJson.builtinSource, original: history.original,
+    motion: { ambient: build.packageJson.ambient, pins: history.locked.filter((pin) => pin.startsWith('ambient.')) },
+  } : undefined);
   return { theme, report };
 }
 

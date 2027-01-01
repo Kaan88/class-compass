@@ -165,6 +165,38 @@ describe('Admin theme builds', () => {
     expect(uses(Build.makeBuildPictures)).toHaveLength(0);
   });
 
+  it('D-373, THM-10: a free built-in choice settles a refusal and leaves only the other picture to pay for', async () => {
+    const target = 'ambient.sprites.0';
+    const other = 'ambient.sprites.1';
+    build = work({ pictures: [
+      picture(target, { state: 'failed', failure: 'cutOff', repeatedRefusal: true, attempts: 2 }),
+      picture(other),
+    ] });
+    api.mockImplementation(async (ep, input) => {
+      if (ep === Build.listThemeBuilds) return { builds: [build], notReady };
+      if (ep === Build.getThemeBuild) return build;
+      if (ep === Build.updateBuildPicture) {
+        expect(input).toEqual({ id, picture: target, choice: 'base' });
+        build = { ...build, version: 2, pictures: [picture(target, { baseChosen: true, attempts: 2 }), picture(other)] };
+      }
+      return build;
+    });
+    await detail();
+    const controls = card('Floating picture 1');
+    expect(controls.getByText(en['themes.build.repeatedRefusal'])).toBeTruthy();
+    const choice = controls.getByRole<HTMLSelectElement>('combobox');
+    expect(choice.value).not.toBe('base');
+    fireEvent.change(choice, { target: { value: 'base' } });
+    await waitFor(() => expect(choice.value).toBe('base'));
+    expect(controls.queryByText(en['themes.build.repeatedRefusal'])).toBeNull();
+    expect(uses(Build.makeBuildPictures)).toHaveLength(0);
+    click(makeAll());
+    expect((await dialog()).getByText(en['themes.build.cost_one'].replace('{count}', '1'))).toBeTruthy();
+    await acceptMake();
+    await waitFor(() => expect(uses(Build.makeBuildPictures)).toHaveLength(1));
+    expect(uses(Build.makeBuildPictures)[0]![1]).toMatchObject({ pictures: [other], version: 2 });
+  });
+
   it('lists builds and designs before the separate paid mascot confirmation', async () => {
     const left = work().left;
     const ready = { id, state: 'ready', left, maker: 'opaque-maker', preview: {

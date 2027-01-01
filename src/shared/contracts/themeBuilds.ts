@@ -31,7 +31,15 @@ export const BuildPictureId = z.string().max(64).refine((id) => BUILD_PICTURES.i
 export function savedPictureRef(pictures: PictureManifest | undefined, id: string): PictureRef | undefined {
   const slot = id.replace(/\.\d+$/u, '');
   const entry = pictures?.[slot];
-  return (Array.isArray(entry) ? entry[Number(id.at(-1))] : entry) as PictureRef | undefined;
+  return (Array.isArray(entry) ? entry[savedSpriteIndex(entry, id)] : entry) as PictureRef | undefined;
+}
+
+export const savedSpriteIndex = (entry: PictureRef[], id: string) =>
+  entry.findIndex((ref, index) => (ref.spriteIndex ?? index) === Number(id.at(-1)));
+
+export function savedPictureId(pictures: PictureManifest | undefined, id: string) {
+  const entry = pictures?.[id.replace(/\.\d+$/u, '')];
+  return Array.isArray(entry) ? id.slice(0, -1) + savedSpriteIndex(entry, id) : id;
 }
 export const savedPictureChoice = (ref: PictureRef | undefined): BuildPicture['choice'] => ref ? 'from' in ref ? 'base' : 'own' : 'none';
 
@@ -65,6 +73,8 @@ export const BuildPicture = z.object({
   id: z.string().meta(pii('none')),
   state: z.enum(BUILD_PICTURE_STATES),
   choice: z.enum(BUILD_CHOICES),
+  /** The maker chose the built-in picture, rather than just seeing it as a fallback. */
+  baseChosen: z.literal(true).optional(),
   /** The current own picture (`themeBuildPicture`), or null. */
   sha: z.string().nullable().meta(pii('none')),
   origin: z.enum(['generated', 'uploaded', 'derived']).nullable(),
@@ -103,11 +113,11 @@ export function quoteBuildPictures<T extends Pick<BuildPicture, 'id' | 'withAnch
 }
 
 export function samePictureQuote(
-  a: Pick<BuildPicture, 'id' | 'prompt' | 'state' | 'reference' | 'referenceKey' | 'choice' | 'sha' | 'attempts'>,
+  a: Pick<BuildPicture, 'id' | 'prompt' | 'state' | 'reference' | 'referenceKey' | 'choice' | 'baseChosen' | 'sha' | 'attempts'>,
   b: BuildPicture,
 ): boolean {
   return a.id === b.id && a.prompt === b.prompt && a.state === b.state && a.reference === b.reference &&
-    a.referenceKey === b.referenceKey && a.choice === b.choice && a.sha === b.sha && a.attempts === b.attempts;
+    a.referenceKey === b.referenceKey && a.choice === b.choice && a.baseChosen === b.baseChosen && a.sha === b.sha && a.attempts === b.attempts;
 }
 
 export const ThemeBuildSummary = z.object({
@@ -167,6 +177,7 @@ export const ThemeBuild = ThemeBuildSummary.extend({
   ownerName: z.string().nullable().optional().meta(pii('staffName')),
   teacherOwned: z.literal(true).optional(),
   package: PackageDto,
+  copyMotion: z.object({ original: LookSettings.shape.ambient.unwrap().nullable(), pins: z.array(LookPath) }).optional(),
   texts: BuildTexts,
   pictures: z.array(BuildPicture),
   /** Paid pictures this build has used, and the most it may use. */
@@ -279,13 +290,16 @@ export const poseSkipped = (picture: string, idleChoice: BuildPicture['choice'] 
 /** A new pose is discarded on save unless the copy has a resting mascot of its own. */
 export const copyPoseNeedsOwnIdle = (picture: string, ownIdle: boolean) => !ownIdle && poseSkipped(picture, 'none');
 
-type WorkPicture = Pick<BuildPicture, 'id' | 'choice' | 'sha' | 'attempts'>;
+type WorkPicture = Pick<BuildPicture, 'id' | 'choice' | 'baseChosen' | 'sha' | 'attempts'>;
+export const pictureSettled = (picture: Pick<WorkPicture, 'choice' | 'baseChosen'> | undefined) =>
+  picture?.choice === 'none' || picture?.baseChosen === true;
+
 /** Same completeness rule on the guided pages and in the teacher's list. */
 export function guidedPictures<T extends WorkPicture>(pictures: T[], look: { scheme: 'light' | 'dark' }) {
   const idle = pictures.find((p) => p.id === 'mascot.idle');
-  const mascotDone = Boolean(idle?.sha) || idle?.choice === 'none';
+  const mascotDone = Boolean(idle?.sha) || pictureSettled(idle);
   const other = pictures.filter((p) => p.id !== 'mascot.idle' && !DERIVED_PICTURES.includes(p.id) &&
-    pictureOffered(p.id, look) && p.choice !== 'none' && !p.sha && !poseSkipped(p.id, idle?.choice));
+    pictureOffered(p.id, look) && !pictureSettled(p) && !p.sha && !poseSkipped(p.id, pictureSettled(idle) ? 'none' : idle?.choice));
   const confirmed = pictures.some((p) => !DERIVED_PICTURES.includes(p.id) && p.id !== 'mascot.idle' && (p.attempts > 0 || p.sha));
   return { mascotDone, other, confirmed };
 }
@@ -294,7 +308,7 @@ export const TeacherBuild = TeacherBuildSummary.extend({
   lookNeedsSave: z.boolean().optional(),
   savedOwnMascot: z.boolean().optional(),
   look: ThemeLook,
-  pictures: z.array(BuildPicture.pick({ id: true, state: true, sha: true, failure: true, choice: true, attempts: true, note: true, repeatedRefusal: true, prompt: true, withAnchor: true }).partial({ prompt: true })),
+  pictures: z.array(BuildPicture.pick({ id: true, state: true, sha: true, failure: true, choice: true, baseChosen: true, autoFlap: true, attempts: true, note: true, repeatedRefusal: true, prompt: true, withAnchor: true }).partial({ prompt: true })),
   used: z.number().int(),
   left: BuildPicturesLeft,
   maker: z.string().max(64).nullable(),

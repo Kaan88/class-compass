@@ -6,6 +6,9 @@ import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildBase, buildPreview } from '../../src/client/routes/admin/ThemeBuildPreview.tsx';
+import { definitionFromPackage } from '../../src/client/themes/custom.tsx';
+import { THEMES } from '../../src/client/themes/registry.ts';
 import { buildApp } from '../../src/server/app.ts';
 import { aiConnections, aiConnectionUsage, auditEvents, classes, schoolSettings, themeAssets, themeBuildJobs, themeBuilds, users } from '../../src/server/db/schema.ts';
 import { registeredEndpoints } from '../../src/server/lib/http.ts';
@@ -1048,6 +1051,82 @@ describe('S61 theme build server', () => {
     expect(posted()).toHaveLength(2);
     expect(second.used).toBe(2);
     expect(posted()[1]?.body?.prompt).toBe(quote);
+    const settled = await ok(s.admin.patch(pic(b.id, id), { choice: 'base' }));
+    expect(picture(settled, id)).toMatchObject({ choice: 'base', baseChosen: true, state: 'empty', failure: null, attempts: 2 });
+    expect(picture(await get(b.id), id).repeatedRefusal).toBeUndefined();
+    expect(settled.total).toBe(second.total - 1);
+    expect(settled.used).toBe(2);
+    expect(posted()).toHaveLength(2);
+  });
+
+  it('D-372/373, THM-10: a copy moves its own floats, and recovering the original restores its artwork motion', async () => {
+    const { id } = await ok(s.admin.post(PREFIX + '/copy', { key: 'arena', opId: randomUUID() }));
+    const [first, wing] = ['ambient.sprites.0', 'ambient.sprites.1'];
+    const noted = await ok(s.admin.patch(pic(id, first!), { note: 'a microphone' }));
+    expect(picture(noted, first!).prompt).toContain('a microphone');
+    await ok(make(noted, [first!, wing!]));
+    let work = await complete(id);
+    expect(picture(work, first!).autoFlap).toBeUndefined();
+    expect(picture(work, wing!).autoFlap).toBe(true);
+    const original = THEMES.arena;
+    expect(original.ambientPaths?.[0]).toBe('flap');
+    const working = (b: ThemeBuild) => buildPreview(buildBase(b.package)!, b.id, b.pictures, null,
+      buildBase({ ...b.package, pictures: undefined }), undefined, false, b.copyMotion);
+    expect(working(work).ambientPaths?.slice(0, 2)).toEqual(['automatic', 'flap']);
+    expect(working(work).ambientArt?.slice(0, 2)).toEqual([null, null]);
+    const save = async (b: ThemeBuild) => {
+      const saved = await ok(s.admin.post(route(b.id) + '/save', { version: b.version }));
+      expect(saved.report.ok, JSON.stringify(saved.report.errors)).toBe(true);
+      return ok(s.admin.get('/api/admin/themes/' + b.key));
+    };
+    const draft = await save(work);
+    expect(definitionFromPackage(draft.package, 'preview')?.ambientPaths?.slice(0, 2)).toEqual(['automatic', 'flap']);
+
+    const look = await ok(s.admin.get(route(id) + '/look'));
+    await ok(s.admin.patch(route(id) + '/look', { version: look.version, edit: {
+      kind: 'set', look: look.look, pins: ['ambient.moves.0'],
+    } }));
+    work = await get(id);
+    expect(working(work).ambientPaths?.slice(0, 2)).toEqual(['flap', 'flap']);
+    // Compact the artwork list, then expire the work with a pinned move and an automatic winged picture.
+    work = await ok(s.admin.patch(pic(id, first!), { choice: 'none' }));
+    const compact = await save(work);
+    const url = '/api/admin/themes/' + work.key;
+    await ok(s.admin.post(url + '/publish', { revision: compact.selectedRevision, reviewed: true, reviewDigest: compact.reviewDigest }));
+    const published = await ok(s.admin.get('/api/themes/custom/' + work.key + '?pair=1'));
+    const def = definitionFromPackage(published, 'enabled')!;
+    expect(def.ambientPaths?.[0]).toBe('flap');
+    expect(def.pictures['ambient.sprites']?.[1]).toBe(original.pictures['ambient.sprites']?.[2]);
+    env.clock.advance(31 * 86_400_000);
+    purgeThemeBuilds(env.deps);
+    await s.admin.login('root.admin');
+    const resumed = await ok(s.admin.post(PREFIX + '/resume', { key: work.key, revision: compact.selectedRevision }));
+    expect(resumed.id).not.toBe(id);
+    expect(picture(resumed, first!).choice).toBe('none');
+    expect(picture(resumed, wing!).autoFlap).toBe(true);
+    expect(working(resumed).ambientPaths).toEqual(def.ambientPaths);
+    const restored = await ok(s.admin.patch(pic(resumed.id, first!), { choice: 'base' }));
+    expect(working(restored).ambientArt?.[0]).toEqual(original.ambientArt?.[0] ?? null);
+    expect(working(restored).ambientPaths?.slice(0, 2)).toEqual(['flap', 'flap']);
+    const restoredDraft = await save(restored);
+    expect(definitionFromPackage(restoredDraft.package, 'preview')?.ambientArt?.[0]).toEqual(original.ambientArt?.[0] ?? null);
+    expect(posted()).toHaveLength(2);
+  });
+
+  it('D-372: uploaded art on an Explorer copy never inherits the bird’s facing or hinge', async () => {
+    const { id } = await ok(s.admin.post(PREFIX + '/copy', { key: 'explorer', opId: randomUUID() }));
+    const initial = await get(id);
+    const float = 'ambient.sprites.2';
+    const png = await sharp(Buffer.from('<svg width="128" height="128"><circle cx="64" cy="64" r="35" fill="#aa623a"/></svg>')).png().toBuffer();
+    const uploaded = await ok(uploadRequest(initial, float, 'yes', png));
+    const preview = (b: ThemeBuild) => buildPreview(buildBase(b.package)!, b.id, b.pictures, null,
+      undefined, undefined, false, b.copyMotion);
+    expect(preview(uploaded).ambientPaths?.[2]).toBe('automatic');
+    expect(preview(uploaded).ambientArt?.[2]).toBeNull();
+    const restored = await ok(s.admin.patch(pic(id, float), { choice: 'base' }));
+    expect(preview(restored).ambientArt?.[2]).toEqual({ facing: 'right', hinge: 'bird' });
+    expect(preview(restored).ambientPaths?.[2]).toBe('flap');
+    expect(posted()).toHaveLength(0);
   });
 
   it('reports cut-off uploads separately and counts a cut-off generation without stopping the rest', async () => {

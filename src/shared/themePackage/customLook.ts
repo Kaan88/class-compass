@@ -4,6 +4,7 @@ import { OpaqueHexColor, ThemePackage } from './schema.ts';
 import type { ThemePackage as Package } from './schema.ts';
 import { MAIN_COLORS } from './customPalette.ts';
 import { ILLUSTRATIONS, SOUND_EVENTS } from './tokens.ts';
+import { SLOTS } from './slots.ts';
 import { validateThemeManifest } from './validate.ts';
 
 // Explicit allow-list: never include identity, picture references, or measured asset geometry.
@@ -13,6 +14,19 @@ export const LookSettings = ThemePackage.pick({
   patternOpacity: true, motion: true, sounds: true, celebration: true, sets: true, level: true, outline: true,
 });
 export type LookSettings = z.infer<typeof LookSettings>;
+
+export const floatMovePath = (index: number) => `ambient.moves.${index}`;
+
+/** Only inherited moves belong to the old drawing. A per-float pin can keep even the same move. */
+export function floatMove(ambient: LookSettings['ambient'], index: number, own: boolean,
+  original?: LookSettings['ambient'] | null, pins: readonly string[] = []) {
+  const indexed = ambient?.moves?.[index];
+  const move = indexed ?? ambient?.behaviour;
+  if (!own || original === undefined) return move;
+  const originalMove = original?.moves?.[index] ?? original?.behaviour;
+  return move !== originalMove || pins.includes(floatMovePath(index)) ||
+    (indexed === undefined && pins.includes('ambient.behaviour')) ? move : 'automatic';
+}
 export type LookHistory = {
   original: LookSettings;
   previous?: LookSettings;
@@ -70,7 +84,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** Does the selected value itself differ, including a missing optional value within a new group? */
 export function changedLookPath(before: LookSettings, after: LookSettings, path: string): boolean {
   const at = (look: unknown) => path.split('.').reduce<unknown>((value, key) =>
-    record(value) && Object.hasOwn(value, key) ? value[key] : undefined, look);
+    Array.isArray(value) ? value[Number(key)] : record(value) && Object.hasOwn(value, key) ? value[key] : undefined, look);
   return lookChanges(at(before), at(after)).length > 0;
 }
 
@@ -100,7 +114,8 @@ const placements = ILLUSTRATIONS.flatMap((name) => {
   optionalPaths.add(path);
   return [path, path + '.placement', path + '.pose'];
 });
-export const LOOK_PATHS: readonly string[] = [...pathsOf(LookSettings, ''), ...ownCues, ...placements];
+const floatMoves = Array.from({ length: SLOTS['ambient.sprites'].count }, (_, i) => floatMovePath(i));
+export const LOOK_PATHS: readonly string[] = [...pathsOf(LookSettings, ''), ...ownCues, ...placements, ...floatMoves];
 const knownPaths = new Set(LOOK_PATHS);
 ownCues.forEach((path) => optionalPaths.add(path));
 export const LookPath = z.string().max(96).refine((path) => knownPaths.has(path), 'Unknown look field');

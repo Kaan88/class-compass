@@ -24,12 +24,12 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import type { z } from 'zod';
+import { z } from 'zod';
 import type * as C from '../../../shared/contracts/themes.ts';
 import { THEME_DRAFTS_PER_SCHOOL, THEME_DRAFTS_PER_TEACHER, type CustomThemeStatus, type CustomThemeSummary, type ThemeReportDto } from '../../../shared/contracts/themes.ts';
 import { DEFAULT_THEME, isThemeKey, type BuiltinThemeKey, type ThemeKey } from '../../../shared/themes.ts';
 import { CELEBRATION_BEATS } from '../../../shared/themePackage/motion.ts';
-import { LookSettings } from '../../../shared/themePackage/customLook.ts';
+import { LookPath, LookSettings } from '../../../shared/themePackage/customLook.ts';
 import { PACKAGE_LIMITS } from '../../../shared/themePackage/limits.ts';
 import { StoredThemePackage, type ThemePackage } from '../../../shared/themePackage/schema.ts';
 import { validateThemeManifest, validateThemePackage } from '../../../shared/themePackage/validate.ts';
@@ -40,7 +40,7 @@ import { actorUserId, requireUser, type RequestContext } from '../../lib/context
 import { AppError, conflict, forbidden, invalid, notFound } from '../../lib/errors.ts';
 import { notifyThemeApproval, notifyThemeDecision, readThemeProposal, resolveThemeApproval } from '../notifications/themeEmails.ts';
 import { notifyBoardChange } from '../superSpeakers/events.ts';
-import { bundlePictures } from '../../../shared/themePackage/bundle.ts';
+import { bundlePictures, type PictureRef } from '../../../shared/themePackage/bundle.ts';
 import { assetBytes, assetHashes, discardThemeRevision, dropThemeFiles, saveAssetRefs, themeStorageBytes, withThemeFiles } from './assets.ts';
 import type { InspectedAsset } from './bundle.ts';
 import { writeBundleZip } from './bundleZip.ts';
@@ -191,14 +191,16 @@ function packageAt(db: Db, row: Row, revision: number): ThemePackage {
   return manifest as ThemePackage;
 }
 
-type BuiltinCopyOrigin = { source: BuiltinThemeKey; original: LookSettings };
+const CopyMotion = LookSettings.pick({ ambient: true }).extend({ pins: z.array(LookPath) });
+type BuiltinCopyOrigin = { source: BuiltinThemeKey; original: LookSettings; motion?: z.infer<typeof CopyMotion> };
 
 /** Revision-private provenance; never part of a package, public response, or export. */
 export function builtinCopyOriginAt(db: Db, key: string, revision: number): BuiltinCopyOrigin | undefined {
   const origin = revisionRow(db, key, revision)?.manifestJson.builtinCopyOrigin as Partial<BuiltinCopyOrigin> | undefined;
   if (!origin?.source || !isThemeKey(origin.source)) return;
   const original = LookSettings.safeParse(origin.original);
-  if (original.success) return { source: origin.source, original: original.data };
+  const motion = CopyMotion.safeParse(origin.motion);
+  if (original.success) return { source: origin.source, original: original.data, ...(motion.success ? { motion: motion.data } : {}) };
 }
 
 export function getTheme(ctx: RequestContext, input: In<typeof C.getCustomTheme>) {
@@ -394,7 +396,7 @@ function legacyDisplayPackage(pkg: ReturnType<typeof activePackage>): typeof pkg
     ...(muted && { sounds: legacySounds }),
     ...(ambient && { ambient: ambient.behaviour ? { behaviour: ambient.behaviour } : undefined }),
     ...(Array.isArray(sprites) && {
-      pictures: { ...pictures, 'ambient.sprites': sprites.map((ref) => {
+      pictures: { ...pictures, 'ambient.sprites': sprites.map(({ spriteIndex: _index, ...ref }: PictureRef) => {
         if (!('file' in ref)) return ref;
         const { autoMove: _autoMove, ...compatible } = ref;
         return compatible;

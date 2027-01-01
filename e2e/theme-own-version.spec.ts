@@ -1,12 +1,12 @@
 /** THM-10 / THM-15, D-372 — both roles edit and publish a free copy without a provider. */
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { count, eq } from 'drizzle-orm';
+import { and, count, eq } from 'drizzle-orm';
 import { openDatabase } from '../src/server/db/client.ts';
-import { aiConnectionUsage, themeBuildJobs, themeBuilds } from '../src/server/db/schema.ts';
+import { aiConnectionUsage, themeBuildJobs, themeBuildPictures, themeBuilds } from '../src/server/db/schema.ts';
 import type { AiConnectionSettings } from '../src/shared/contracts/aiConnections.ts';
 import type { LookState } from '../src/shared/contracts/themeLooks.ts';
 import { type z } from 'zod';
@@ -187,6 +187,119 @@ for (const locale of ['en', 'tr'] as const) test(`free copies in ${locale}: keyb
         await ok(admin, 'PATCH', '/api/auth/preferences', { locale: staff.locale });
         await ok(teacher, 'PATCH', '/api/auth/preferences', { locale: me.locale });
         await markThemeDecisionsRead(teacher);
+        if (!me.hasPin && (await ok<{ hasPin: boolean }>(teacher, 'GET', '/api/auth/me')).hasPin)
+          await ok(admin, 'POST', '/api/admin/users/' + me.id + '/clear-pin', {});
+      } finally {
+        db.$client.close();
+        await context.close();
+      }
+    }
+  });
+
+for (const locale of ['en', 'tr'] as const) test(`D-373: free picture choices and pending changes in ${locale} @mobile`,
+  async ({ page: admin, browser, baseURL }, info) => {
+    const words = locale === 'tr' ? tr : en;
+    const width = info.project.name === 'mobile' ? 375 : 1366;
+    const viewport = { width, height: width === 375 ? 812 : 768 };
+    await admin.setViewportSize(viewport);
+    const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+    const teacher = await context.newPage();
+    const output = process.env.CC_THEME_JOIN_SHOTS;
+    if (output) mkdirSync(output, { recursive: true });
+    const shot = async (page: Page, anchor: Locator, name: string) => {
+      await expect(anchor).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      if (!output) return;
+      await page.evaluate(async () => { await document.fonts.ready; });
+      await anchor.evaluate((node) => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expect(anchor).toBeInViewport();
+      await page.screenshot({ path: join(output, `${locale}-${width}-${name}.png`), scale: 'css', animations: 'disabled' });
+    };
+    await login(admin, 'admin');
+    await login(teacher, 'english');
+    const staff = await ok<{ locale: string }>(admin, 'GET', '/api/auth/me');
+    const me = await ok<{ id: string; locale: string; hasPin: boolean }>(teacher, 'GET', '/api/auth/me');
+    const db = openDatabase(join(dirname(testClockFile()), 'data', 'class-compass.db'));
+    const builds: string[] = [];
+    const paid: string[] = [];
+    const details = (page: Page, path: string) => page.route(new RegExp(path + '$', 'u'), async (route) => {
+      const response = await route.fetch();
+      // Fake readiness in the browser only. No credentials, provider or paid request.
+      await route.fulfill({ response, json: { ...await response.json(), maker: 'fictional-maker' } });
+    });
+    const seedRefusal = (buildId: string, picture: string, choice: null | 'none' | 'base') => {
+      db.update(themeBuildPictures).set({ choice }).where(and(eq(themeBuildPictures.buildId, buildId), eq(themeBuildPictures.picture, picture))).run();
+      for (const failure of ['cutOff', 'unusable'] as const) db.insert(themeBuildJobs).values({
+        buildId, picture, requestId: randomUUID(), state: 'failed', failure, reservedDay: '2026-12-01',
+      }).run();
+    };
+    try {
+      await ok(admin, 'PATCH', '/api/auth/preferences', { locale });
+      await ok(teacher, 'PATCH', '/api/auth/preferences', { locale });
+      await ensurePin(teacher);
+      for (const page of [admin, teacher]) page.on('request', (r) => {
+        if (r.method() === 'POST' && /\/theme-builds\/[^/]+\/(make|save)$/u.test(new URL(r.url()).pathname)) paid.push(new URL(r.url()).pathname);
+      });
+
+      const copy = await ok<{ id: string }>(teacher, 'POST', '/api/teacher/theme-builds/copy', { key: 'arena', opId: randomUUID() });
+      builds.push(copy.id);
+      seedRefusal(copy.id, 'mascot.idle', null);
+      seedRefusal(copy.id, 'ambient.sprites.0', 'none');
+      seedRefusal(copy.id, 'ambient.sprites.1', 'base');
+      await details(teacher, '/api/teacher/theme-builds/' + copy.id);
+      await teacher.goto('/teacher/themes?build=' + copy.id);
+      await teacher.locator('summary').filter({ hasText: words['themeDesign.editPictures'] }).click();
+      const advice = teacher.getByText(words['themeCopy.repeatedRefusal'], { exact: true });
+      await expect(advice).toHaveCount(1);
+      await shot(teacher, advice, 'teacher-refusal');
+      const pay = button(teacher, words['themeCopy.replaceOne']);
+      const send = button(teacher, words['themeDesign.send']);
+      await expect(pay).toBeEnabled();
+      await expect(send).toBeEnabled();
+      await teacher.getByRole('textbox', { name: words['themeDesign.pictureNote'] }).fill('small purple scarf');
+      await expect(pay).toBeDisabled();
+      await expect(send).toBeDisabled();
+      await shot(teacher, teacher.getByText(words['themeDesign.saveWordsFirst'], { exact: true }).last(), 'teacher-unsaved-words');
+      await button(teacher, words['themeDesign.discardWords']).click();
+
+      await button(teacher, words['lookEditor.heading']).click();
+      await button(teacher, words['lookEditor.group.name']).click();
+      const name = teacher.getByRole('textbox', { name: words['lookEditor.field.name.en'], exact: true });
+      const savedName = await name.inputValue();
+      await name.fill('');
+      await expect(pay).toBeDisabled();
+      await expect(send).toBeDisabled();
+      await shot(teacher, teacher.getByText(words['themeDesign.fixLookFirst'], { exact: true }).last(), 'teacher-unsaved-look');
+      await name.fill(savedName);
+      await expect(send).toBeEnabled();
+      await button(teacher, words['themes.build.choice.base']).click();
+      await expect(advice).toHaveCount(0);
+      await expect(button(teacher, words['themes.build.choice.base'])).toBeDisabled();
+
+      const source = readFileSync(new URL('../docs/examples/harbour.theme.json', import.meta.url), 'utf8');
+      const work = await ok<{ id: string }>(admin, 'POST', '/api/admin/theme-builds', {
+        source: JSON.stringify({ ...JSON.parse(source), key: `refusal-check-${locale}` }),
+        texts: { mascot: 'a paper kite', scene: 'a park', style: 'cut paper' },
+      });
+      builds.push(work.id);
+      seedRefusal(work.id, 'ambient.sprites.0', null);
+      await details(admin, '/api/admin/theme-builds/' + work.id);
+      await admin.goto('/admin/themes?build=' + work.id);
+      const title = words['themes.build.picture.ambient.sprites'].replace('{number}', '1');
+      const card = admin.getByRole('article', { name: title });
+      const choice = card.getByRole('combobox');
+      await expect(choice).toHaveValue('default');
+      await shot(admin, card.getByText(words['themes.build.repeatedRefusal'], { exact: true }), 'admin-refusal');
+      await choice.selectOption('base');
+      await expect(card.getByText(words['themes.build.repeatedRefusal'], { exact: true })).toHaveCount(0);
+      await expect(choice).toHaveValue('base');
+      await shot(admin, choice, 'admin-picture-settled');
+      expect(paid).toEqual([]);
+    } finally {
+      try {
+        for (const id of builds) db.delete(themeBuilds).where(eq(themeBuilds.id, id)).run();
+        await ok(admin, 'PATCH', '/api/auth/preferences', { locale: staff.locale });
+        await ok(teacher, 'PATCH', '/api/auth/preferences', { locale: me.locale });
         if (!me.hasPin && (await ok<{ hasPin: boolean }>(teacher, 'GET', '/api/auth/me')).hasPin)
           await ok(admin, 'POST', '/api/admin/users/' + me.id + '/clear-pin', {});
       } finally {

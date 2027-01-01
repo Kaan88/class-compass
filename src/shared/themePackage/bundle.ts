@@ -13,16 +13,26 @@ export const BUNDLE_LIMITS = {
 
 export const SHA256 = /^[a-f0-9]{64}$/u;
 export const pictureFile = (slot: string) => `assets/${slot}.webp`;
-const Reference = z.union([
-  z.strictObject({ file: z.string().regex(/^assets\/[A-Za-z0-9.]+\.webp$/u), rimApplied: z.literal(true).optional(), autoMove: z.literal('flap').optional() }),
-  z.strictObject({ from: z.enum(THEME_KEYS) }),
-]);
+// Compact float lists can keep a drawing's original position when an earlier float is left out.
+const spriteIndex = z.number().int().min(0).max(SLOTS['ambient.sprites'].count - 1).optional();
+const FileReference = z.strictObject({ file: z.string().regex(/^assets\/[A-Za-z0-9.]+\.webp$/u), rimApplied: z.literal(true).optional(), autoMove: z.literal('flap').optional() });
+const BuiltinReference = z.strictObject({ from: z.enum(THEME_KEYS) });
+const Reference = z.union([FileReference, BuiltinReference]);
+const FloatReference = z.union([FileReference.extend({ spriteIndex }), BuiltinReference.extend({ spriteIndex })]);
 export const PictureManifest = z.strictObject(Object.fromEntries(PICTURE_SLOTS.map((slot) => {
   const { count } = SLOTS[slot] as SlotSpec;
-  return [slot, (count ? z.array(Reference).max(count) : Reference).optional()];
+  const ref = slot === 'ambient.sprites' ? FloatReference : Reference;
+  return [slot, (count ? z.array(ref).max(count) : ref).optional()];
 }))).superRefine((value, ctx) => {
   for (const [slot, entry] of Object.entries(value)) {
-    for (const [i, ref] of (Array.isArray(entry) ? entry : [entry]).entries()) {
+    const spriteIndices = new Set<number>();
+    const refs = (Array.isArray(entry) ? entry : [entry]) as (PictureRef | undefined)[];
+    for (const [i, ref] of refs.entries()) {
+      const index = ref?.spriteIndex ?? i;
+      if (slot === 'ambient.sprites' && spriteIndices.has(index)) {
+        ctx.addIssue({ code: 'custom', path: [slot], message: 'Use distinct source positions for ambient sprites' });
+      }
+      spriteIndices.add(index);
       if (ref && 'file' in ref && ref.autoMove && slot !== 'ambient.sprites') {
         ctx.addIssue({ code: 'custom', path: [slot], message: 'Automatic wing motion is for ambient sprites only' });
       }
@@ -38,7 +48,7 @@ export const PictureManifest = z.strictObject(Object.fromEntries(PICTURE_SLOTS.m
   }
 });
 export type PictureManifest = z.infer<typeof PictureManifest>;
-export type PictureRef = z.infer<typeof Reference>;
+export type PictureRef = z.infer<typeof FloatReference>;
 
 export function bundlePictures(pictures: PictureManifest | undefined) {
   return PICTURE_SLOTS.flatMap((slot) => {

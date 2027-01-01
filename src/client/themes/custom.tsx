@@ -135,7 +135,7 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
           if ((slot === 'pattern' || slot === 'texture') && tilesLeftOut(ref.from, colors, pkg.patternOpacity).includes(slot)) return [];
           if (slot === 'topBand' && !(band = barOf(ref.from, colors))) return [];
           const source = THEMES[ref.from].pictures[slot];
-          const url = typeof source === 'string' ? source : source?.[i];
+          const url = typeof source === 'string' ? source : source?.[ref.spriteIndex ?? i];
           return url ? [url] : [];
         }
         const id = list ? `${slot}.${i}` : slot;
@@ -169,13 +169,14 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
     const ref = Array.isArray(ambientRefs) ? ambientRefs[i] : undefined;
     return ref && 'from' in ref ? THEMES[ref.from] : undefined;
   };
+  const ambientRef = (i: number): PictureRef | undefined => Array.isArray(ambientRefs) ? ambientRefs[i] : undefined;
   const ambientPaths = ambientIndices.map((i) => {
     const move = pkg.ambient?.moves?.[i] ?? pkg.ambient?.behaviour;
-    const ref = Array.isArray(ambientRefs) ? ambientRefs[i] : undefined;
+    const ref = ambientRef(i);
     return move && move !== 'automatic' ? move :
-      (ref && 'file' in ref ? ref.autoMove : sourceAt(i)?.ambientPaths?.[i]) ?? 'automatic';
+      (ref && 'file' in ref ? ref.autoMove : sourceAt(i)?.ambientPaths?.[ref?.spriteIndex ?? i]) ?? 'automatic';
   });
-  const ambientArt = ambientIndices.map((i) => sourceAt(i)?.ambientArt?.[i] ?? null);
+  const ambientArt = ambientIndices.map((i) => sourceAt(i)?.ambientArt?.[ambientRef(i)?.spriteIndex ?? i] ?? null);
   const scene = pkg.pictures?.['scene.back'];
   const strip = pkg.pictures?.['scene.strip'];
   // The generated strip is already a crop of this scene. Built-in alignment is art-specific.

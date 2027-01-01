@@ -17,6 +17,7 @@ export function fieldName(t: Translate, path: string): string {
   const [root, child, ...tail] = path.split('.');
   if (root === 'colors' && child) return colorName(t, child);
   if ((root === 'name' || root === 'description') && (child === 'en' || child === 'tr')) return t(`lookEditor.field.${root}.${child}`);
+  if (root === 'ambient' && child === 'moves' && tail[0]) return t('lookEditor.floatNumber', { number: Number(tail[0]) + 1 });
   if (root === 'sounds' && child === 'overrides' && tail[0]) return t(`sound.${tail[0]}` as MessageKey);
   const exact = `lookEditor.field.${path}` as MessageKey;
   const translated = t(exact);

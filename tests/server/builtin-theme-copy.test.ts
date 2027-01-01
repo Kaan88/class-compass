@@ -204,7 +204,9 @@ it('D-372: uploading one picture does not drop native sprites or report that all
     const initial = await ok(school.admin.get(url));
     expect(initial.keepsBuiltinPictures).toBe(true);
     expect(outstandingBuildPictures(initial)).toEqual([]);
-    expect(outstandingBuildPictures({ ...initial, builtinCopy: undefined }).length).toBeGreaterThan(0);
+    expect(outstandingBuildPictures({ ...initial, builtinCopy: undefined,
+      pictures: initial.pictures.map((p: import('../../src/shared/contracts/themeBuilds.ts').BuildPicture) => ({ ...p, baseChosen: undefined })),
+    }).length).toBeGreaterThan(0);
     const build = await ok(school.admin.req('POST', url + '/pictures/counter.filled/upload?rights=yes', payload,
       { 'content-type': `multipart/form-data; boundary=${boundary}` }));
     expect(build.pictures.find((p: { id: string }) => p.id === 'counter.filled').choice).toBe('own');

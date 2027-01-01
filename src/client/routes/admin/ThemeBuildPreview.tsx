@@ -1,10 +1,12 @@
 import { useLayoutEffect, useState } from 'react';
 import { BUILD_PICTURES, buildMascotPlan, themeBuildPicture, type BuildPicture, type ThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
 import { SHA256 } from '../../../shared/themePackage/bundle.ts';
+import { floatMove } from '../../../shared/themePackage/customLook.ts';
 import { isPictureSlot, PICTURE_SLOTS, type PictureSlot, type ThemePictures } from '../../../shared/themePackage/slots.ts';
 import { urlFor } from '../../lib/api.ts';
 import { useI18n } from '../../lib/i18n.tsx';
 import { definitionFromPackage } from '../../themes/custom.tsx';
+import { themeOf } from '../../themes/index.tsx';
 import { removeCustomTheme, setCustomTheme } from '../../themes/registry.ts';
 import type { ThemeDefinition } from '../../themes/types.ts';
 import { ThemePackagePreview } from './Themes.tsx';
@@ -32,8 +34,9 @@ export function borrowedPicture(base: ThemeDefinition | null, id: string, fallba
 
 type PreviewPicture = Pick<BuildPicture, 'id' | 'choice' | 'sha' | 'autoFlap'>;
 export function buildPreview(base: ThemeDefinition, id: string, work: PreviewPicture[], bandColor: string | null,
-  fallback?: ThemeDefinition | null, resolve = ownPicture, fillUnmade = false, builtinCopy = false): ThemeDefinition {
-  if (builtinCopy && work.every((p) => p.choice === 'base')) return base;
+  fallback?: ThemeDefinition | null, resolve = ownPicture, fillUnmade = false, copyMotion?: ThemeBuild['copyMotion']): ThemeDefinition {
+  const borrowed = copyMotion ? fallback ?? base : base;
+  if (copyMotion && work.every((p) => p.choice === 'base')) return borrowed;
   const chosen = new Map(work.map((picture) => [picture.id, picture]));
   const own = new Set<string>();
   const pictures: ThemePictures = {};
@@ -51,18 +54,18 @@ export function buildPreview(base: ThemeDefinition, id: string, work: PreviewPic
       if (url) own.add(url);
       if (url || !fillUnmade) return url;
     }
-    return picture?.choice === 'base' || fillUnmade && picture?.choice !== 'none' ? borrowedPicture(base, key, fallback) : undefined;
+    return picture?.choice === 'base' || fillUnmade && picture?.choice !== 'none' ? borrowedPicture(borrowed, key, fallback) : undefined;
   };
   const ambientPaths: NonNullable<ThemeDefinition['ambientPaths']>[number][] = [];
   const ambientArt: NonNullable<ThemeDefinition['ambientArt']>[number][] = [];
   for (const slot of PICTURE_SLOTS) {
     if (slot === 'ambient.sprites' || slot === 'celebration.sprites') {
       const keys = BUILD_PICTURES.filter((key) => key.startsWith(`${slot}.`));
-      if (builtinCopy && keys.every((key) => chosen.get(key)?.choice === 'base')) {
-        pictures[slot] = base.pictures[slot];
+      if (copyMotion && keys.every((key) => chosen.get(key)?.choice === 'base')) {
+        pictures[slot] = borrowed.pictures[slot];
         if (slot === 'ambient.sprites') {
-          ambientPaths.push(...(base.ambientPaths ?? []));
-          ambientArt.push(...(base.ambientArt ?? []));
+          ambientPaths.push(...(borrowed.ambientPaths ?? []));
+          ambientArt.push(...(borrowed.ambientArt ?? []));
         }
         continue;
       }
@@ -70,9 +73,11 @@ export function buildPreview(base: ThemeDefinition, id: string, work: PreviewPic
         const url = choose(key);
         if (!url) return [];
         if (slot === 'ambient.sprites') {
-          const source = [base, fallback].find((theme) => theme?.pictures[slot]?.[i] === url);
-          const move = base.ambientPackage?.moves?.[i] ?? base.ambientPackage?.behaviour;
-          const ownFlap = own.has(url) && chosen.get(key)?.autoFlap ? 'flap' : undefined;
+          const ownFloat = own.has(url);
+          const source = ownFloat ? undefined : copyMotion && base.custom ? themeOf(base.custom.base) :
+            [borrowed, fallback].find((theme) => theme?.pictures[slot]?.[i] === url);
+          const move = floatMove(base.ambientPackage, i, ownFloat, copyMotion?.original, copyMotion?.pins);
+          const ownFlap = ownFloat && chosen.get(key)?.autoFlap ? 'flap' : undefined;
           ambientPaths.push(move && move !== 'automatic' ? move : ownFlap ?? source?.ambientPaths?.[i] ?? 'automatic');
           ambientArt.push(source?.ambientArt?.[i] ?? null);
         }

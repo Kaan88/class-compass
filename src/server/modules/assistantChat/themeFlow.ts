@@ -127,7 +127,9 @@ function savedWarnings(ctx: RequestContext, b: B.ThemeBuild): string[] {
 
 function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   const { locale } = requireUser(ctx);
-  const idleChoice = b.pictures.find((p) => p.id === MASCOT)?.choice;
+  const resting = b.pictures.find((p) => p.id === MASCOT);
+  const idleSettled = B.pictureSettled(resting);
+  const idleChoice = idleSettled ? 'none' : resting?.choice;
   const look = { scheme: b.package.scheme === 'dark' ? 'dark' : 'light' } as const;
   const offered = b.pictures.filter((p) => !B.poseSkipped(p.id, idleChoice) && B.pictureOffered(p.id, look));
   const decisions = decidedPictures(ctx.db, b.id);
@@ -149,7 +151,7 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
     if (idle && left >= 1 + (mascot === 'ready' ? other.length : 0)) actions.push(action('mascot', [idle]));
     // The build queue orders the empty counter before the filled one and waits for the reference.
     // Don't silently truncate this count. If the allowance is short, wait or use the build page.
-    if (mascot === 'ready' && other.length && left >= other.length) {
+    if ((mascot === 'ready' || idle?.baseChosen) && other.length && left >= other.length) {
       actions.push(action('other', other));
     }
   }
@@ -162,7 +164,7 @@ function viewOf(ctx: RequestContext, b: B.ThemeBuild, quote: Quote): FlowView {
   const save = b.key !== quote.key ? 'blocked' : b.savedRevision !== null ? 'saved'
     : !b.working && !missing.length && b.lookNeedsSave ? 'manual'
       : !b.working && !missing.length && quote.autoSave ? 'ready'
-        : !b.working && !missing.length && idle?.choice === 'none' && !idle.sha ? 'manual' : 'waiting';
+        : !b.working && !missing.length && idleSettled && !idle?.sha ? 'manual' : 'waiting';
   let saveWithFallback: FlowView['saveWithFallback'] = null;
   if (save === 'waiting' && !b.working && onlyFailures && mascot === 'ready' && idle?.choice === 'own') {
     const plan = B.buildMascotPlan((id) => offered.some((p) => p.id === id && p.choice === 'own' && p.sha));

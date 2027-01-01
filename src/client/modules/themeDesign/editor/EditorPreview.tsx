@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useState } from 'react';
-import type { BuildPicture } from '../../../../shared/contracts/themeBuilds.ts';
+import type { BuildPicture, ThemeBuild } from '../../../../shared/contracts/themeBuilds.ts';
 import { BUILD_SPRITES, teacherBuildPicture } from '../../../../shared/contracts/themeBuilds.ts';
 import type { LookSettings } from '../../../../shared/themePackage/customLook.ts';
 import { urlFor } from '../../../lib/api.ts';
@@ -30,7 +30,7 @@ export function editorFloatPictures(look: LookSettings, art: EditorArt | undefin
   });
 }
 
-export function useEditorDefinition(look: LookSettings, art: EditorArt | undefined, role: 'admin' | 'teacher', id: string) {
+export function useEditorDefinition(look: LookSettings, art: EditorArt | undefined, role: 'admin' | 'teacher', id: string, copyMotion?: ThemeBuild['copyMotion']) {
   const local = useId().replace(/[^a-z0-9]/giu, '').toLowerCase();
   const key = previewKey(`editor-${local}`);
   return useMemo(() => {
@@ -38,8 +38,8 @@ export function useEditorDefinition(look: LookSettings, art: EditorArt | undefin
     return base && art ? buildPreview(base, id, art.pictures, art.bandColor, null,
       role === 'admin' ? ownPicture : (build, picture) =>
         picture.sha ? urlFor(teacherBuildPicture, { id: build, picture: picture.id, sha: picture.sha }) : undefined,
-      true, art.builtinCopy) : base;
-  }, [art, id, key, look, role]);
+      true, copyMotion) : base;
+  }, [art, id, key, look, role, copyMotion]);
 }
 
 export function EditorPreview({ definition, playing, floats }: {
