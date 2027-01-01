@@ -27,21 +27,32 @@ export function findSchemeRelease(look: LookSettings, pins: readonly string[], s
   const tokens = [...new Set([...MAIN_COLORS, ...PACKAGE_COLOR_TOKENS])].filter((token) => kept[token] !== undefined);
   const mustReleasePage = kept.bg !== undefined && !schemePageFits({ bg: kept.bg }, scheme);
   const candidates = tokens.filter((token) => !mustReleasePage || token !== 'bg');
+  const attempt = (release: PackageColorToken[]) => {
+    const overrides = { ...kept };
+    for (const token of release) delete overrides[token];
+    const result = deriveThemePalette(look, {}, overrides, scheme);
+    if (result.issues.length || result.adjustments.length || !schemePageFits(result.colors, scheme)) return null;
+    if (!validateLook({ ...look, scheme, colors: result.colors }).pkg) return null;
+    const nextPins = [...new Set(pins.flatMap((pin) => pin === 'colors'
+      ? tokens.filter((token) => !release.includes(token)).map((token) => 'colors.' + token)
+      : release.some((token) => pin === 'colors.' + token) ? [] : [pin]))];
+    return !accept || accept(result.colors, nextPins, release) ? { release, nextPins, colors: result.colors } : null;
+  };
   let trials = 0;
   for (let size = mustReleasePage ? 0 : 1; size <= candidates.length; size++) {
     for (const subset of combinations(candidates, size)) {
-      if (++trials > MAX_TRIALS) return null;
-      const release: PackageColorToken[] = mustReleasePage ? ['bg', ...subset] : subset;
-      const overrides = { ...kept };
-      for (const token of release) delete overrides[token];
-      const result = deriveThemePalette(look, {}, overrides, scheme);
-      if (result.issues.length || result.adjustments.length || !schemePageFits(result.colors, scheme)) continue;
-      if (!validateLook({ ...look, scheme, colors: result.colors }).pkg) continue;
-      const nextPins = [...new Set(pins.flatMap((pin) => pin === 'colors'
-        ? tokens.filter((token) => !release.includes(token)).map((token) => 'colors.' + token)
-        : release.some((token) => pin === 'colors.' + token) ? [] : [pin]))];
-      if (!accept || accept(result.colors, nextPins, release)) return { release, nextPins, colors: result.colors };
+      if (++trials > MAX_TRIALS) return keepMost();
+      const found = attempt(mustReleasePage ? ['bg', ...subset] : subset);
+      if (found) return found;
     }
   }
   return null;
+
+  /** Many kept colours: start from releasing them all and keep each one that can stay, main colours first. */
+  function keepMost() {
+    let best = attempt(tokens);
+    for (const token of best ? candidates.slice(0, MAX_TRIALS) : [])
+      best = attempt(best!.release.filter((released) => released !== token)) ?? best;
+    return best;
+  }
 }

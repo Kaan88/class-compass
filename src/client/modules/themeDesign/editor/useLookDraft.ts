@@ -30,8 +30,12 @@ export function useLookDraft(target: Target, starter: SavedLook, storageKey: str
   const [accountGeneration] = useState(lookTabGeneration);
   const [saved, setSaved] = useState(starter);
   const [draft, setDraft] = useState<Snapshot>(stored?.version === starter.version && starter.editable ? stored.draft : starter);
-  const [conflict, setConflict] = useState<Pending | null>(stored && (stored.version !== starter.version || !starter.editable) &&
-    !sameSnapshot(stored.draft, starter) ? stored : null);
+  const [conflict, setConflict] = useState<Pending | null>(() => {
+    if (!stored || (stored.version === starter.version && starter.editable)) return null;
+    // Compared as it would be saved: a space or Enter kept at the end of a text is no change.
+    const { snapshot, blocked } = prepareDraft(stored.base, stored.draft);
+    return !blocked.length && (sameSnapshot(stored.base, snapshot) || sameSnapshot(starter, snapshot)) ? null : stored;
+  });
   const [writing, setWriting] = useState(false);
   const [problem, setProblem] = useState<unknown>(null);
   const [refused, setRefused] = useState(new Map<string, unknown>());

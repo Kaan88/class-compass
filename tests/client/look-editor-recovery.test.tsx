@@ -333,6 +333,19 @@ it.each([' ', '\n'])('THM-15: no false conflict on submission with trailing whit
   expect(screen.queryByText(en['lookEditor.conflict'])).toBeNull();
 });
 
+it.each([' ', '\n'])('THM-15: no false conflict when a sent look is opened again with trailing whitespace %j', async (tail) => {
+  const first = await mount();
+  fireEvent.click(button('Name'));
+  enter(en['lookEditor.field.description.en'], 'Paper stars' + tail);
+  await savedField('description.en', 'Paper stars');
+  await waitFor(() => expect(screen.getByTestId('theme-look-status').textContent).toBe(en['common.saved']));
+  first.unmount();
+  saved = { ...saved, editable: false, version: saved.version + 1 };
+  await mount();
+  await screen.findByText(en['lookEditor.readOnly']);
+  expect(screen.queryByText(en['lookEditor.conflict'])).toBeNull();
+});
+
 it('THM-15: a cleared optional field survives storage beside an unfinished edit', () => {
   const base = { look: setAtPath(look, 'description', { en: 'Paper stars', tr: 'Kâğıt yıldızlar' }), pins: [] };
   const draft = { ...base, look: setAtPath(setAtPath(base.look, 'description', undefined), 'name.en', '') };
@@ -383,6 +396,21 @@ it('THM-15: a blocked scheme notice is dismissed on a group change, value change
   expect(releaseAction()).toBeNull();
   enter(en['lookEditor.field.scheme'], 'dark');
   expect(releaseAction()).not.toBeNull();
+  fireEvent.click(button(en['lookEditor.undo']));
+  expect(releaseAction()).toBeNull();
+});
+
+it('THM-15: a blocked scheme notice stays when an earlier change finishes saving, and never comes back after a change', async () => {
+  saved = { ...saved, pins: ['colors.text'] };
+  await mount();
+  enter(en['lookEditor.color.deco-1'], '#2aa36b');
+  enter(en['lookEditor.field.scheme'], 'dark');
+  expect(releaseAction()).not.toBeNull();
+  await savedField('colors.deco-1', '#2aa36b');
+  await waitFor(() => expect(screen.getByTestId('theme-look-status').textContent).toBe(en['common.saved']));
+  expect(releaseAction()).not.toBeNull();
+  enter(en['lookEditor.color.deco-1'], '#2a9f68');
+  expect(releaseAction()).toBeNull();
   fireEvent.click(button(en['lookEditor.undo']));
   expect(releaseAction()).toBeNull();
 });

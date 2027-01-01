@@ -19,7 +19,7 @@ import { ColorField } from './ColorField.tsx';
 import { LookField, numberBounds, Pin, type FieldProps } from './LookFields.tsx';
 import { BoxControls, MoveControls, SoundControls } from './SoundAndMotion.tsx';
 import { colorName, fieldName, fieldProblem, issueText, lookDetails, lookError, PaletteOffers, qualifiedFieldName } from './feedback.tsx';
-import { atPath, setAtPath, type SavedLook, type Snapshot } from './draft.ts';
+import { atPath, sameSnapshot, setAtPath, type SavedLook, type Snapshot } from './draft.ts';
 import { getLook, LOOK_EDIT_PAUSE_MS, useLookDraft, type Target } from './useLookDraft.ts';
 import { WordsPanel } from './WordsPanel.tsx';
 import { editColor, keptColors } from './editColor.ts';
@@ -141,7 +141,9 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
     }
   }, [dirty, writing, problemText, t]);
   const { look, pins } = draft;
-  const schemeBlocked = schemeNotice?.draft === draft ? schemeNotice : null;
+  // By content: an earlier change that finishes saving gives the same look in a new object. Once it differs, it is gone for good.
+  const schemeBlocked = schemeNotice && sameSnapshot(schemeNotice.draft, draft) ? schemeNotice : null;
+  if (schemeNotice && !schemeBlocked) setSchemeNotice(null);
   const locked = !saved.editable || Boolean(conflict);
   const base = themeOf(look.base);
   const defaults = useMemo(() => lookSettings(packageFromDefinition(base, { key: 'new-theme', copyOf: (_locale, name) => name })), [base]);

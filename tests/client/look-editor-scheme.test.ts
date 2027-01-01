@@ -4,6 +4,8 @@ import { expect, it } from 'vitest';
 import { deriveThemePalette, MAIN_COLORS } from '../../src/shared/themePackage/customPalette.ts';
 import { lookSettings, validateLook } from '../../src/shared/themePackage/customLook.ts';
 import { ThemePackage } from '../../src/shared/themePackage/schema.ts';
+import { packageColors } from '../../src/shared/themePackage/art.ts';
+import { PACKAGE_COLOR_TOKENS } from '../../src/shared/themePackage/tokens.ts';
 import { keptColors } from '../../src/client/modules/themeDesign/editor/editColor.ts';
 import { findSchemeRelease, schemePageFits } from '../../src/client/modules/themeDesign/editor/schemeRelease.ts';
 
@@ -33,4 +35,21 @@ it.each(examples)('finds a smallest one-press release for every kept main-colour
     for (const token of kept) if (!next.release.includes(token)) expect(next.colors[token]).toBe(look.colors[token]);
   }
   expect(offered).toBeGreaterThan(0);
+});
+
+it.each(examples)('offers a release also when every colour of %s is kept, and keeps what can stay', (file) => {
+  const look = lookSettings(ThemePackage.parse(JSON.parse(readFileSync('docs/examples/' + file, 'utf8'))));
+  const scheme = look.scheme === 'dark' ? 'light' : 'dark';
+  const pins = [...PACKAGE_COLOR_TOKENS.map((token) => 'colors.' + token), 'typography.body'];
+  let tries = 0;
+  const next = findSchemeRelease(look, pins, scheme, () => { tries++; return true; });
+  expect(next).not.toBeNull();
+  expect(tries).toBeLessThanOrEqual(129);
+  expect(next!.release.length).toBeLessThan(PACKAGE_COLOR_TOKENS.length);
+  expect(schemePageFits(next!.colors, scheme)).toBe(true);
+  expect(validateLook({ ...look, scheme, colors: next!.colors }).report.ok).toBe(true);
+  for (const pin of next!.nextPins) if (pin.startsWith('colors.')) {
+    const token = pin.slice('colors.'.length) as keyof typeof look.colors;
+    expect(next!.colors[token]).toBe(packageColors(look)[token]);
+  }
 });
