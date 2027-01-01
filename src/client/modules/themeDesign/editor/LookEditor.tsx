@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LookPath, LookSettings, lookChanges, lookSettings, overlaps } from '../../../../shared/themePackage/customLook.ts';
 import { deriveThemePalette, MAIN_COLORS, type PaletteIssue } from '../../../../shared/themePackage/customPalette.ts';
 import { packageColors } from '../../../../shared/themePackage/art.ts';
@@ -118,6 +118,18 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
   const { saved, draft, conflict, writing, problem, dirty, ready, blocked, preview, refused, flush } = draftState;
   const paletteKey = storageKey + '.scheme';
   const groupHeading = useRef<HTMLLegendElement>(null);
+  const layoutRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const layout = layoutRef.current;
+    const banner = document.querySelector<HTMLElement>('.cc-display-banner');
+    if (!layout || !banner) return;
+    const measure = () => layout.style.setProperty('--cc-look-banner', `${banner.getBoundingClientRect().height}px`);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(banner);
+    return () => observer.disconnect();
+  }, []);
   const [announcement, announce] = useState('');
   const wasProblem = useRef(false);
   const problemText = problem ? lookError(t, problem) : blocked.length || offer ? t('lookEditor.fixFirst') : '';
@@ -378,19 +390,20 @@ function WorkingEditor({ target, art, starter, storageKey, onSaved, onPending, r
     {!saved.editable ? <p>{t(`lookEditor.${readOnlyReason ?? 'readOnly'}`)}</p> : null}
     {saved.editable ? <WordsPanel target={target} saved={saved} disabled={!canAsk} accept={draftState.external}
       proposal={proposal} onPreview={setProposal} onLag={reload} onName={() => focusField('name.en')} /> : null}
-    <div className="cc-look-layout" onFocusCapture={(event) => {
+    <div className="cc-look-layout" ref={layoutRef} onFocusCapture={(event) => {
       const field = event.target;
       const sample = event.currentTarget.querySelector<HTMLDetailsElement>('.cc-look-sample');
-      if (!(field instanceof HTMLElement) || !sample?.open || sample.contains(field)) return;
+      if (!(field instanceof HTMLElement) || sample?.contains(field)) return;
       requestAnimationFrame(() => {
+        if (document.activeElement !== field) return;
         const focused = field.getBoundingClientRect();
-        const previewBox = sample.getBoundingClientRect();
-        const covered = focused.top < previewBox.bottom && focused.bottom > previewBox.top &&
+        const previewBox = sample?.getBoundingClientRect();
+        const covered = previewBox && focused.top < previewBox.bottom && focused.bottom > previewBox.top &&
           focused.left < previewBox.right && focused.right > previewBox.left;
-        if (document.activeElement === field && covered) {
-          sample.open = false;
-          field.scrollIntoView?.({ block: 'nearest' });
-        }
+        if (sample?.open && covered) sample.open = false;
+        const banner = document.querySelector<HTMLElement>('.cc-display-banner')?.getBoundingClientRect();
+        if (banner && focused.top < banner.bottom) field.scrollIntoView?.({ block: 'start' });
+        else if (covered) field.scrollIntoView?.({ block: 'nearest' });
       });
     }}>
       <EditorPreview definition={definition} playing={playing} floats={floats} />

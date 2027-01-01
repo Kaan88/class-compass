@@ -238,11 +238,6 @@ async function walkThrough(admin: Page, browser: Browser, baseURL: string | unde
     await expect(editor.getByTestId('theme-look-status')).toHaveText(en['lookEditor.fixFirst']);
     await editor.getByRole('button', { name: /#[0-9A-F]{6}/iu }).first().click();
     await expect.poll(async () => (await load()).version).toBeGreaterThan(pinned.version);
-    if (shots) {
-      await editor.getByRole('combobox', { name: en['lookEditor.field.scheme'], exact: true }).selectOption('dark');
-      await expect(btn(teacher, en['lookEditor.schemeReleaseOne']).or(btn(teacher, en['lookEditor.schemeReleaseMany']))).toBeVisible();
-      await capture(teacher, `${locale}-${width}x${height}-scheme-blocked`, true);
-    }
 
     await btn(teacher, en['lookEditor.group.sounds']).click();
     const instrument = editor.getByRole('combobox', { name: en['lookEditor.field.sounds.style'], exact: true });
@@ -274,6 +269,9 @@ async function walkThrough(admin: Page, browser: Browser, baseURL: string | unde
     )).run();
     await teacher.goto('/teacher/themes?build=' + finishing);
     await expect(teacher.getByText(en['themeDesign.missingPicturesFromBase'], { exact: true })).toBeVisible();
+    const sendSteps = teacher.getByTestId('theme-picture-steps');
+    await expect(sendSteps.getByRole('heading', { name: en['themeDesign.stepSend'], exact: true })).toBeFocused();
+    await expect(sendSteps.getByRole('button', { name: en['themeDesign.send'], exact: true })).toBeVisible();
     await expect(btn(teacher, en['lookEditor.sendVersion'])).toHaveCount(0);
     await expect(btn(teacher, en['themeDesign.send'])).toBeEnabled();
     expect((await ok<{ review: { state: string } }>(teacher, 'GET', heldUrl)).review.state).toBe('making');
@@ -341,6 +339,11 @@ async function walkThrough(admin: Page, browser: Browser, baseURL: string | unde
     await expect.poll(async () => (await load()).look.name.tr).toBe('Kâğıt Teleskop Atölyesi');
     const checkWidth = async () => expect(await teacher.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await checkWidth();
+    const layout = editor.locator('.cc-look-layout');
+    await layout.evaluate((node) => node.scrollIntoView({ block: 'start' }));
+    const previewTop = await editor.locator('.cc-look-sample > summary').evaluate((node) => node.getBoundingClientRect().top);
+    const bannerBottom = await teacher.getByTestId('display-banner').evaluate((node) => node.getBoundingClientRect().bottom);
+    expect(previewTop).toBeGreaterThanOrEqual(bannerBottom);
     const groups = ['colors', 'letters', 'boxes', 'sounds', 'movement', 'name'] as const;
     const scan = () => new AxeBuilder({ page: teacher }).include('[data-testid="theme-look-editor"]').analyze();
     for (const group of groups) {
@@ -400,8 +403,9 @@ async function walkThrough(admin: Page, browser: Browser, baseURL: string | unde
       lesson = { lessonId: started.results[0]!.result.lessonId, contextId: entry.id };
     }
     await teacher.goto('/classroom');
-    const switcher = teacher.getByRole('navigation', { name: en['classroom.switchClass'] })
-      .getByRole('button').filter({ hasText: `${entry.className} · ${entry.subjectName[locale]}` });
+    // The demo class speaks English even when the teacher’s own pages are Turkish (D-099).
+    const switcher = teacher.getByRole('navigation', { name: english['classroom.switchClass'] })
+      .getByRole('button').filter({ hasText: `${entry.className} · ${entry.subjectName.en}` });
     const dashboard = teacher.getByTestId('lesson-dashboard');
     await expect(dashboard.or(switcher).first()).toBeVisible();
     if (!await dashboard.isVisible()) await switcher.click();
@@ -431,6 +435,8 @@ async function walkThrough(admin: Page, browser: Browser, baseURL: string | unde
     expect(fake.requests.filter((request) => /\/images\/(generations|edits)$/u.test(request.path))).toHaveLength(1);
 
     if (shots) {
+      // Back from the classroom screen, unlock before reopening the private teacher page.
+      await ok(teacher, 'POST', '/api/auth/pin/unlock', { pin: PIN });
       // Unpinned fictional fixture for the capture matrix; do not alter the theme just published.
       const shotKey = 'paper-sample-room';
       db.transaction((tx) => {
@@ -442,11 +448,24 @@ async function walkThrough(admin: Page, browser: Browser, baseURL: string | unde
         }))).run();
       });
       const shotWork = '/teacher/themes?build=' + screenshotBuild;
-      const currentScheme = async () => (await ok<SavedLook>(teacher, 'GET', `${builds}/${screenshotBuild}/look`)).look.scheme ?? 'light';
+      const loadSample = () => ok<SavedLook>(teacher, 'GET', `${builds}/${screenshotBuild}/look`);
+      const schemeSelect = editor.getByRole('combobox', { name: en['lookEditor.field.scheme'], exact: true });
       for (const scheme of ['light', 'dark'] as const) {
         await open(teacher, en, shotWork);
-        await editor.getByRole('combobox', { name: en['lookEditor.field.scheme'], exact: true }).selectOption(scheme);
-        await expect.poll(currentScheme).toBe(scheme);
+        if (scheme === 'dark') {
+          // Keep a known pale background and dark ink, not the result of a palette suggestion.
+          await editor.getByRole('textbox', { name: en['lookEditor.color.bg'], exact: true }).fill('#cfe8ff');
+          await editor.getByRole('textbox', { name: en['lookEditor.color.text'], exact: true }).fill('#111827');
+          await expect.poll(async () => (await loadSample()).pins).toEqual(expect.arrayContaining(['colors.bg', 'colors.text']));
+          await expect(editor.getByTestId('theme-look-status')).toHaveText(en['common.saved']);
+          await schemeSelect.selectOption(scheme);
+          const release = btn(teacher, en['lookEditor.schemeReleaseOne']).or(btn(teacher, en['lookEditor.schemeReleaseMany']));
+          await expect(release).toBeVisible();
+          await expect(schemeSelect).toHaveValue('light');
+          await capture(teacher, `${locale}-${width}x${height}-scheme-blocked`, true);
+          await release.click();
+        }
+        await expect.poll(async () => (await loadSample()).look.scheme ?? 'light').toBe(scheme);
         await expect(editor.getByTestId('theme-look-status')).toHaveText(en['common.saved']);
         const prefix = `${locale}-${width}x${height}-${scheme}`;
         await editor.locator('.cc-look-layout').evaluate((node) => node.scrollIntoView({ block: 'start' }));
@@ -454,7 +473,7 @@ async function walkThrough(admin: Page, browser: Browser, baseURL: string | unde
         for (const group of groups) {
           await btn(teacher, en[`lookEditor.group.${group}`]).click();
           if (group === 'colors') await editor.getByText(en['lookEditor.all'], { exact: true }).click();
-          await editor.locator('.cc-look-controls-fieldset > legend').scrollIntoViewIfNeeded();
+          await editor.locator('.cc-look-controls-fieldset > legend').evaluate((node) => node.scrollIntoView({ block: 'nearest' }));
           await capture(teacher, prefix + '-' + group, group === 'colors');
         }
       }

@@ -192,30 +192,31 @@ function OwnBuild({ id, onBack, onRedesign, picturesOff }: { id: string; onBack:
     qc.setQueryData<B.TeacherBuild>(buildKey(id), (previous) => previous && previous.version > next.version ? previous : next);
     void qc.invalidateQueries({ queryKey: listKey, exact: true });
   };
+  const manualSend = separateSendButton(b, picturesOff) ? <div className="cc-stack">
+    {picturesOff && b.review.state !== 'published' ? <p>{t(sendCopy.missing)}</p> : null}
+    <InlineConfirmButton isDisabled={lookPending || sending || q.isError || Boolean(b.working)}
+      destructive={false} message={t('lookEditor.sendAsk')} confirmLabel={t(sendCopy.action)} cancelLabel={t('common.cancel')}
+      onConfirm={async () => {
+        if (lookPending || sending) return;
+        setSending(true);
+        setRemoveError('');
+        try {
+          const result = await call(B.teacherSaveThemeBuild, { id, version: b.version });
+          update(result.build);
+          if (!result.saved) setRemoveError(t('themeDesign.notSent'));
+        } catch (err) { setRemoveError(buildError(t, err, true)); }
+        finally { setSending(false); }
+      }}>{t(sendCopy.action)}</InlineConfirmButton>
+  </div> : null;
   return <div className="cc-card cc-stack">
     <h2 className="cc-h2">{pickText(b.name, locale)}</h2>
     {problem}
     <EditLook role="teacher" kind="build" id={id} art={{ pictures: b.pictures, bandColor: null }} refreshToken={b.version}
       onSaved={refresh} onPending={setLookPending} onOpen={setLookOpen} readOnlyReason={b.review.state === 'waiting' ? 'waiting' : undefined} />
-    {separateSendButton(b, picturesOff) ? <div>
-      {picturesOff && b.review.state !== 'published' ? <p>{t(sendCopy.missing)}</p> : null}
-      <InlineConfirmButton isDisabled={lookPending || sending || q.isError || Boolean(b.working)}
-        destructive={false} message={t('lookEditor.sendAsk')} confirmLabel={t(sendCopy.action)} cancelLabel={t('common.cancel')}
-        onConfirm={async () => {
-          if (lookPending || sending) return;
-          setSending(true);
-          setRemoveError('');
-          try {
-            const result = await call(B.teacherSaveThemeBuild, { id, version: b.version });
-            update(result.build);
-            if (!result.saved) setRemoveError(t('themeDesign.notSent'));
-          } catch (err) { setRemoveError(buildError(t, err, true)); }
-          finally { setSending(false); }
-        }}>{t(sendCopy.action)}</InlineConfirmButton>
-    </div> : null}
     <PictureChanges build={b} refresh={refresh} update={update} disabled={q.isError}
       showEditor={b.review.state !== 'waiting' && b.review.state !== 'published' && Boolean(b.working || b.pictures.some((p) => p.attempts || p.state === 'failed' || p.sha))}
       steps={(dirty, busy) => <PictureSteps teacher canEdit={!q.isError} notePending={dirty} lookPending={lookPending} editorOpen={lookOpen} pictureBusy={busy || sending} data={{ ...b, scheme: b.look.scheme, review: b.review.state, picturesOff }}
+      manualSend={manualSend}
       preview={<>
         {b.review.state === 'returned' ? <Alert kind="warning">
           <p style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{b.review.note}</p>

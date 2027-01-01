@@ -1958,6 +1958,10 @@ html[data-scene] .cc-lesson-box[data-box='core.students'] .cc-students-box__head
   position: absolute;
   z-index: -2;
 }
+/* The look editor overrides this limit on phones when a classroom warning takes up room. */
+:where(.cc-look-layout) {
+  --cc-look-sample-limit: 32dvh;
+}
 /* S17a (D-166): the framed sample box and the engine blocks of the package preview. */
 .cc-theme-sample__box.cc-lesson-box {
   flex: none;

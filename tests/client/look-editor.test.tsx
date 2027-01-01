@@ -276,6 +276,7 @@ describe('THM-15: editor working copy', () => {
     const { container, rerender } = render(<StartChoices onChange={onChange} problem={null} />);
     expect(container.querySelector('details')?.open).toBe(false);
     expect((screen.getByLabelText('Instrument') as HTMLSelectElement).value).toBe('');
+    expect((screen.getByLabelText('Corners') as HTMLSelectElement).value).toBe('');
     rerender(<StartChoices onChange={onChange} choices={{ mainColors: { text: '#ffffff' } }} problem={{
       details: { issues: [{ kind: 'contrast', tokens: ['text', 'bg'], minimum: 4.5 }],
         alternatives: [{ replacement: { text: '#112233' } }] },

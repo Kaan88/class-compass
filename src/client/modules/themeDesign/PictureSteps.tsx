@@ -18,7 +18,7 @@ export type PictureStepsData = {
 };
 
 const IDLE = 'mascot.idle';
-export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, refresh, stop, preview, canEdit = true, notePending = false, lookPending = false, editorOpen = false, pictureBusy = false }: {
+export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, refresh, stop, preview, manualSend, canEdit = true, notePending = false, lookPending = false, editorOpen = false, pictureBusy = false }: {
   data: PictureStepsData; teacher?: boolean; canEdit?: boolean;
   pictureUrl: (picture: string, sha: string) => string;
   queue: (input: z.infer<typeof B.makeBuildPictures.input>) => Promise<unknown>;
@@ -26,6 +26,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   refresh: () => Promise<unknown>;
   stop?: () => Promise<unknown>;
   preview?: ReactNode;
+  manualSend?: ReactNode;
   notePending?: boolean;
   lookPending?: boolean;
   editorOpen?: boolean;
@@ -92,7 +93,9 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   const action = completed ? [] : mascotDone ? other.map((p) => p.id) : [IDLE];
   const retry = mascotDone ? other.some((p) => p.attempts > 0 || p.state === 'failed') : Boolean(mascot?.attempts || mascot?.state === 'failed');
   const settled = review === 'waiting' || review === 'published';
-  const step = settled || completed ? 'stepSave' : mascotDone ? 'stepOther' : 'stepMascot';
+  const canSendWithoutPictures = Boolean(data.picturesOff && manualSend && !data.working);
+  const step = settled || completed || canSendWithoutPictures ? 'stepSave' : mascotDone ? 'stepOther' : 'stepMascot';
+  const baseMascot = mascot?.choice === 'none' || data.picturesOff && !mascot?.sha && !data.working;
   const showAction = !data.picturesOff && !data.working && !settled && action.length > 0;
   const block = B.pictureLimitBlock(data.left, action.length);
   const retryBlock = B.pictureLimitBlock(data.left, other.length + 1);
@@ -105,8 +108,8 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
     {review !== 'making' ? <p role="status">{t(`themeDesign.state.${review}`)}</p> : null}
     {preview}
     {!settled ? <>
-      <ThemeMascot image={mascot?.sha ? pictureUrl(IDLE, mascot.sha) : null}
-        state={mascot?.sha ? 'ready' : mascot?.state === 'making' || mascot?.state === 'queued' ? 'working' : mascot?.state ?? 'empty'}
+      <ThemeMascot image={!baseMascot && mascot?.sha ? pictureUrl(IDLE, mascot.sha) : null}
+        state={baseMascot ? 'base' : mascot?.sha ? 'ready' : mascot?.state === 'making' || mascot?.state === 'queued' ? 'working' : mascot?.state ?? 'empty'}
         ready={data.ready} total={data.total} />
       {data.working ? <><p role="status">{t('themeDesign.pictureWork')}</p>
         {mascotDone && review === 'making' && progressNote ? <p>{progressNote}</p> : null}
@@ -141,6 +144,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
         if (!await save(data.version)) setError(notSaved);
       })}>{t(teacher ? 'themeDesign.send' : 'themes.import.saveDraft')}</Button>
     </div> : null}
+    {manualSend}
     {error && !settled ? <Alert>{error}</Alert> : null}
   </section>;
 }

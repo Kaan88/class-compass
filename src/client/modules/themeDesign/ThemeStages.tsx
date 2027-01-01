@@ -16,10 +16,10 @@ export function ThemeStepHeading({ step, focus = false, teacher = false, level =
   </Heading>;
 }
 
-export function ThemeMascot({ image, state, ready, total }: { image?: string | null; state: 'empty' | 'working' | 'ready' | 'failed'; ready: number; total: number }) {
+export function ThemeMascot({ image, state, ready, total }: { image?: string | null; state: 'empty' | 'working' | 'ready' | 'failed' | 'base'; ready: number; total: number }) {
   const { t } = useI18n();
   return <>
-    <p role="status">{t(`assistantChat.flow.mascot.${state}`)} {t('assistantChat.flow.progress', { ready, total })}</p>
+    <p role="status">{state === 'base' ? t('themeDesign.usingBaseMascot') : t(`assistantChat.flow.mascot.${state}`)} {t('assistantChat.flow.progress', { ready, total })}</p>
     {image ? <img src={image} alt={t('themes.build.picture.mascot.idle')} decoding="async"
       style={{ display: 'block', width: 'min(100%, 12rem)', height: 'auto' }} /> : null}
   </>;

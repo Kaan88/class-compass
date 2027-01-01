@@ -392,6 +392,9 @@ it('7,20: the native picker keeps alpha on preview and commit, and blur ends a d
   render(<ColorField label="Overlay" opaque={false} value="#1824408c" fallback="#1824408c" onPick={onPick}
     onLive={onLive} onCancelPick={onCancelPick} onText={vi.fn()} />);
   const swatch = screen.getByLabelText('Pick: Overlay') as HTMLInputElement;
+  const caption = screen.getByText('Overlay', { exact: true }) as HTMLLabelElement;
+  expect(caption.control).toBe(screen.getByRole('textbox', { name: 'Overlay' }));
+  expect(screen.queryByText('Pick: Overlay', { exact: true })).toBeNull();
   fireEvent.input(swatch, { target: { value: '#3b4266' } });
   expect(onLive).toHaveBeenCalledWith('#3b42668c');
   fireEvent.blur(swatch);
@@ -501,6 +504,34 @@ it('23: only the guided Send is offered on a returned build with finished pictur
   expect(teacherSendCopy(partial)).toEqual({ action: 'themeDesign.send', missing: 'themeDesign.missingPicturesWithMascot' });
   expect(teacherSendCopy({ ...partial, pictures: [] })).toEqual({ action: 'themeDesign.send', missing: 'themeDesign.missingPicturesFromBase' });
   expect(teacherSendCopy(build).action).toBe('lookEditor.sendVersion');
+});
+
+it('THM-15: the look editor measures available room below the classroom warning', async () => {
+  const banner = document.createElement('div');
+  banner.className = 'cc-display-banner';
+  document.body.append(banner);
+  vi.spyOn(banner, 'getBoundingClientRect').mockReturnValue({ height: 123 } as DOMRect);
+  try {
+    await mount();
+    const layout = screen.getByTestId('theme-editor-preview').closest<HTMLElement>('.cc-look-layout');
+    expect(layout?.style.getPropertyValue('--cc-look-banner')).toBe('123px');
+  } finally { banner.remove(); }
+});
+
+it('THM-15: the pictures-off step directs the teacher to Send and describes the built-in mascot', () => {
+  const data: PictureStepsData = { id, version: 1, working: 0, maker: null, scheme: 'light',
+    picturesOff: true, review: 'making', ready: 0, total: 1, left: { today: 10, month: 10, build: 10 },
+    pictures: [{ id: 'mascot.idle', choice: 'none', sha: 'a'.repeat(64), state: 'ready', attempts: 1, failure: null },
+      { id: 'pattern', choice: 'base', sha: null, state: 'empty', attempts: 0, failure: null }] };
+  const save = vi.fn(async () => true);
+  render(<I18nProvider locale="en"><PictureSteps teacher data={data} pictureUrl={() => '/fictional.png'}
+    queue={vi.fn()} save={save} refresh={vi.fn()} manualSend={<button>Send this theme</button>} /></I18nProvider>);
+  const heading = screen.getByRole('heading', { name: en['themeDesign.stepSend'] });
+  expect(document.activeElement).toBe(heading);
+  expect(heading.compareDocumentPosition(button('Send this theme')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText((line) => line.startsWith(en['themeDesign.usingBaseMascot']))).toBeTruthy();
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(save).not.toHaveBeenCalled();
 });
 
 it('11: returned-theme copy points to changing the look in both languages', () => {
