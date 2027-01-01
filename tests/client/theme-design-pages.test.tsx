@@ -490,9 +490,44 @@ it.each(['en', 'tr'] as const)('D-373: tells teachers only about their free opti
   expect(screen.getByText(words['themeDesign.failure.cutOff'], { exact: false })).toBeTruthy();
   const advice = screen.getByText(words['themeDesign.repeatedRefusal']);
   expect(advice.textContent).toContain(words['themeDesign.noPicture']);
+  expect(advice.textContent).toContain(locale === 'tr' ? 'ek açıklama' : 'extra words');
   expect(advice.textContent?.toLowerCase()).not.toContain(words['themes.build.upload'].toLowerCase());
   expect(advice.textContent).not.toContain(words['themes.build.choice.base']);
   expect(queue).not.toHaveBeenCalled();
+});
+
+it.each(['en', 'tr'] as const)('D-373: shows guided administrators the actual retry quote and their free choices (%s)', (locale) => {
+  const words = locale === 'en' ? en : tr;
+  const queue = vi.fn();
+  const prompt = 'Draw it much smaller this time.';
+  const data: PictureStepsData = { ...extraWordsBuild, working: 0, scheme: 'light', review: 'making', pictures: [
+    { id: 'mascot.idle', sha: null, choice: 'base', state: 'failed', attempts: 2, failure: 'cutOff', repeatedRefusal: true, prompt },
+  ] };
+  wrap(<PictureSteps data={data} queue={queue} save={vi.fn()} refresh={vi.fn()} pictureUrl={() => '/fake.webp'} />, locale);
+  expect(screen.getByText(words['themes.build.failure.cutOff'], { exact: false })).toBeTruthy();
+  const advice = screen.getByText(words['themeDesign.adminRefusalChoices'], { exact: false });
+  for (const option of ['themeDesign.editPictures', 'themes.build.choice.base', 'themes.build.choice.none', 'themes.build.upload'] as const) {
+    expect(advice.textContent).toContain(words[option]);
+  }
+  expect(screen.getByText(prompt, { selector: 'pre' }).closest('details')?.textContent).toContain(words['themes.build.prompt']);
+  expect(queue).not.toHaveBeenCalled();
+});
+
+it('D-373: card texture has a quote and free omission, but no extra words editor or advice', async () => {
+  const user = userEvent.setup();
+  const build: B.TeacherBuild = { ...extraWordsBuild, pictures: [...extraWordsBuild.pictures, {
+    id: 'texture', choice: 'base', state: 'failed', attempts: 2, failure: 'unusable', repeatedRefusal: true,
+    sha: null, note: 'an old note', prompt: 'Plain near-white grain.',
+  }] };
+  wrap(changePictures(build), 'en');
+  openExtraWords();
+  await user.selectOptions(screen.getByRole('combobox', { name: en['themeDesign.editPictures'] }), 'texture');
+  expect(screen.queryByRole('textbox', { name: en['themeDesign.pictureNote'] })).toBeNull();
+  expect(screen.queryByRole('button', { name: en['common.save'] })).toBeNull();
+  expect(screen.getByRole('button', { name: en['themeDesign.noPicture'] })).toBeTruthy();
+  expect(screen.getAllByText('Plain near-white grain.', { selector: 'pre' }).length).toBeGreaterThan(0);
+  expect(screen.getByText(en['themeDesign.repeatedTextureRefusal']).textContent).not.toContain('extra words');
+  expect(api).not.toHaveBeenCalled();
 });
 
 it.each([false, true])('THM-10 N9/N4: a refused teacher save explains the next step without placeholders (waiting limit: %s)', async (limit) => {

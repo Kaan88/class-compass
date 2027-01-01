@@ -199,7 +199,7 @@ describe('S61 theme build server', () => {
   it('THM-10 D-373: generates a requested microphone without wing motion and quotes it exactly', async () => {
     const id = 'ambient.sprites.1';
     let b = await create();
-    b = await ok(s.admin.patch(pic(b.id, id), { note: 'a mic' }));
+    b = await ok(s.admin.patch(pic(b.id, id), { note: 'a mic. Palette: #112233, #445566' }));
     const prompt = picture(b, id).prompt;
     expect(prompt).toContain('a mic');
     expect(prompt).not.toContain('both wings equally spread');
@@ -208,6 +208,7 @@ describe('S61 theme build server', () => {
     expect(posted()[0]?.body).toMatchObject({ prompt, size: '1024x1024' });
     expect(picture(b, id).state).toBe('ready');
     expect(picture(b, id).autoFlap).toBeUndefined();
+    expect((await ok(s.admin.get(`${route(b.id)}/look`))).stalePictures).not.toContain(id);
     await ok(s.admin.post(`${route(b.id)}/save`));
     const saved = await ok(s.admin.get(`/api/admin/themes/${b.key}?revision=1`));
     expect(saved.package.pictures['ambient.sprites'][1]).toEqual({ file: 'assets/ambient.sprites.1.webp' });
@@ -1008,7 +1009,7 @@ describe('S61 theme build server', () => {
     expect(picture(noted, 'celebration.sprites.1').prompt).toContain('one loosely curled ribbon');
   });
 
-  it('refuses paint at the edge without loosening acceptance and flags two matching paid refusals', async () => {
+  it('refuses paint at the edge without loosening acceptance and flags two different paid refusals', async () => {
     const id = 'ambient.sprites.0';
     processPixelsFor = id;
     fake.picture = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">'
@@ -1024,9 +1025,10 @@ describe('S61 theme build server', () => {
     expect(quote).toContain('much smaller this time');
     expect(picture(first, 'ambient.sprites.1').prompt).not.toContain('much smaller this time');
     expect(posted()).toHaveLength(1);
+    fake.picture = await sharp({ create: { width: 512, height: 512, channels: 4, background: '#00000000' } }).png().toBuffer();
     await ok(make(first, [id]));
     const second = await complete(b.id);
-    expect(picture(second, id)).toMatchObject({ state: 'failed', failure: 'cutOff', sha: null, attempts: 2, repeatedRefusal: true });
+    expect(picture(second, id)).toMatchObject({ state: 'failed', failure: 'unusable', sha: null, attempts: 2, repeatedRefusal: true });
     expect(posted()).toHaveLength(2);
     expect(second.used).toBe(2);
     expect(posted()[1]?.body?.prompt).toBe(quote);

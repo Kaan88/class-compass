@@ -1,6 +1,7 @@
 /** Pixel work for theme builds. JS only sees fitted pixels or small previews; decoding and resampling stay in sharp. */
 import sharp from 'sharp';
 import type { Sharp } from 'sharp';
+import { tileEdgesMatch } from '../../files/themePicture.ts';
 
 type Size = { w: number; h: number };
 type Dimensions = { width: number; height: number };
@@ -191,11 +192,11 @@ function unmixEdge(data: Buffer, { width, height }: Dimensions, ground: number[]
   }
 }
 
-function subjectBounds(data: Buffer, { width, height }: Dimensions): Crop | undefined {
+function subjectBounds(data: Buffer, { width, height }: Dimensions, mask = false): Crop | undefined {
   let left = width, right = -1, top = height, bottom = -1, solid = 0;
   for (let i = 0; i < width * height; i++) {
-    const a = data[i * 4 + 3]!;
-    if (a < 9) continue;
+    const a = data[mask ? i : i * 4 + 3]!;
+    if (a < (mask ? 1 : 9)) continue;
     if (a >= 128) solid++;
     const x = i % width, y = Math.floor(i / width);
     left = Math.min(left, x);
@@ -203,24 +204,21 @@ function subjectBounds(data: Buffer, { width, height }: Dimensions): Crop | unde
     top = Math.min(top, y);
     bottom = Math.max(bottom, y);
   }
-  if (solid < width * height * 0.005) return undefined;
+  if (mask ? right < left : solid < width * height * 0.005) return undefined;
   return { left, top, width: right - left + 1, height: bottom - top + 1 };
 }
 
-export async function fitCutout(image: Sharp, { w, h }: Size, { mascot, counter, clearHoles }: {
+export async function fitCutout(image: Sharp, source: Dimensions, { w, h }: Size, { mascot, counter, clearHoles }: {
   mascot: boolean; counter: boolean; clearHoles: boolean;
 }): Promise<Sharp | 'cutOff' | undefined> {
   // Inspect the whole oriented source before trimming. Even a tiny slot needs enough edge detail to tell a tip from a cut.
-  let { data, info } = await image.clone().resize(Math.max(512, w), Math.max(512, h), { fit: 'inside', withoutEnlargement: true })
+  const { data, info } = await image.clone().resize(Math.max(512, w), Math.max(512, h), { fit: 'inside', withoutEnlargement: true })
     .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   let clear = 0;
   for (let p = 3; p < data.length; p += 4) if (data[p]! < 9) clear++;
-  if (clear >= data.length / 4 * 0.005) {
+  const hasTransparency = clear >= data.length / 4 * 0.005;
+  if (hasTransparency) {
     if (edgeIsCutOff(data, info)) return 'cutOff';
-    // The larger preview is only an inspection for genuine alpha; keep its existing slot fit.
-    if (info.width > w || info.height > h || (info.width < w && info.height < h)) {
-      ({ data, info } = await image.resize(w, h, { fit: 'inside' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true }));
-    }
   } else {
     const keyed = removeGround(data, info, clearHoles);
     if (keyed === 'cutOff') return keyed;
@@ -232,7 +230,23 @@ export async function fitCutout(image: Sharp, { w, h }: Size, { mascot, counter,
   const margin = Math.round(Math.min(w, h) * (counter ? 0.075 : 0.045));
   const height = h - 2 * margin;
   const width = w - 2 * margin;
-  const trimmed = sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).extract(bounds);
+  // Project the preview bounds outward onto the original. Shrinking the full canvas first
+  // would throw away the subject's detail, especially with the wide margins of a retry.
+  let trimmed: Sharp;
+  if (hasTransparency) {
+    const scaleX = source.width / info.width, scaleY = source.height / info.height;
+    const left = Math.floor(bounds.left * scaleX), top = Math.floor(bounds.top * scaleY);
+    const width = Math.min(source.width, Math.ceil((bounds.left + bounds.width) * scaleX)) - left;
+    const height = Math.min(source.height, Math.ceil((bounds.top + bounds.height) * scaleY)) - top;
+    // Preview resampling can extend the bounds by a few pixels. Refine using only
+    // the original alpha plane, so the fitted art still reaches the same baseline.
+    const mask = await image.clone().extract({ left, top, width, height }).extractChannel('alpha').raw().toBuffer();
+    const exact = subjectBounds(mask, { width, height }, true);
+    if (!exact) return undefined;
+    trimmed = image.ensureAlpha().extract({ ...exact, left: left + exact.left, top: top + exact.top });
+  } else {
+    trimmed = sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).extract(bounds);
+  }
   // Hold the baseline for every pose. Preserve proportions if a very wide pose cannot fill the height.
   const { data: sprite, info: fitted } = await trimmed.resize(width, height, { fit: 'inside' }).raw().toBuffer({ resolveWithObject: true });
   const left = Math.floor((w - fitted.width) / 2);
@@ -288,8 +302,8 @@ function quietWrap(data: Buffer, { w, h }: Size, vertical: boolean) {
 /** Give lossy WebP calmer neighbourhoods on both sides without changing the interior. */
 export async function softenTileWrap(image: Sharp, size: Size) {
   const pixels = await image.clone().raw().toBuffer();
-  feather(pixels, size, 24, false, 8);
-  feather(pixels, size, 24, true, 8);
+  feather(pixels, size, 8, false, 4);
+  feather(pixels, size, 8, true, 4);
   return sharp(pixels, { raw: { width: size.w, height: size.h, channels: 3 } });
 }
 
@@ -336,19 +350,7 @@ export async function makeTile(fitted: Sharp, size: Size, texture: boolean): Pro
 
 /** Check the decoded tile: WebP may quantize the two sides of a join differently. */
 export async function seamsMatch(bytes: Buffer, { w, h }: Size): Promise<boolean> {
-  const pixels = await sharp(bytes).removeAlpha().raw().toBuffer();
-  let total = 0;
-  const check = (a: number, b: number) => {
-    for (let c = 0; c < 3; c++) {
-      const d = Math.abs(pixels[a * 3 + c]! - pixels[b * 3 + c]!);
-      total += d;
-      if (d > 12) return false;
-    }
-    return true;
-  };
-  for (let x = 0; x < w; x++) if (!check(x, (h - 1) * w + x)) return false;
-  for (let y = 0; y < h; y++) if (!check(y * w, y * w + w - 1)) return false;
-  return total / ((w + h) * 3) <= 3;
+  return tileEdgesMatch(await sharp(bytes).toColourspace('srgb').ensureAlpha().raw().toBuffer(), w, h);
 }
 
 export async function makeBand(image: Sharp, { width, height }: Dimensions, { w, h }: Size): Promise<Sharp> {

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { z } from 'zod';
 import * as B from '../../../shared/contracts/themeBuilds.ts';
+import { isPictureSlot, SLOTS } from '../../../shared/themePackage/slots.ts';
 import { readLookTab, writeLookTab } from '../../lib/lookTab.ts';
 import { buildError } from './buildError.ts';
 import { useI18n } from '../../lib/i18n.tsx';
@@ -18,6 +19,13 @@ export type PictureStepsData = {
 };
 
 const IDLE = 'mascot.idle';
+function failureMessage(picture: Picture, teacher: boolean) {
+  const { id, failure } = picture;
+  if (!failure || failure === 'uncertain') return null;
+  if (teacher) return `themeDesign.failure.${failure}` as const;
+  if (failure === 'unusable' && isPictureSlot(id) && SLOTS[id].kind !== 'cutout') return 'themes.build.failure.unusableFull';
+  return `themes.build.failure.${failure}` as const;
+}
 export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, refresh, stop, preview, manualSend, canEdit = true, notePending = false, lookPending = false, editorOpen = false, pictureBusy = false }: {
   data: PictureStepsData; teacher?: boolean; canEdit?: boolean;
   pictureUrl: (picture: string, sha: string) => string;
@@ -118,10 +126,16 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
       {data.working ? <><p role="status">{t('themeDesign.pictureWork')}</p>
         {mascotDone && review === 'making' && progressNote ? <p>{progressNote}</p> : null}
       </> : null}
-      {failures.length ? <ul>{failures.map((p) => <li key={p.id}>
-        <strong>{pictureLabel(t, p.id)}</strong>{p.failure && p.failure !== 'uncertain' ? `: ${t(teacher ? `themeDesign.failure.${p.failure}` : `themes.build.failure.${p.failure}`)}` : null}
-        {teacher && p.repeatedRefusal && canEdit ? <p>{t('themeDesign.repeatedRefusal')}</p> : null}
-      </li>)}</ul> : null}
+      {failures.length ? <ul>{failures.map((p) => {
+        const failure = failureMessage(p, teacher);
+        const words = B.pictureTakesExtraWords(p.id);
+        const advice = teacher ? words ? 'themeDesign.repeatedRefusal' : 'themeDesign.repeatedTextureRefusal'
+          : words ? 'themes.build.repeatedRefusal' : 'themes.build.repeatedTextureRefusal';
+        return <li key={p.id}>
+          <strong>{pictureLabel(t, p.id)}</strong>{failure ? `: ${t(failure)}` : null}
+          {p.repeatedRefusal && canEdit ? <p>{t(advice)}{!teacher ? <> {t('themeDesign.adminRefusalChoices')}</> : null}</p> : null}
+        </li>;
+      })}</ul> : null}
       {uncertain.length ? <p role="status">{t('assistantChat.flow.uncertain', { pictures: uncertain.join(', ') })}</p> : null}
     </> : null}
     {(notePending || lookPending) && !settled && (showAction || completed) ? <p role="status">
@@ -132,7 +146,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
       <PictureAllowance left={data.left} />
       {!data.maker || block ? <p role="status"><PictureBlock reason={!data.maker ? 'pictures' : block!} teacher={teacher} /></p> : null}
       {mascotDone && review === 'making' && progressNote ? <p>{progressNote}</p> : null}
-      {teacher && quotes.some((p) => p.prompt) ? <details className="cc-theme-build-prompt">
+      {quotes.some((p) => p.prompt) ? <details className="cc-theme-build-prompt">
         <summary>{t('themes.build.prompt')}</summary>
         <ul className="cc-stack">{quotes.map((p) => <li key={p.id}>
           <strong>{pictureLabel(t, p.id)}</strong><pre>{p.prompt ?? t('themes.build.promptMissing')}</pre>
@@ -143,7 +157,7 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
           mascotDone ? action.length === 1 ? 'themeDesign.buyOtherOne' : 'themeDesign.buyOther' : 'themeDesign.buyMascot', { count: action.length })}
       </Button>
       {mascot?.sha && mascot.choice === 'own' ? <div className="cc-stack">
-        {teacher && mascot.prompt ? <details className="cc-theme-build-prompt">
+        {mascot.prompt ? <details className="cc-theme-build-prompt">
           <summary>{t('themes.build.pictureAction', { action: t('themes.build.prompt'), picture: pictureLabel(t, IDLE) })}</summary>
           <pre>{mascot.prompt}</pre>
         </details> : null}

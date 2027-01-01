@@ -73,7 +73,8 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
   const saved = build.pictures.find((p) => p.id === picture);
   const stored = saved?.note ?? '';
   const note = edit?.note ?? stored;
-  const dirty = Boolean(edit && note.trim() !== stored);
+  const takesWords = B.pictureTakesExtraWords(picture);
+  const dirty = takesWords && Boolean(edit && note.trim() !== stored);
   const conflict = Boolean(dirty && edit?.was !== stored);
   const needed = remakeNeeds(build, picture);
   const limit = B.pictureLimitBlock(build.left, needed);
@@ -125,11 +126,11 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
       <Select label={t('themeDesign.editPictures')} value={picture}
         items={B.paidThemePictures(build.look).map((id) => ({ id, label: pictureLabel(t, id) }))}
         onChange={(id) => { if (!locked.current) { setPicture(id); setMessage(''); } }} />
-      <TextArea label={t('themeDesign.pictureNote')} description={t('themeDesign.noNames')} value={note} isReadOnly={unavailable} onChange={(value) => {
+      {takesWords ? <TextArea label={t('themeDesign.pictureNote')} description={t('themeDesign.noNames')} value={note} isReadOnly={unavailable} onChange={(value) => {
         setEdits((current) => ({ ...current, [picture]: { note: value, was: edit?.was ?? stored } }));
-      }} maxLength={B.BUILD_TEXT_LIMITS.note} rows={2} />
+      }} maxLength={B.BUILD_TEXT_LIMITS.note} rows={2} /> : null}
       <div className="cc-row">
-        <Button isDisabled={unavailable || !dirty} onPress={() => void change('note')}>{t('common.save')}</Button>
+        {takesWords ? <Button isDisabled={unavailable || !dirty} onPress={() => void change('note')}>{t('common.save')}</Button> : null}
         {dirty ? <Button isDisabled={busy} onPress={() => { clearEdit(picture); setMessage(''); }}>
           {t('themeDesign.discardWords')}
         </Button> : null}

@@ -113,9 +113,26 @@ function motifWords(setting: string) {
   return setting.split(/(?<=[.!?])\s+/u).filter((sentence) => !layoutOnly.test(sentence.trim())).join(' ').trim() || setting;
 }
 
+// The supplied fields can also contain “Palette:”. Require the fixed text after the app’s palette.
+const promptPalette = /\bPalette: #[0-9a-f]{6}(?:, #[0-9a-f]{6})*\.(?: Use #[0-9a-f]{6} as the flat ground colour\.)?(?= (?:Extra art direction:|Use the setting only as inspiration|Draw it much smaller this time:|Use real transparency|No text, letters))/giu;
+
+function beforeExtraWords(prompt: string, palette: RegExpExecArray) {
+  return prompt.startsWith(' Extra art direction:', palette.index + palette[0].length);
+}
+
+export function picturePalette(prompt: string) {
+  const matches = [...prompt.matchAll(promptPalette)];
+  // In prompts with a trailing note, don't read a second palette inside that note.
+  return (matches.findLast((m) => beforeExtraWords(prompt, m)) ?? matches.at(-1))?.[0];
+}
+
 export function isWingedRequest(prompt: string) {
-  // Check the fixed opening, never a marker quoted in somebody’s extra words.
-  return prompt.startsWith(`${intro} ${WINGED_AMBIENT_DIRECTION} `);
+  const opening = `${intro} ${WINGED_AMBIENT_DIRECTION} `;
+  if (!prompt.startsWith(opening)) return false;
+  // New requests only use this opening when there is no note.
+  if (prompt.startsWith(smallObject, opening.length)) return true;
+  // The old composer added a note right after the palette but still requested wings.
+  return ![...prompt.matchAll(promptPalette)].some((m) => beforeExtraWords(prompt, m));
 }
 
 /** Provider options are determined by the quoted prompt, not by later edits to the note. */
@@ -229,11 +246,16 @@ async function encode(slot: PictureSlot, image: Sharp): Promise<Buffer> {
   // Leave headroom for the stored encoder and for the sets: even the slot ceilings together
   // are below the critical, student home and whole-theme budgets.
   const target = Math.floor(spec.maxBytes * 0.8);
-  for (const prep of tile ? ['original', 'soft', 'wrap'] : ['original', 'soft']) {
-    const prepared = prep === 'original' ? image : prep === 'soft' ? image.clone().blur(0.8)
-      : await softenTileWrap(image.clone().blur(0.8), spec.size);
+  // Try narrow edge repair and modest blur before reducing the whole design's resolution.
+  // Broad cross-fades can leave a second copy of a motif at the wrap.
+  let repairedWrap: Sharp | undefined;
+  for (const blur of tile ? [0, 0.8, 1.2] : [0, 0.8]) {
+    const softened = blur ? image.clone().blur(blur) : image;
+    if (tile && blur === 1.2) repairedWrap = await softenTileWrap(softened, spec.size);
+    const prepared = repairedWrap ?? softened;
     let best: Buffer | undefined;
-    for (const q of tile ? [null, 98, 92, 82, 70, 55] : [88, 80, 72, 62, 52, 42]) {
+    const qualities = !tile ? [88, 80, 72, 62, 52, 42] : blur <= 0.8 ? [null, 98, 92, 82, 70, 55] : [92, 82, 70, 55];
+    for (const q of qualities) {
       // Lossless tiles retain subtle grain and exact seams when their weight permits it.
       const bytes = await prepared.clone().webp(q === null
         ? { lossless: true }
@@ -251,17 +273,24 @@ async function encode(slot: PictureSlot, image: Sharp): Promise<Buffer> {
     }
     if (best) return best;
   }
-  if (tile) {
-    for (const detail of [192, 96, 48, 32]) {
-      const prepared = await simplifyTile(image, spec.size, detail);
+  if (tile && repairedWrap) {
+    const checkedLossless = async (prepared: Sharp) => {
       const bytes = await prepared.webp({ lossless: true }).toBuffer();
-      if (bytes.length > spec.maxBytes || !(await seamsMatch(bytes, spec.size))) continue;
-      try {
-        await encodeThemePicture(slot, bytes, tile);
-        return bytes;
-      } catch (error) {
-        if (!(error instanceof ThemePictureFault && error.reason === 'pictureBytes')) throw error;
-      }
+      if (bytes.length > spec.maxBytes || !(await seamsMatch(bytes, spec.size))) return undefined;
+      await encodeThemePicture(slot, bytes, true);
+      return bytes;
+    };
+    // Lossy colour changes can still reopen a join. Limit the number of colours
+    // before limiting the number of pixels, so dense repeats keep their shapes.
+    const { data, info } = await repairedWrap.raw().toBuffer({ resolveWithObject: true });
+    for (const step of [8, 16, 24]) {
+      const colours = data.map((channel) => Math.min(255, Math.round(channel / step) * step));
+      const bytes = await checkedLossless(sharp(colours, { raw: { width: info.width, height: info.height, channels: 3 } }));
+      if (bytes) return bytes;
+    }
+    for (const detail of [192, 96, 48, 32]) {
+      const bytes = await checkedLossless(await simplifyTile(image, spec.size, detail));
+      if (bytes) return bytes;
     }
   }
   throw new UnusablePicture('Picture does not fit the slot’s byte or seam limits');
@@ -286,7 +315,7 @@ export function finishPicture(picture: string, source: Buffer): Promise<Buffer> 
     const minimum = buildPictureMinimum(slot);
     if (width < minimum.w || height < minimum.h) throw new PictureInputFault('BUILD_PICTURE_SIZE');
     if (kind === 'cutout') {
-      const cutout = await fitCutout(image, size, {
+      const cutout = await fitCutout(image, { width, height }, size, {
         mascot: slot.startsWith('mascot.'), counter: slot.startsWith('counter.'), clearHoles: slot === 'counter.empty',
       });
       if (cutout === 'cutOff') throw new CutOffPicture('The subject or a painted background reaches the source picture edge');

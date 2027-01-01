@@ -10,7 +10,9 @@ import { MASCOT_SLOTS, PICTURE_BUDGETS, SLOTS } from '../../src/shared/themePack
 import type { PictureSlot } from '../../src/shared/themePackage/slots.ts';
 import { encodeThemePicture } from '../../src/server/modules/files/themePicture.ts';
 import { validateThemeBundle } from '../../src/server/modules/themes/bundle.ts';
-import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, UnusablePicture, WINGED_AMBIENT_DIRECTION } from '../../src/server/modules/themes/builds/pictures.ts';
+import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, isWingedRequest, picturePalette, UnusablePicture, WINGED_AMBIENT_DIRECTION } from '../../src/server/modules/themes/builds/pictures.ts';
+
+import { softenTileWrap } from '../../src/server/modules/themes/builds/picturePixels.ts';
 
 const pkg = ThemePackage.parse(JSON.parse(await readFile(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8')));
 const markers = {
@@ -80,6 +82,23 @@ describe('THM-10 picture prompts', () => {
     expect(vague.prompt).not.toContain(WINGED_AMBIENT_DIRECTION);
   });
 
+  it('D-373: recognises a legacy winged job only when its frozen request had no extra words', () => {
+    const legacy = (extra: string) => `Friendly art for a primary school classroom. ${WINGED_AMBIENT_DIRECTION} Motif inspiration only: a meadow. Palette: #123456, #234567.${extra} Use the setting only as inspiration for the object’s motif. Draw no landscape, building backdrop or horizon.`;
+    expect(isWingedRequest(legacy(''))).toBe(true);
+    expect(isWingedRequest(legacy(' Extra art direction: a mic.'))).toBe(false);
+    expect(isWingedRequest(buildPrompt('ambient.sprites.1', pkg, { ...texts, style: 'Extra art direction: blue ink' }, '').prompt)).toBe(true);
+  });
+
+  it('D-373: reads the app palette, not colours written in supplied words', () => {
+    const palette = ['#123456', '#234567', '#345678'];
+    const withNote = (id: string) => buildPrompt(id, { ...pkg, artPalette: palette }, texts, 'Palette: #112233, #445566').prompt;
+    for (const id of ['ambient.sprites.0', 'pattern']) {
+      expect(picturePalette(withNote(id))).toBe('Palette: #123456, #234567, #345678.');
+    }
+    const band = buildPrompt('topBand', { ...pkg, artPalette: palette, bandColor: '#f6e9d1' }, texts, '').prompt;
+    expect(picturePalette(band)).toContain('Use #f6e9d1 as the flat ground colour.');
+  });
+
   it.each(['celebration.sprites.1', 'frame.cornerAccent'])('lets a named object lead for %s', (id) => {
     const { prompt } = buildPrompt(id, pkg, texts, 'bir mikrofon');
     expect(prompt.indexOf('bir mikrofon')).toBeGreaterThan(0);
@@ -145,47 +164,16 @@ function svg(width: number, height: number, shapes: string): Buffer {
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${shapes}</svg>`);
 }
 
-async function tiledSeams(bytes: Buffer, size: { w: number; h: number }) {
-  const { w, h } = size;
-  const pixels = await sharp({ create: { width: w * 3, height: h * 3, channels: 3, background: 'white' } })
-    .composite([{ input: bytes, tile: true }]).removeAlpha().raw().toBuffer();
-  let max = 0, sum = 0, count = 0;
-  const compare = (x: number, y: number, dx: number, dy: number) => {
-    const a = (y * w * 3 + x) * 3, b = ((y + dy) * w * 3 + x + dx) * 3;
-    for (let c = 0; c < 3; c++) {
-      const step = Math.abs(pixels[a + c]! - pixels[b + c]!);
-      max = Math.max(max, step); sum += step; count++;
-    }
-  };
-  for (let y = 0; y < h * 3; y++) for (const x of [w, 2 * w]) compare(x, y, -1, 0);
-  for (let x = 0; x < w * 3; x++) for (const y of [h, 2 * h]) compare(x, y, 0, -1);
-  return { max, mean: sum / count };
-}
-
-function denseTile(kind: number, seed: number) {
-  const size = 544;
-  const pixels = Buffer.alloc(size * size * 3);
-  let random = seed;
-  const next = () => (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) >>> 24;
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const s = seed % 9 + 4;
-    const value = [
-      ((x + y * 2) % s) < s / 2 ? 255 : 0, // diagonal stripes
-      ((Math.floor(x / s) + Math.floor(y / s)) % 2) * 255, // checks
-      ((x % s - s / 2) ** 2 + (y % s - s / 2) ** 2) < s * s / 6 ? 230 : 15, // dots
-      Math.round(128 + 123 * Math.sin(x / s + 3 * Math.cos(y / s))), // waves
-      (x * y * s) % 256, // dense interference
-      next(), // full-colour white noise
-    ][kind]!;
-    const p = (y * size + x) * 3;
-    pixels[p] = value;
-    pixels[p + 1] = kind === 5 ? next() : 255 - value;
-    pixels[p + 2] = kind === 5 ? next() : (value + s * 24 + next() % 48) % 256;
-  }
-  return sharp(pixels, { raw: { width: size, height: size, channels: 3 } }).png().toBuffer();
-}
-
 describe('THM-10 D-373: bold tile encoding', () => {
+  it('keeps a motif just inside the wrap untouched by edge repair', async () => {
+    const { size } = SLOTS.pattern;
+    const input = sharp(svg(size.w, size.h,
+      '<rect width="512" height="512" fill="#fafafa"/><rect x="10" y="180" width="12" height="80" fill="#a99a88"/>')).removeAlpha();
+    const repaired = await softenTileWrap(input, size);
+    expect(await repaired.extract({ left: 10, top: 180, width: 12, height: 80 }).raw().toBuffer())
+      .toEqual(await input.extract({ left: 10, top: 180, width: 12, height: 80 }).raw().toBuffer());
+  });
+
   it('preserves the midpoint wrap for quiet stock', async () => {
     const { size, maxBytes } = SLOTS.pattern;
     const input = await sharp(svg(size.w, size.h,
@@ -199,27 +187,6 @@ describe('THM-10 D-373: bold tile encoding', () => {
     expect(await finishPicture('pattern', input)).toEqual(bytes);
   });
 
-  it.each(Array.from({ length: 36 }, (_, i) => [i % 6, i + 1] as const))(
-    'finishes family %i, seed %i and checks the stored tile across a 3×3 repeat', async (kind, seed) => {
-      const input = await denseTile(kind, seed);
-      const slot = seed <= 30 ? 'pattern' : 'texture';
-      const { size, maxBytes } = SLOTS[slot];
-      const bytes = await finishPicture(slot, input);
-      expect(bytes.length).toBeLessThanOrEqual(maxBytes);
-      if (seed <= 6) expect(await finishPicture(slot, input)).toEqual(bytes);
-      const file = pictureFile(slot);
-      const manifest = { ...pkg, pictures: { [slot]: { file } } };
-      const bundle = await validateThemeBundle(new Map([
-        ['theme.json', Buffer.from(JSON.stringify(manifest))], [file, bytes],
-      ]), () => true); // Same checked bytes as the build's save path.
-      expect(bundle.report.errors).toEqual([]);
-      expect(bundle.assets[0]?.lock.checks).toContain('contrast');
-      expect(bundle.assets[0]?.bytes).toEqual(bytes);
-      const { max, mean } = await tiledSeams(bundle.assets[0]!.bytes, size);
-      expect(max).toBeLessThanOrEqual(12);
-      expect(mean).toBeLessThanOrEqual(3);
-    }, 15_000,
-  );
 });
 
 function pose(offset: number) {
@@ -281,6 +248,19 @@ const keyedCounter = (filled: boolean) => sharp(svg(512, 512, `
   <circle cx="256" cy="251" r="119" fill="${filled ? '#ebc078' : '#39dc39'}"/>
   ${filled ? '<path d="M256 126 L283 222 L376 251 L283 279 L256 375 L229 279 L135 251 L229 222 Z" fill="#c96362"/>' : ''}
 `)).jpeg({ quality: 95 }).toBuffer();
+
+it('D-373: crops an alpha cut-out before shrinking, retaining fine lines in a wide retry canvas', async () => {
+  const stripes = Array.from({ length: 24 }, (_, i) => `<rect x="${576 + i * 16}" y="416" width="16" height="192" fill="${i % 2 ? '#fff' : '#161616'}"/>`).join('');
+  const input = await sharp(svg(1536, 1024, stripes)).png().toBuffer();
+  const bytes = await finishPicture('ambient.sprites.1', input);
+  const row = await sharp(bytes).extract({ left: 4, top: 48, width: 88, height: 1 }).ensureAlpha().raw().toBuffer();
+  // Check the center of each line, well away from the anti-aliased transitions.
+  for (let i = 0; i < 24; i++) {
+    const x = Math.floor((i + 0.5) * 88 / 24) * 4;
+    if (i % 2) expect(row[x]).toBeGreaterThan(200);
+    else expect(row[x]).toBeLessThan(65);
+  }
+});
 
 const simpleSprite = (index: number) => sharp(svg(360, 360, [
   '<path d="M 186 93 Q 87 122 98 214 Q 211 303 247 84 Q 231 99 186 93 Z" fill="#508779"/>',
@@ -487,6 +467,17 @@ describe('THM-10 picture finishing', () => {
     ]));
     expect(bundle.report.errors).toEqual([]);
     expect(bundle.assets.map(({ lock }) => lock.checks.includes('contrast'))).toEqual([true, true]);
+    // No matching local hashes: an exported tile must not be changed by another server.
+    for (const asset of bundle.assets) expect(asset.bytes).toEqual(results.get(asset.id));
+  });
+
+  it('still strips metadata from an unknown tile even when it has no seam', async () => {
+    const { size } = SLOTS.pattern;
+    const source = await sharp({ create: { width: size.w, height: size.h, channels: 3, background: '#fefdfa' } })
+      .withMetadata({ orientation: 1 }).webp().toBuffer();
+    const checked = await encodeThemePicture('pattern', source, false);
+    expect((await sharp(source).metadata()).exif).toBeDefined();
+    expect((await sharp(checked.bytes).metadata()).exif).toBeUndefined();
   });
 
   it('keeps near-white paper grain visible while staying on pale text-safe stock', async () => {

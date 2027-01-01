@@ -27,7 +27,7 @@ import { hashThemeAsset } from '../../files/themePicture.ts';
 import { assetBytes, assetHashes, hasStoredThemePicture, revisionAssets } from '../assets.ts';
 import { validateThemeBundle, type InspectedAsset } from '../bundle.ts';
 import { currentThemeRevision, discardReturnedProposal, getTheme, isStored, proposalReview, saveBundleDraft, validOrThrow } from '../service.ts';
-import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, PictureInputFault, refusedThumbnail, UnusablePicture, isWingedRequest, pictureRequest } from './pictures.ts';
+import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, PictureInputFault, refusedThumbnail, UnusablePicture, isWingedRequest, picturePalette, pictureRequest } from './pictures.ts';
 import { promptGuard } from './privacy.ts';
 import { pictureExists, readWorkPicture, removeBuildDir, removeOrphanPictures, removePicture, storedPicture, workDirs, writePicture } from './storage.ts';
 
@@ -394,10 +394,8 @@ export function buildLook(ctx: RequestContext, { id }: { id: string }): z.infer<
     const job = lastReady.get(slot);
     if (!picture?.sha || !pictures.get(id)?.sha || picture.origin !== 'generated' || !job?.prompt || job.seq <= picture.uploadedAfterSeq) return false;
     if (id === STRIP && pictures.get(id)?.origin !== 'derived') return false;
-    // Prompts are frozen as single lines; match the palette and optional band ground, not their prose.
-    const palettePart = /\bPalette: #[0-9a-f]{6}(?:, #[0-9a-f]{6})*\.(?: Use #[0-9a-f]{6} as the flat ground colour\.)?/iu;
-    const previous = palettePart.exec(job.prompt)?.[0];
-    return previous !== undefined && previous !== palettePart.exec(buildPrompt(slot, pkg, row.textsJson, '', { reference: false }).prompt)?.[0];
+    const previous = picturePalette(job.prompt);
+    return previous !== undefined && previous !== picturePalette(buildPrompt(slot, pkg, row.textsJson, '', { reference: false }).prompt);
   });
   const darkSwitchCancelsTexture = pkg.scheme !== 'dark' && !!ctx.db.select({ seq: themeBuildJobs.seq }).from(themeBuildJobs)
     .where(and(eq(themeBuildJobs.buildId, id), eq(themeBuildJobs.picture, 'texture'), eq(themeBuildJobs.state, 'queued'))).get();

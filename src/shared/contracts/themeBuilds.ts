@@ -23,6 +23,7 @@ export const BUILD_PICTURES: readonly string[] = PICTURE_SLOTS.flatMap((slot) =>
 );
 /** Cut from the scene by the app, never asked from the provider. */
 export const DERIVED_PICTURES: readonly string[] = ['scene.strip'];
+export const pictureTakesExtraWords = (id: string) => id !== 'texture' && !DERIVED_PICTURES.includes(id);
 export const BuildPictureId = z.string().max(64).refine((id) => BUILD_PICTURES.includes(id), 'Unknown picture');
 
 /** The saved slot a resumed build started from. */
@@ -249,7 +250,7 @@ export const saveThemeBuild = endpoint({
 });
 export const deleteThemeBuild = endpoint({ method: 'DELETE', path: '/api/admin/theme-builds/:id', access: 'admin', input: Id, output: z.object({ ok: z.literal(true) }) });
 
-/** Teachers get a positive list, never a raw build, package, prompt or model record. */
+/** Teachers get a positive list, including the quoted picture request, never a raw build, package or model record. */
 export const TeacherBuildSummary = ThemeBuildSummary.pick({
   id: true, name: true, version: true, ready: true, working: true, total: true, createdAt: true, updatedAt: true,
 }).extend({
