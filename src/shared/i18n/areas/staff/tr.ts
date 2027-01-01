@@ -776,7 +776,7 @@ export const tr = {
   'themeDesign.failure.cutOff': "Çizim kenara taştı ya da kenardaki arka plan temizlenemedi. Deneme resim hakkınızdan düştü.",
   'themeDesign.repeatedRefusal': "Bu resim birden fazla kez kabul edilmedi. Her deneme resim hakkınızdan düşer. Resimleri değiştir bölümünde ek açıklamayı değiştirebilir veya Bu resmi kullanma seçeneğini seçebilirsiniz. Bunlar için ücret alınmaz.",
   'themeDesign.repeatedTextureRefusal': "Bu resim birden fazla kez kabul edilmedi. Her deneme resim hakkınızdan düşer. Resimleri değiştir bölümünde Bu resmi kullanma seçeneğini ücretsiz seçebilirsiniz.",
-  'themeCopy.repeatedRefusal': "Bu resim birden fazla kez kabul edilmedi. Her deneme resim hakkınızdan düşer. Resimleri değiştir bölümünde ek tarifi değiştirebilir, Hazır temanın resmi veya Bu resmi kullanma seçeneğini seçebilirsiniz. Bunlar için ücret alınmaz.",
+  'themeCopy.repeatedRefusal': "Bu resim birden fazla kez kabul edilmedi. Her deneme resim hakkınızdan düşer. Resimleri değiştir bölümünde ek açıklamayı değiştirebilir, Hazır temanın resmi veya Bu resmi kullanma seçeneğini seçebilirsiniz. Bunlar için ücret alınmaz.",
   'themeCopy.repeatedTextureRefusal': "Bu resim birden fazla kez kabul edilmedi. Her deneme resim hakkınızdan düşer. Resimleri değiştir bölümünde Hazır temanın resmi veya Bu resmi kullanma seçeneğini ücretsiz seçebilirsiniz.",
   'themeDesign.adminRefusalChoices': "Bu seçenekleri Resimleri değiştir bölümünde bulabilirsiniz.",
   'themeDesign.failure.keyRejected': "Yöneticinizden resim ayarlarını kontrol etmesini isteyin.",
