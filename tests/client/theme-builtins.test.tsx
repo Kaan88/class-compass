@@ -38,6 +38,23 @@ describe('built-in themes (S17b, S57)', () => {
     for (const e of SOUND_EVENTS) for (const n of def.sounds![e]) expect(n.voice, e).toBe(n.type === 'noise' ? undefined : 'marimba');
   });
 
+  it('Arena bells are higher and quicker than Pop Stage and every cue stays within its limits (D-374, THM-3)', () => {
+    const { soundParams, sounds } = THEMES.arena;
+    const popStage = THEMES.popstage.sounds!;
+    expect(soundParams).toMatchObject({ style: 'bells', root: 784, scale: 'major', gain: 0.11, tempo: 1.4 });
+    expect(sounds!.tap[0]!.freq / popStage.tap[0]!.freq).toBeGreaterThanOrEqual(1.3);
+    expect(sounds!.lessonStart[1]!.at).toBeLessThanOrEqual(popStage.lessonStart[1]!.at * 0.82);
+    expect(soundPackProblems(sounds!)).toEqual([]);
+    for (const event of SOUND_EVENTS) {
+      expect(sounds![event].length, event).toBeGreaterThan(0);
+      for (const [i, note] of sounds![event].entries()) {
+        expect(note.voice, event).toBe(note.type === 'noise' ? undefined : 'bells');
+        // At least 18% shorter, with room for rounding to whole milliseconds.
+        expect(note.dur, event).toBeLessThanOrEqual(popStage[event][i]!.dur * 0.82);
+      }
+    }
+  });
+
   it('the generated example packages carry the level, outline, sets and sounds, and stay valid', () => {
     for (const [key, def] of Object.entries(THEMES)) {
       const pkg = example(key);

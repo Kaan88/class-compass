@@ -684,3 +684,53 @@ test('picture themes draw what their acceptance data says (S56a, D-320, THM-7)',
     await adminCtx.close();
   }
 });
+
+test('Arena keeps its court lines clear of Class Points and the timer bumper (D-374, THM-7)', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const adminCtx = await browser.newContext();
+  const teacherCtx = await browser.newContext();
+  try {
+    const admin = await adminCtx.newPage();
+    const teacher = await teacherCtx.newPage();
+    await login(admin, 'admin');
+    await login(teacher, 'english');
+    await ensurePin(teacher);
+    const lesson = ((await api(teacher, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[])
+      .find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
+    const modulesPath = `/api/teacher/contexts/${lesson.id}/modules`;
+    const points = ((await api(teacher, 'GET', modulesPath)).body.modules as
+      Array<{ module: string; enabled: boolean; config: unknown }>).find((m) => m.module === 'classPoints')!;
+    const themePath = `/api/admin/classes/${lesson.classId}`;
+    try {
+      await endActiveLessons(teacher);
+      expect((await api(admin, 'PATCH', themePath, { theme: 'arena' })).status).toBe(200);
+      expect((await api(teacher, 'PUT', `${modulesPath}/classPoints`, { enabled: true, config: points.config })).status).toBe(200);
+      const started = await api(teacher, 'POST', '/api/commands', {
+        commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: lesson.id, payload: { contextId: lesson.id, othersPresent: true, attendance: [] } }],
+      });
+      expect(started.body.results[0].ok).toBe(true);
+      const { ctx, page } = await display(browser, SIZES[0], true);
+      try {
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'arena');
+        const box = (key: string) => page.locator(`.cc-lesson-box[data-box="${key}"]`);
+        await expect(box('routine').locator('.cc-outline__trim')).toBeVisible();
+        await expect(box('core.timer').locator('.cc-outline__accent')).toBeVisible();
+        for (const width of [1536, 700, 820, 1024]) {
+          await page.setViewportSize({ width, height: 900 });
+          for (const key of ['classPointsBoard', 'counters']) {
+            await expect(box(key).locator('.cc-outline'), `${width}px: ${key} has a frame`).toBeVisible();
+            await expect(box(key).locator('.cc-outline__trim'), `${width}px: ${key} has no trim`).toHaveCount(0);
+          }
+        }
+      } finally {
+        await ctx.close();
+      }
+    } finally {
+      await endActiveLessons(teacher).catch(() => undefined);
+      await api(teacher, 'PUT', `${modulesPath}/classPoints`, { enabled: points.enabled, config: points.config });
+      await api(admin, 'PATCH', themePath, { theme: lesson.theme });
+    }
+  } finally {
+    await Promise.all([adminCtx.close(), teacherCtx.close()]);
+  }
+});

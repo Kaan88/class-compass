@@ -28,7 +28,7 @@ version 2 picture bundle with its own pictures (D-342).
 | `explorer` (default) | Explorer | Compy, a compass | torn paper edge, stitched line | `marimba` |
 | `deepsea` | Deep Sea | Deniz, a turtle | wavy edge, plain line | `chimes` |
 | `football` | Football Day | Bramble, a hedgehog | slightly wavy edge, stitched line | `marimba` |
-| `arena` | Arena | Tavi, a runner | straight edge, no line | `tones` |
+| `arena` | Arena | Tavi, a runner | straight edge, dashed line on the routine; plain timer with a corner bumper | `bells` |
 | `popstage` | Pop Stage | Luma, a rabbit | straight edge, plain line | `bells` |
 | `strawberry-milk` | Strawberry Milk | Pamuk, a bunny | scalloped edge, candy stripe | `musicBox` |
 
@@ -710,12 +710,12 @@ A theme has one cue for each event. Without an override it is made from the para
 | `tempo` | 0.5–2 | 0.85–2 | Above 1 is snappier. Below 0.85 some cues become too long and need an override |
 
 Every combination inside the safe ranges passes the validator. Outside them it may still pass with overrides for the
-cues it names.
+cues it names. Arena's 784 Hz major pack passes without overrides; the safe range above covers all listed scales.
 
 | Style | Character | Built-in themes |
 |---|---|---|
-| `tones` | the plain `wave` | Arena |
-| `bells` | bright overtones that ring out | Pop Stage |
+| `tones` | the plain `wave` | — |
+| `bells` | bright overtones that ring out | Arena (G major, 784 Hz, tempo 1.4), Pop Stage (D major, 587 Hz, tempo 1.1) |
 | `marimba` | warm wood, quick to fade | Explorer, Football Day |
 | `chimes` | airy, a soft start and a slow shimmer | Deep Sea |
 | `musicBox` | a plucked comb, very quick start | Strawberry Milk |

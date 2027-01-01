@@ -69,7 +69,7 @@ export const shape: ThemeShape = {
 export const avatar: ThemeAvatar = { ...baseAvatar, saturation: 50, lightness: 36 };
 export const icons: ThemeIcons = { ...baseIcons, strokeWidth: 2.4 };
 
-/** Plain straight cards without a trim; the padded bumper bends round the timer's top right corner, where nothing beside it cuts its leg (D-324, D-334). */
+/** Dashed court lines on the routine, clear of the shallow Class Points strip and the timer's bumper beside the counters (D-374). */
 export const outline: ThemeOutline = {
   radius: 16,
   edge: 'straight',
@@ -78,7 +78,7 @@ export const outline: ThemeOutline = {
   border: { weight: 1, token: 'border' },
   shadow: 'soft',
   shadowDialog: 'raised',
-  trim: null,
-  trimOn: [],
+  trim: { preset: 'dashed', token: 'deco-1', weight: 1.5, opacity: 0.35, offset: 6 },
+  trimOn: ['routine'],
   cornerAccent: { boxes: ['core.timer'], dialogs: [], side: 'right', size: 47, dx: 2, dy: 0 },
 };

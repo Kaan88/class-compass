@@ -96,7 +96,7 @@ const UNDER = (spec: SoundSpec) => (spec.some((n) => n.type === 'noise') ? 0.5 :
 /**
  * Under the model for a tap. A plain tone's attack is at most a quarter of the note, so a tap under 70 ms
  * loses some of its peak and the model is an upper bound: 1.4 dB measured at 44 ms (the fast square pack),
- * 0.73 dB at 58 ms (Arena). Styled voices have an attack of a few ms and lose nothing. The limits a class
+ * 0.73 dB at 58 ms. Styled voices have an attack of a few ms and lose nothing. The limits a class
  * hears (−12 to −6 dBFS) are the same for every tap.
  */
 const TAP_UNDER = (spec: SoundSpec) => {

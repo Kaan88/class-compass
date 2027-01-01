@@ -163,11 +163,12 @@
     }
   },
   "sounds": {
-    "root": 523,
-    "wave": "triangle",
+    "root": 784,
+    "wave": "sine",
+    "style": "bells",
     "scale": "major",
     "gain": 0.11,
-    "tempo": 1.2
+    "tempo": 1.4
   },
   "celebration": {
     "colors": [
@@ -203,8 +204,16 @@
     },
     "shadow": "soft",
     "shadowDialog": "raised",
-    "trim": null,
-    "trimOn": [],
+    "trim": {
+      "preset": "dashed",
+      "token": "deco-1",
+      "weight": 1.5,
+      "opacity": 0.35,
+      "offset": 6
+    },
+    "trimOn": [
+      "routine"
+    ],
     "cornerAccent": {
       "boxes": [
         "core.timer"

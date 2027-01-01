@@ -1,6 +1,6 @@
 /**
  * Arena (S57d, D-334; THM-2, THM-7): a banked play court with Tavi the runner. A picture theme at Full: plain
- * straight cards on the bright court, a padded bumper behind the timer's corner, rolling wheels and open
+ * straight cards with dashed court lines, a padded bumper behind the timer's corner, rolling wheels and open
  * sockets as counter pieces, a header band with the court's bend, and a seed, a ball and a gust that cross slowly.
  */
 import { presetMotion } from '../motion.ts';
@@ -34,8 +34,8 @@ export const arenaTheme: ThemeDefinition = {
     celebrate: presetMotion('celebrate', { preset: 'doubleJump', durationMs: 900, easing: 'ease-in-out' }),
     threshold: presetMotion('threshold', { preset: 'slideIn', durationMs: 600, easing: 'ease-out' }),
   },
-  // Quick, bright notes in C major, like a game's score board.
-  ...themeSounds({ root: 523, wave: 'triangle', scale: 'major', gain: 0.11, tempo: 1.2 }),
+  // G-major scoreboard bells: a fourth above Pop Stage and a quicker beat (D-374).
+  ...themeSounds({ root: 784, wave: 'sine', style: 'bells', scale: 'major', gain: 0.11, tempo: 1.4 }),
   celebration: { colors: ['accent', 'deco-1', 'deco-2', 'deco-3'] },
   sets: { achievementFrame: 'star', avatarFamiliesFirst: ['robots', 'space'] },
 };

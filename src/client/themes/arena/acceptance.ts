@@ -1,4 +1,4 @@
-/** Arena: what the Theming 2 brief fixed for it (section 4.1; S57d, D-334), checked against the definition. */
+/** Arena: the Theming 2 brief (section 4.1; D-334), with the court-line trim from D-374. */
 import { SLOTS, type PictureSlot } from '../../../shared/themePackage/slots.ts';
 import type { ThemeAcceptance } from '../acceptance.ts';
 
@@ -15,9 +15,9 @@ export const acceptance: ThemeAcceptance = {
     amp: 0,
     ampSmall: 0,
     radius: 16,
-    trim: 'none',
-    trimStyle: null,
-    trimOn: [],
+    trim: 'dashed',
+    trimStyle: { token: 'deco-1', weight: 1.5, opacity: 0.35, offset: 6 },
+    trimOn: ['routine'],
     border: { weight: 1, token: 'border' },
     // The brief's lesson card has the timer 8 px beside it, which cut the bumper's leg (D-334, 2026-12-26).
     cornerBoxes: ['core.timer'],
