@@ -27,7 +27,7 @@ import { hashThemeAsset } from '../../files/themePicture.ts';
 import { assetBytes, assetHashes, hasStoredThemePicture, revisionAssets } from '../assets.ts';
 import { validateThemeBundle, type InspectedAsset } from '../bundle.ts';
 import { currentThemeRevision, discardReturnedProposal, getTheme, isStored, proposalReview, saveBundleDraft, validOrThrow } from '../service.ts';
-import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, PictureInputFault, refusedThumbnail, UnusablePicture, WINGED_AMBIENT_DIRECTION } from './pictures.ts';
+import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, PictureInputFault, refusedThumbnail, UnusablePicture, isWingedRequest, pictureRequest } from './pictures.ts';
 import { promptGuard } from './privacy.ts';
 import { pictureExists, readWorkPicture, removeBuildDir, removeOrphanPictures, removePicture, storedPicture, workDirs, writePicture } from './storage.ts';
 
@@ -136,15 +136,22 @@ const activeJobs = (db: Db, id: string) => db.select({ picture: themeBuildJobs.p
 function hasAutomaticFlap(ctx: RequestContext, build: Build, id: string, p: { sha: string | null; origin: string | null }, savedSha?: string) {
   if (!p.sha || !id.startsWith('ambient.sprites.')) return false;
   const saved = C.savedPictureRef(build.packageJson.pictures, id);
-  if (saved && 'file' in saved && saved.autoMove === 'flap' && build.savedRevision) {
+  if (p.origin !== 'generated' && saved && 'file' in saved && saved.autoMove === 'flap' && build.savedRevision) {
     const sha = savedSha ?? revisionAssets(ctx.db, build.key, build.savedRevision).find(({ asset }) => asset.slot === id)?.asset.sha256;
     if (p.sha === sha) return true;
   }
-  return id === 'ambient.sprites.1' && p.origin === 'generated' &&
-    ctx.db.select({ prompt: themeBuildJobs.prompt }).from(themeBuildJobs).where(and(
-      eq(themeBuildJobs.buildId, build.id), eq(themeBuildJobs.picture, id), eq(themeBuildJobs.state, 'ready'),
-    )).orderBy(desc(themeBuildJobs.seq)).get()?.prompt?.includes(WINGED_AMBIENT_DIRECTION) === true;
+  if (id !== 'ambient.sprites.1' || p.origin !== 'generated') return false;
+  const prompt = ctx.db.select({ prompt: themeBuildJobs.prompt }).from(themeBuildJobs).where(and(
+    eq(themeBuildJobs.buildId, build.id), eq(themeBuildJobs.picture, id), eq(themeBuildJobs.state, 'ready'),
+  )).orderBy(desc(themeBuildJobs.seq)).get()?.prompt;
+  return !!prompt && isWingedRequest(prompt);
 }
+
+const wasCutOff = (job: Job | undefined, uploadedAfterSeq: number) =>
+  job?.failure === 'cutOff' && job.seq > uploadedAfterSeq;
+const isRefusal = (job: Job | undefined, uploadedAfterSeq: number) =>
+  job !== undefined && job.seq > uploadedAfterSeq &&
+  (job.failure === 'cutOff' || job.failure === 'unusable' || job.failure === 'blocked');
 
 function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.ThemeBuild, 'bandColor'> {
   const { id, packageJson: pkg, textsJson: texts } = row;
@@ -179,11 +186,12 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
     let prompt: string | null = null;
     let withAnchor: C.BuildPicture['withAnchor'];
     if (withPrompts && offered && !C.DERIVED_PICTURES.includes(picture)) {
-      prompt = active?.prompt ?? buildPrompt(picture, pkg, texts, p.note, { reference: reference !== 'missing' }).prompt;
+      const cutOff = wasCutOff(j?.lastPaid, p.uploadedAfterSeq);
+      prompt = active?.prompt ?? buildPrompt(picture, pkg, texts, p.note, { cutOff, reference: reference !== 'missing' }).prompt;
       const anchor = referencePicture(picture);
       if (anchor && (supportsReference || picture === 'counter.filled')) {
         withAnchor = { id: anchor, reference: supportsReference ? 'sent' : 'missing',
-          prompt: buildPrompt(picture, pkg, texts, p.note, { reference: supportsReference }).prompt };
+          prompt: buildPrompt(picture, pkg, texts, p.note, { cutOff, reference: supportsReference }).prompt };
       }
     }
     return {
@@ -191,11 +199,9 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
       sha: exists ? p.sha : null, origin: exists ? p.origin : null,
       ...(exists && p.choice !== 'base' && p.choice !== 'none' && hasAutomaticFlap(ctx, row, picture, p) ? { autoFlap: true as const } : {}),
       failure: state === 'failed' ? j?.job.failure ?? null : null,
-      repeatedRefusal: withPrompts && state === 'failed' && j?.lastPaid === j?.job && j && Boolean(
-        j.previousPaid && j.previousPaid.seq > p.uploadedAfterSeq && j.previousPaid.failure === j.job.failure &&
-        (j.job.failure === 'cutOff' || j.job.failure === 'unusable' || j.job.failure === 'blocked'),
-      ) || undefined,
-      refusedFile: withPrompts && state === 'failed' && pictureExists(ctx.config, id, p.refusedFile) ? p.refusedFile ?? undefined : undefined,
+      repeatedRefusal: state === 'failed' && j?.lastPaid === j?.job &&
+        isRefusal(j?.lastPaid, p.uploadedAfterSeq) && isRefusal(j?.previousPaid, p.uploadedAfterSeq) || undefined,
+      refusedFile: withPrompts && ctx.user?.role === 'admin' && state === 'failed' && pictureExists(ctx.config, id, p.refusedFile) ? p.refusedFile ?? undefined : undefined,
       note: p.note, prompt, reference, referenceKey: referenceKey(quotedReference), withAnchor, attempts: j?.attempts ?? 0,
     };
   });
@@ -265,7 +271,7 @@ export function getTeacherThemeBuild(ctx: RequestContext, { id }: In<typeof C.te
   const row = accessBuild(ctx, id);
   const review = proposalReview(ctx.db, row.key, row.savedRevision);
   const settled = review.state === 'waiting' || review.state === 'published';
-  return C.TeacherBuild.parse({ ...view(ctx, row, false), look: themeLook(row.packageJson), review,
+  return C.TeacherBuild.parse({ ...view(ctx, row, true), look: themeLook(row.packageJson), review,
     ...(settled && row.savedRevision !== null ? { savedOwnMascot: Boolean(assetHashes(ctx.db, row.key, row.savedRevision)['mascot.idle']) } : {}) });
 }
 
@@ -535,12 +541,19 @@ export function queueBuildPictures(ctx: RequestContext, input: In<typeof C.makeB
         ctx.db.insert(themeBuildJobs).values({ ...common, state: 'skipped' }).run();
         continue;
       }
-      const { note } = pictures.get(picture)!;
+      const { note, uploadedAfterSeq } = pictures.get(picture)!;
       guard([note], true);
+      const latestPaid = ctx.db.select().from(themeBuildJobs).where(and(
+        eq(themeBuildJobs.buildId, build.id), eq(themeBuildJobs.picture, picture),
+        eq(themeBuildJobs.refunded, false), sql`${themeBuildJobs.reservedDay} is not null`,
+      )).orderBy(desc(themeBuildJobs.seq)).get();
       const reference = plannedReference(ctx, build.id, picture, pictures, active, supportsReference);
-      const { prompt } = buildPrompt(picture, build.packageJson, build.textsJson, note, { reference: hasReference(reference) });
+      const { prompt, words: composedWords } = buildPrompt(picture, build.packageJson, build.textsJson, note, {
+        reference: hasReference(reference), cutOff: wasCutOff(latestPaid, uploadedAfterSeq),
+      });
+      guard(composedWords);
       const { seq } = ctx.db.insert(themeBuildJobs).values({
-        ...common, ...reference, state: 'queued', prompt, promptWords: [...words, note], connectionId: ready.row.id, model: ready.model, makerIdentity: identityOf(ready.row),
+        ...common, ...reference, state: 'queued', prompt, promptWords: [...words, note, ...composedWords], connectionId: ready.row.id, model: ready.model, makerIdentity: identityOf(ready.row),
       }).returning({ seq: themeBuildJobs.seq }).get();
       active.set(picture, seq);
       const { refusedFile } = pictures.get(picture)!;
@@ -787,9 +800,15 @@ export async function saveThemeBuild(ctx: RequestContext, input: In<typeof C.sav
     ? { ...build.packageJson, key: freeThemeKey(ctx.db, build.key) } : build.packageJson;
   const { manifest, contents, origins, reuseIdle, partialMascot } = await buildBundle(ctx, { ...build, packageJson });
   const warnings: Awaited<ReturnType<typeof validateThemeBundle>>['report']['warnings'] = [];
+  // Keep the exact finished tile bytes. A second lossy encode can reopen a checked seam.
+  // The bundle still decodes these and checks dimensions, weight and text contrast.
+  const finishedTiles = new Set((['pattern', 'texture'] as const).flatMap((slot) => {
+    const bytes = contents.get(pictureFile(slot));
+    return bytes ? [hashThemeAsset(bytes)] : [];
+  }));
   const validate = () => {
     contents.set('theme.json', Buffer.from(JSON.stringify(manifest)));
-    return validateThemeBundle(contents, (sha) => hasStoredThemePicture(ctx.db, sha));
+    return validateThemeBundle(contents, (sha) => finishedTiles.has(sha) || hasStoredThemePicture(ctx.db, sha));
   };
   let checked = await validate();
   // Only the build's own three ground pictures may be dropped. Imported bundles remain strict.
@@ -941,7 +960,7 @@ async function runJob(deps: AppDeps, job: Job, signal: AbortSignal, log: (entry:
     tx(db, () => failJob(ctx, job, 'cancelled'));
     return;
   }
-  const plan = buildPrompt(job.picture, build.packageJson, build.textsJson, '', { reference: hasReference(job) });
+  const plan = pictureRequest(job.picture, prompt);
   const references: ImageInput[] = [];
   let quotedFile: Pick<Picture, 'picture' | 'file' | 'sha'> | undefined;
   if (job.afterSeq !== null && !db.select({ seq: themeBuildJobs.seq }).from(themeBuildJobs)

@@ -68,10 +68,16 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
   expect(b).toMatchObject({ used: paid.length, ready: paid.length, total: paid.length });
   const requests = fake.requests.filter((r) => r.path.includes('/images/')).slice(-paid.length);
   expect(requests).toHaveLength(paid.length);
-  for (const { raw } of requests) {
-    expect(raw.toString()).toContain('soft cut paper');
+  const sent = requests.map(({ raw }) => raw.toString());
+  const grain = sent.filter((request) => request.includes('plain near-white paper or fabric grain'));
+  expect(grain).toHaveLength(1);
+  for (const request of sent) {
+    if (request === grain[0]) {
+      expect(request).not.toContain('soft cut paper');
+      expect(request).not.toContain('a quiet meadow');
+    } else expect(request).toContain('soft cut paper');
     for (const marker of ['whole-flow', 'Private Theme Title', 'Özel Tema Adı', 'Private Package Summary', 'Özel Paket Özeti']) {
-      expect(raw.toString()).not.toContain(marker);
+      expect(request).not.toContain(marker);
     }
   }
 
@@ -85,6 +91,12 @@ it('makes every picture of a theme, saves it as a draft and publishes it', async
   const assets = env.db.select().from(themeAssets).all();
   expect(assets.map((a) => a.slot).sort()).toEqual([...BUILD_PICTURES].sort());
   expect(new Set(assets.map((a) => a.origin))).toEqual(new Set(['generated']));
+  for (const slot of ['pattern', 'texture'] as const) {
+    expect(assets.find((a) => a.slot === slot)).toMatchObject({
+      sha256: b.pictures.find((p) => p.id === slot)!.sha,
+      lockJson: { checks: expect.arrayContaining(['contrast']) },
+    });
+  }
   await ok(s.admin.post('/api/admin/themes/whole-flow/publish', { revision: 1, reviewed: true, reviewDigest }));
   expect((await s.admin.get('/api/themes/custom/whole-flow')).status).toBe(200);
 

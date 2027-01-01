@@ -1158,7 +1158,10 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
       };
       let failMascot = queueRefused;
       const finish = vi.spyOn(pixels, 'finishPicture').mockImplementation(async (id) => {
-        if (id === 'mascot.idle' && failMascot) throw new pixels.UnusablePicture();
+        if (id === 'mascot.idle' && failMascot) {
+          if (scenario === 'happy path') throw new pixels.CutOffPicture();
+          throw new pixels.UnusablePicture();
+        }
         if (fallback && (id === 'celebration.sprites.1' || id === 'mascot.sleepy')) throw new pixels.CutOffPicture();
         return cutout(id);
       });
@@ -1278,9 +1281,15 @@ describe('THM-10: two confirmations on the guided Assistant flow', () => {
             expect(ready.failures).toEqual([expect.objectContaining({ name: translate('en', 'themes.build.picture.mascot.idle'), charged: true })]);
             expect(make(ready, 'other').pictures).toEqual(make(first, 'other').pictures);
             expect(ready.saveWithFallback).toBeNull();
-            // Restore a clean result for the ordinary automatic-save regression below.
-            await ok(s.admin.post(flow + '/make', make(ready, 'mascot')));
+            // Restore a clean result using the exact smaller request shown on the card.
+            const quote = ready.actions.find((a: any) => a.kind === 'mascot').prompts[0];
+            expect(quote).toContain('much smaller this time');
+            const retry = make(ready, 'mascot');
+            expect((await s.admin.post(flow + '/make', { ...retry, version: first.version })).status).toBe(409);
+            expect((await s.admin.post(flow + '/make', { ...retry, maker: 'different-maker' })).status).toBe(409);
+            await ok(s.admin.post(flow + '/make', retry));
             ready = await settled('ready');
+            expect(fake.requests.filter((r) => r.path.endsWith('/images/generations')).at(-1)?.body?.prompt).toBe(quote);
           }
           const other = make(ready, 'other');
           if (fallback) {

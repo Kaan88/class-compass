@@ -615,7 +615,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
                       <p>{t(`themes.build.state.${picture.state}`)}</p>
                       {failure ? <p>{t(`themes.build.failure.${failure}`)}</p> : null}
                     </div>
-                    {picture.repeatedRefusal ? <p>{t('themes.build.repeatedRefusal')}</p> : null}
+                    {picture.repeatedRefusal && picture.choice !== 'none' ? <p>{t('themes.build.repeatedRefusal')}</p> : null}
                     {derived ? <p>{t('themes.build.derived')}</p> : null}
                     {picture.refusedFile ? <figure className="cc-theme-build-image">
                       <img src={urlFor(Build.refusedBuildPicture, { id, picture: picture.id, file: picture.refusedFile })}

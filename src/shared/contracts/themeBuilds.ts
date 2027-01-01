@@ -87,13 +87,13 @@ export const BuildPicture = z.object({
   }).optional(),
   /** How often it was made. */
   attempts: z.number().int(),
-  /** The last two paid attempts after the last upload had the same picture refusal. */
+  /** The last two paid attempts after the last upload were picture refusals. */
   repeatedRefusal: z.boolean().optional(),
 });
 export type BuildPicture = z.infer<typeof BuildPicture>;
 
 /** Use this after limiting the batch: a reference to a future job is only valid if it is also confirmed. */
-export function quoteBuildPictures(pictures: BuildPicture[]) {
+export function quoteBuildPictures<T extends Pick<BuildPicture, 'id' | 'withAnchor'>>(pictures: T[]) {
   const included = new Set(pictures.map((p) => p.id));
   return pictures.map((p) => p.withAnchor && included.has(p.withAnchor.id)
     ? { ...p, prompt: p.withAnchor.prompt, reference: p.withAnchor.reference, referenceKey: `batch:${p.withAnchor.id}` }
@@ -284,7 +284,7 @@ export const TeacherBuild = TeacherBuildSummary.extend({
   lookNeedsSave: z.boolean().optional(),
   savedOwnMascot: z.boolean().optional(),
   look: ThemeLook,
-  pictures: z.array(BuildPicture.pick({ id: true, state: true, sha: true, failure: true, choice: true, attempts: true, note: true })),
+  pictures: z.array(BuildPicture.pick({ id: true, state: true, sha: true, failure: true, choice: true, attempts: true, note: true, repeatedRefusal: true, prompt: true, withAnchor: true }).partial({ prompt: true })),
   used: z.number().int(),
   left: BuildPicturesLeft,
   maker: z.string().max(64).nullable(),

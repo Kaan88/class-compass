@@ -10,7 +10,7 @@ import { MASCOT_SLOTS, PICTURE_BUDGETS, SLOTS } from '../../src/shared/themePack
 import type { PictureSlot } from '../../src/shared/themePackage/slots.ts';
 import { encodeThemePicture } from '../../src/server/modules/files/themePicture.ts';
 import { validateThemeBundle } from '../../src/server/modules/themes/bundle.ts';
-import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, UnusablePicture } from '../../src/server/modules/themes/builds/pictures.ts';
+import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, UnusablePicture, WINGED_AMBIENT_DIRECTION } from '../../src/server/modules/themes/builds/pictures.ts';
 
 const pkg = ThemePackage.parse(JSON.parse(await readFile(new URL('../../docs/examples/harbour.theme.json', import.meta.url), 'utf8')));
 const markers = {
@@ -32,14 +32,14 @@ describe('THM-10 picture prompts', () => {
     expect(req.prompt.length).toBeLessThan(2500);
     expect(req.prompt).toContain('Friendly art for a primary school classroom');
     expect(req.prompt).toContain('No text, letters, numbers, logos, flags, or real people');
-    expect(req.prompt).toContain(texts.style);
-    expect(req.prompt).toContain(note);
+    expect(req.prompt.includes(texts.style)).toBe(slot !== 'texture');
+    expect(req.prompt.includes(note)).toBe(slot !== 'texture');
     for (const color of artPalette) expect(req.prompt).toContain(color);
     expect(req.prompt.includes(bandColor)).toBe(id === 'topBand');
     const isPose = slot.startsWith('mascot.');
     const isIllustration = slot.startsWith('illustration.');
     expect(req.prompt.includes(texts.mascot)).toBe(isPose || isIllustration);
-    expect(req.prompt.includes(texts.scene)).toBe(!isPose);
+    expect(req.prompt.includes(texts.scene)).toBe(!isPose && slot !== 'texture');
     for (const privateText of [markers.key, ...Object.values(markers.name), ...Object.values(markers.description)]) {
       expect(req.prompt).not.toContain(privateText);
     }
@@ -60,8 +60,42 @@ describe('THM-10 picture prompts', () => {
       mascot: 'm'.repeat(BUILD_TEXT_LIMITS.mascot),
       scene: 's'.repeat(BUILD_TEXT_LIMITS.scene),
       style: 't'.repeat(BUILD_TEXT_LIMITS.style),
-    }, 'n'.repeat(BUILD_TEXT_LIMITS.note));
+    }, 'n'.repeat(BUILD_TEXT_LIMITS.note), { cutOff: true });
     expect(longest.prompt.length).toBeLessThan(2500);
+  });
+
+  it('THM-10 D-373: asks for wings with broad margins only for the unmodified winged float', () => {
+    const winged = buildPrompt('ambient.sprites.1', pkg, texts, '');
+    expect(winged.shape).toBe('landscape');
+    expect(winged.prompt).toContain(WINGED_AMBIENT_DIRECTION);
+    expect(winged.prompt).toContain('middle half of the width');
+    const mic = buildPrompt('ambient.sprites.1', pkg, texts, 'a mic', { cutOff: true });
+    expect(mic.shape).toBe('square');
+    expect(mic.prompt).toMatch(/classroom. Draw the single object named in these extra words: a mic/u);
+    expect(mic.prompt).not.toContain(WINGED_AMBIENT_DIRECTION);
+    expect(mic.prompt).toContain('much smaller this time');
+    const vague = buildPrompt('ambient.sprites.1', pkg, texts, 'rounder, please');
+    expect(vague.prompt).toContain('If they only describe how to draw it');
+    expect(vague.prompt).toContain('wing-shaped ornament');
+    expect(vague.prompt).not.toContain(WINGED_AMBIENT_DIRECTION);
+  });
+
+  it.each(['celebration.sprites.1', 'frame.cornerAccent'])('lets a named object lead for %s', (id) => {
+    const { prompt } = buildPrompt(id, pkg, texts, 'bir mikrofon');
+    expect(prompt.indexOf('bir mikrofon')).toBeGreaterThan(0);
+    expect(prompt.indexOf('bir mikrofon')).toBeLessThan(prompt.indexOf(texts.scene));
+    expect(prompt).toContain('If they only describe how to draw it, use this default');
+    expect(prompt).toContain('readable at 96 px');
+  });
+
+  it('separates small pattern objects from plain grain, even with figurative style or words', () => {
+    const stage = { ...texts, scene: 'neon stage with dancers', style: 'detailed figurative illustration' };
+    const pattern = buildPrompt('pattern', pkg, stage, '');
+    expect(pattern.prompt).toContain('small, separate, simple everyday objects on an almost white ground');
+    expect(pattern.prompt).toContain('no people, mascots, buildings or little scenes');
+    const texture = buildPrompt('texture', pkg, stage, 'stage with a microphone');
+    expect(texture.prompt).toContain('plain near-white paper or fabric grain');
+    expect(texture.prompt).not.toMatch(/stage|microphone|figurative|dancers/u);
   });
 
   it.each(['mascot.cheer', 'illustration.startLesson', 'counter.filled'])('only mentions matching the reference for %s if it goes along', (id) => {
@@ -70,6 +104,11 @@ describe('THM-10 picture prompts', () => {
     expect(yes.prompt).toMatch(/Match the (idle mascot|empty counter)’s design, drawn size/u);
     expect(no.prompt).not.toMatch(/idle mascot|empty counter|reference/u);
     expect(no.references).toEqual([]);
+    const retry = buildPrompt(id, pkg, texts, '', { cutOff: true });
+    expect(retry.references).toEqual(yes.references);
+    expect(retry.prompt).toContain('much smaller this time');
+    expect(retry.prompt).toContain('but use the smaller size above');
+    expect(retry.prompt).not.toContain('drawn size');
   });
 
   it.each([
@@ -105,6 +144,83 @@ describe('THM-10 picture prompts', () => {
 function svg(width: number, height: number, shapes: string): Buffer {
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${shapes}</svg>`);
 }
+
+async function tiledSeams(bytes: Buffer, size: { w: number; h: number }) {
+  const { w, h } = size;
+  const pixels = await sharp({ create: { width: w * 3, height: h * 3, channels: 3, background: 'white' } })
+    .composite([{ input: bytes, tile: true }]).removeAlpha().raw().toBuffer();
+  let max = 0, sum = 0, count = 0;
+  const compare = (x: number, y: number, dx: number, dy: number) => {
+    const a = (y * w * 3 + x) * 3, b = ((y + dy) * w * 3 + x + dx) * 3;
+    for (let c = 0; c < 3; c++) {
+      const step = Math.abs(pixels[a + c]! - pixels[b + c]!);
+      max = Math.max(max, step); sum += step; count++;
+    }
+  };
+  for (let y = 0; y < h * 3; y++) for (const x of [w, 2 * w]) compare(x, y, -1, 0);
+  for (let x = 0; x < w * 3; x++) for (const y of [h, 2 * h]) compare(x, y, 0, -1);
+  return { max, mean: sum / count };
+}
+
+function denseTile(kind: number, seed: number) {
+  const size = 544;
+  const pixels = Buffer.alloc(size * size * 3);
+  let random = seed;
+  const next = () => (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) >>> 24;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const s = seed % 9 + 4;
+    const value = [
+      ((x + y * 2) % s) < s / 2 ? 255 : 0, // diagonal stripes
+      ((Math.floor(x / s) + Math.floor(y / s)) % 2) * 255, // checks
+      ((x % s - s / 2) ** 2 + (y % s - s / 2) ** 2) < s * s / 6 ? 230 : 15, // dots
+      Math.round(128 + 123 * Math.sin(x / s + 3 * Math.cos(y / s))), // waves
+      (x * y * s) % 256, // dense interference
+      next(), // full-colour white noise
+    ][kind]!;
+    const p = (y * size + x) * 3;
+    pixels[p] = value;
+    pixels[p + 1] = kind === 5 ? next() : 255 - value;
+    pixels[p + 2] = kind === 5 ? next() : (value + s * 24 + next() % 48) % 256;
+  }
+  return sharp(pixels, { raw: { width: size, height: size, channels: 3 } }).png().toBuffer();
+}
+
+describe('THM-10 D-373: bold tile encoding', () => {
+  it('preserves the midpoint wrap for quiet stock', async () => {
+    const { size, maxBytes } = SLOTS.pattern;
+    const input = await sharp(svg(size.w, size.h,
+      '<rect width="512" height="512" fill="#fff"/><circle cx="96" cy="128" r="24" fill="#999"/>')).png().toBuffer();
+    const bytes = await finishPicture('pattern', input);
+    expect(bytes.length).toBeLessThanOrEqual(maxBytes);
+    const image = sharp(bytes);
+    const red = async (left: number, top: number) => (await image.clone().extract({ left, top, width: 1, height: 1 }).raw().toBuffer())[0]!;
+    expect(await red(352, 384)).toBeLessThan(220);
+    expect(await red(96, 128)).toBeGreaterThan(240);
+    expect(await finishPicture('pattern', input)).toEqual(bytes);
+  });
+
+  it.each(Array.from({ length: 36 }, (_, i) => [i % 6, i + 1] as const))(
+    'finishes family %i, seed %i and checks the stored tile across a 3×3 repeat', async (kind, seed) => {
+      const input = await denseTile(kind, seed);
+      const slot = seed <= 30 ? 'pattern' : 'texture';
+      const { size, maxBytes } = SLOTS[slot];
+      const bytes = await finishPicture(slot, input);
+      expect(bytes.length).toBeLessThanOrEqual(maxBytes);
+      if (seed <= 6) expect(await finishPicture(slot, input)).toEqual(bytes);
+      const file = pictureFile(slot);
+      const manifest = { ...pkg, pictures: { [slot]: { file } } };
+      const bundle = await validateThemeBundle(new Map([
+        ['theme.json', Buffer.from(JSON.stringify(manifest))], [file, bytes],
+      ]), () => true); // Same checked bytes as the build's save path.
+      expect(bundle.report.errors).toEqual([]);
+      expect(bundle.assets[0]?.lock.checks).toContain('contrast');
+      expect(bundle.assets[0]?.bytes).toEqual(bytes);
+      const { max, mean } = await tiledSeams(bundle.assets[0]!.bytes, size);
+      expect(max).toBeLessThanOrEqual(12);
+      expect(mean).toBeLessThanOrEqual(3);
+    }, 15_000,
+  );
+});
 
 function pose(offset: number) {
   const tall = 300 + offset * 25;

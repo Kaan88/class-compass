@@ -243,11 +243,11 @@ export async function fitCutout(image: Sharp, { w, h }: Size, { mascot, counter,
   });
 }
 
-function feather(data: Buffer, { w, h }: Size, radius: number, vertical: boolean) {
+function feather(data: Buffer, { w, h }: Size, radius: number, vertical: boolean, flat = 0) {
   const length = vertical ? h : w, lines = vertical ? w : h;
   const stride = vertical ? w : 1, lineStride = vertical ? 1 : w;
   for (let n = 0; n < radius; n++) {
-    const mix = 0.5 * (1 - smoothstep(n / radius));
+    const mix = 0.5 * (1 - smoothstep((n - flat) / (radius - flat)));
     for (let line = 0; line < lines; line++) {
       const a = (line * lineStride + n * stride) * 3;
       const b = (line * lineStride + (length - 1 - n) * stride) * 3;
@@ -258,6 +258,53 @@ function feather(data: Buffer, { w, h }: Size, radius: number, vertical: boolean
       }
     }
   }
+}
+
+/** Prefer the old midpoint for quiet stock. Otherwise find the lowest-detail join
+ * outside the first repair, including the pixels WebP sees around the boundary. */
+function quietWrap(data: Buffer, { w, h }: Size, vertical: boolean) {
+  const length = vertical ? h : w, lines = vertical ? w : h;
+  const stride = vertical ? w : 1, lineStride = vertical ? 1 : w;
+  const score = (join: number) => {
+    let change = 0;
+    for (let line = 0; line < lines; line++) {
+      const start = (line * lineStride + (join - 4) * stride) * 3;
+      for (let n = 0; n < 7; n++) for (let c = 0; c < 3; c++) {
+        const p = start + n * stride * 3 + c;
+        change += Math.abs(data[p]! - data[p + stride * 3]!);
+      }
+    }
+    return change / (lines * 7 * 3);
+  };
+  let best = Math.floor(length / 2), detail = score(best);
+  if (detail <= 2) return best;
+  for (let join = 36; join <= length - 36; join += 2) {
+    const next = score(join);
+    if (next < detail) { best = join; detail = next; }
+  }
+  return best;
+}
+
+/** Give lossy WebP calmer neighbourhoods on both sides without changing the interior. */
+export async function softenTileWrap(image: Sharp, size: Size) {
+  const pixels = await image.clone().raw().toBuffer();
+  feather(pixels, size, 24, false, 8);
+  feather(pixels, size, 24, true, 8);
+  return sharp(pixels, { raw: { width: size.w, height: size.h, channels: 3 } });
+}
+
+/** Refit wrap pixels after simplifying the tile, then use a lossless encode.
+ * Progressively smaller colour fields keep the design even when fine noise won't fit. */
+export async function simplifyTile(image: Sharp, size: Size, detail: number) {
+  const { w, h } = size;
+  // Materialise the reduction before enlarging; Sharp only applies one resize per pipeline.
+  const small = await image.clone().resize(detail, detail, { fit: 'fill' }).raw().toBuffer();
+  const pixels = await sharp(small, { raw: { width: detail, height: detail, channels: 3 } })
+    .resize(w, h, { fit: 'fill', kernel: detail === 32 ? 'nearest' : 'linear' }).raw().toBuffer();
+  const radius = detail === 32 ? w / detail : 16;
+  feather(pixels, size, radius, false);
+  feather(pixels, size, radius, true);
+  return sharp(pixels, { raw: { width: w, height: h, channels: 3 } });
 }
 
 export async function makeTile(fitted: Sharp, size: Size, texture: boolean): Promise<Sharp> {
@@ -273,11 +320,11 @@ export async function makeTile(fitted: Sharp, size: Size, texture: boolean): Pro
   }
   feather(pixels, size, 32, false);
   feather(pixels, size, 32, true);
-  // Move the repaired joins to the center. The new wrap meets already-adjacent source pixels.
+  // Move the original repaired joins inward and wrap at quiet, adjacent source pixels.
   const offset = Buffer.allocUnsafe(pixels.length);
+  const top = quietWrap(pixels, size, true), middle = quietWrap(pixels, size, false) * 3;
   for (let y = 0; y < h; y++) {
-    const row = ((y + Math.floor(h / 2)) % h) * w * 3;
-    const middle = Math.floor(w / 2) * 3;
+    const row = ((y + top) % h) * w * 3;
     pixels.copy(offset, y * w * 3, row + middle, row + w * 3);
     pixels.copy(offset, (y + 1) * w * 3 - middle, row, row + middle);
   }

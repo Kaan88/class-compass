@@ -47,10 +47,13 @@ vi.mock('../../src/server/modules/aiConnections/provider.ts', async (original) =
   streamChat: (_deps: unknown, req: ChatRequest) => hooks.chat(req),
   generateImage: (_deps: unknown, req: PictureRequest) => hooks.picture(req),
 }));
-vi.mock('../../src/server/modules/themes/builds/pictures.ts', async (original) => ({
-  ...await original<typeof import('../../src/server/modules/themes/builds/pictures.ts')>(),
-  finishPicture: async (_picture: string, bytes: Buffer) => bytes,
-}));
+vi.mock('../../src/server/modules/themes/builds/pictures.ts', async (original) => {
+  const pictures = await original<typeof import('../../src/server/modules/themes/builds/pictures.ts')>();
+  return { ...pictures, finishPicture: async (_picture: string, bytes: Buffer) => {
+    if (bytes.toString() === 'fictional edge cut') throw new pictures.CutOffPicture();
+    return bytes;
+  } };
+});
 
 const TEACHER = '/api/teacher/theme-builds';
 const ADMIN = '/api/admin/theme-builds';
@@ -1023,7 +1026,7 @@ it('THM-9: the switch gates requests; own build and picture responses are allow-
   await switchPictures(true);
   const own = await get(b.id);
   expect(Object.keys(own).sort()).toEqual(['createdAt', 'id', 'left', 'look', 'lookNeedsSave', 'maker', 'name', 'pictures', 'ready', 'review', 'total', 'updatedAt', 'used', 'version', 'working']);
-  expect(Object.keys(own.pictures[0]).sort()).toEqual(['attempts', 'choice', 'failure', 'id', 'note', 'sha', 'state']);
+  expect(Object.keys(own.pictures[0]).sort()).toEqual(['attempts', 'choice', 'failure', 'id', 'note', 'prompt', 'sha', 'state']);
   expect((await ok(school.admin.get(ADMIN))).builds[0].ownerName).toBe(school.ayse.displayName);
   const op = randomUUID();
   await ok(make(own, ['mascot.idle'], op));
@@ -1041,6 +1044,29 @@ it('THM-9: the switch gates requests; own build and picture responses are allow-
   expect((await school.teacherB.post(`${TEACHER}/${b.id}/save`, { version: own.version })).status).toBe(404);
   expect((await school.teacherB.del(`${TEACHER}/${b.id}`)).status).toBe(404);
   expect((await ok(school.teacherB.get(TEACHER))).builds).toEqual([]);
+});
+
+it('THM-10 D-373: the teacher retry quotes the exact smaller request and only runs on confirmation', async () => {
+  await switchPictures(true);
+  const { id } = await seedBuild();
+  const slot = 'ambient.sprites.1';
+  const getSlot = (build: Awaited<ReturnType<typeof get>>) => build.pictures.find((p: { id: string }) => p.id === slot);
+  const before = await get(id);
+  hooks.picture.mockResolvedValueOnce({ ...paidImage, bytes: Buffer.from('fictional edge cut') });
+  await ok(make(before, [slot]));
+  await flush(id);
+  const after = await get(id);
+  expect(getSlot(after)).toMatchObject({ failure: 'cutOff', attempts: 1, prompt: expect.stringContaining('much smaller this time') });
+  expect(getSlot(after)).not.toHaveProperty('refusedFile');
+  expect((await make(before, [slot])).status).toBe(409);
+  expect((await make({ ...after, maker: 'other' }, [slot])).status).toBe(409);
+  expect(hooks.picture).toHaveBeenCalledTimes(1);
+  hooks.picture.mockResolvedValueOnce({ ...paidImage, bytes: Buffer.from('fictional edge cut') });
+  await ok(make(after, [slot]));
+  await flush(id);
+  expect(hooks.picture.mock.calls[1]?.[0]).toMatchObject({ prompt: getSlot(after).prompt, shape: 'landscape' });
+  expect(getSlot(await get(id))).toMatchObject({ failure: 'cutOff', repeatedRefusal: true, attempts: 2 });
+  expect(paid()).toBe(2);
 });
 
 it('THM-10 D5/F7: a teacher cannot queue another pose with no resting mascot', async () => {
@@ -1503,7 +1529,9 @@ it('THM-15: a colour edit flags generated art without buying, queuing, stopping,
       ...initial.look, artPalette: ['#192a3c', '#344d62', '#576f8a', '#8ea7be', '#dfebf2'],
     } } }));
     expect(edited.stalePictures).toContain('mascot.idle');
-    expect((await get(b.id)).pictures.find((p: { id: string }) => p.id === 'mascot.idle')).toEqual(beforePicture);
+    const afterPicture = (await get(b.id)).pictures.find((p: { id: string }) => p.id === 'mascot.idle');
+    expect(afterPicture.prompt).toContain('Palette: #192a3c, #344d62');
+    expect(afterPicture).toEqual({ ...beforePicture, prompt: afterPicture.prompt });
     expect(jobs(b.id)).toEqual(beforeJobs);
     expect(paid()).toBe(beforePaid);
     expect(hooks.picture).toHaveBeenCalledTimes(2);

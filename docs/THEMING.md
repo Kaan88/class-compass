@@ -132,7 +132,13 @@ Budgets of one theme: `scene.back`, `pattern`, `frame.cornerAccent`, `mascot.idl
   mascot's belly) stays. A painted ground that leaves a broad translucent haze is refused. Matching a reference is
   requested only when one is sent; a mascot pose is still fitted by its bounds and shares the other poses'
   baseline. The band fits the whole decoration from the right side into its shallow panel, and card textures use
-  pale but visible grain with repaired seams. The same package text contrast checks still apply.
+  pale but visible grain with repaired seams. D-373: pattern prompts ask for simple objects on almost white;
+  card grain ignores figurative directions. Small cut-outs get roomy margins, and a named object in extra
+  words takes precedence over the suggested motif. Only the unmodified winged float requests a wide canvas
+  and automatic flapping. After a cut-off, check the smaller subject request before paying again.
+  Generated and uploaded tiles wrap at a quiet join, and exceptionally dense detail can be softened or
+  simplified to keep the same decoded seam and slot byte limits. Saving keeps the checked tile bytes;
+  the same package text contrast checks still apply.
 - What a built-in may also set, and a package takes from its base: `sceneEdges` (keeps the sides of the scene on 16:9
   and 4:3 screens, D-333), `ambientPaths` (the sprite moves by index, D-369), `stripStrength` and
   `stripPosition` (the student strip, D-328).
