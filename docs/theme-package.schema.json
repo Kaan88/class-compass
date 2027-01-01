@@ -1929,6 +1929,11 @@
             "floating"
           ],
           "description": "Dialog elevation preset."
+        },
+        "borrowCorners": {
+          "description": "Keep the base theme’s separate button and student card corners.",
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [

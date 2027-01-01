@@ -26,6 +26,7 @@ import { assertMayGenerate, connectionSettings, mayHaveCharged, pictureAllowance
 import { hashThemeAsset } from '../../files/themePicture.ts';
 import { assetBytes, assetHashes, hasStoredThemePicture, revisionAssets } from '../assets.ts';
 import { validateThemeBundle, type InspectedAsset } from '../bundle.ts';
+import { readExample } from '../../mcp/resources.ts';
 import { currentThemeRevision, discardReturnedProposal, getTheme, isStored, proposalReview, saveBundleDraft, validOrThrow } from '../service.ts';
 import { buildPrompt, CutOffPicture, deriveStrip, finishPicture, PictureInputFault, refusedThumbnail, UnusablePicture, WINGED_AMBIENT_DIRECTION } from './pictures.ts';
 import { promptGuard } from './privacy.ts';
@@ -201,9 +202,10 @@ function view(ctx: RequestContext, row: Build, withPrompts: boolean): Omit<C.The
   });
   const skipPoses = slots.some((p) => p.id === 'mascot.idle' && p.choice === 'none');
   const counted = slots.filter((p) => !C.DERIVED_PICTURES.includes(p.id) && C.pictureOffered(p.id, look) &&
-    p.choice !== 'none' && !(skipPoses && p.id.startsWith('mascot.')));
+    p.choice !== 'none' && !(row.textsJson.builtinSource && p.choice === 'base') && !(skipPoses && p.id.startsWith('mascot.')));
   return {
     id, key: row.key, name: pkg.name, version: row.version, createdAt: row.createdAt, updatedAt: row.updatedAt, savedRevision: row.savedRevision,
+    ...(texts.builtinSource ? { builtinCopy: true as const } : {}),
     ready: counted.filter((p) => p.sha !== null).length,
     working: slots.filter((p) => p.state === 'queued' || p.state === 'making').length,
     total: counted.length, package: pkg, texts: C.BuildTexts.parse(texts), pictures: slots, used,
@@ -221,8 +223,8 @@ export function listThemeBuilds(ctx: RequestContext, guided: ReadonlySet<string>
   buildActor(ctx, 'admin');
   const readiness = pictureReadiness(ctx);
   const builds = ctx.db.select().from(themeBuilds).orderBy(desc(themeBuilds.updatedAt), themeBuilds.id).all().map((row) => {
-    const { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt, used } = view(ctx, row, false);
-    return { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt, used, ...(row.savedRevision === null && guided.has(id) ? { guided: true as const } : {}), ownerName: buildOwnerName(ctx.db, row), ...(row.ownerUserId ? { teacherOwned: true as const } : {}) };
+    const { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt, used, builtinCopy } = view(ctx, row, false);
+    return { id, key, name, version, ready, working, total, savedRevision, createdAt, updatedAt, used, builtinCopy, ...(row.savedRevision === null && guided.has(id) ? { guided: true as const } : {}), ownerName: buildOwnerName(ctx.db, row), ...(row.ownerUserId ? { teacherOwned: true as const } : {}) };
   });
   return { builds, notReady: readiness.ready ? null : readiness.reason };
 }
@@ -249,7 +251,7 @@ export function listTeacherThemeBuilds(ctx: RequestContext) {
       const build = view(ctx, row, false);
       const { mascotDone, other } = C.guidedPictures(build.pictures, { scheme: row.packageJson.scheme ?? 'light' });
       return C.TeacherBuildSummary.parse({ ...build, review: proposalReview(ctx.db, row.key, row.savedRevision),
-        ...(row.savedRevision === null && mascotDone && !other.length && !build.working ? { readyToSend: true } : {}) });
+        ...(row.savedRevision === null && (build.builtinCopy || mascotDone && !other.length) && !build.working ? { readyToSend: true } : {}) });
     });
   return { builds, picturesAllowed: connectionSettings(ctx.db).teacherPicturesAllowed };
 }
@@ -311,15 +313,44 @@ export function createThemeBuild(ctx: RequestContext, input: In<typeof C.createT
   return getThemeBuild(ctx, { id });
 }
 
+/** Account-scoped replay for as long as the working copy exists, without a job or reservation row. */
+export function copyBuiltinTheme(ctx: RequestContext, { key: base, opId }: In<typeof C.copyBuiltinTheme>) {
+  const user = buildActor(ctx);
+  const hash = hashThemeAsset(Buffer.from(JSON.stringify(['builtin-theme-copy', user.id, opId.toLowerCase()])));
+  // Version 8 keeps these ids apart from ordinary generated UUIDs and works with the picture store.
+  const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+  return tx(ctx.db, () => {
+    const existing = ctx.db.select().from(themeBuilds).where(eq(themeBuilds.id, id)).get();
+    if (existing) {
+      accessBuild(ctx, id);
+      if (existing.textsJson.builtinSource !== base) throw conflict('This operation id has already been used');
+      return { id };
+    }
+    // The checked-in recolours used by the AI tools; never the downloadable ZIP with its own files.
+    const example = ThemePackage.parse(readExample(base));
+    const stem = `${base}-copy`;
+    const key = freeThemeKey(ctx.db, stem);
+    const suffix = key === stem ? '' : ` ${key.slice(stem.length + 1)}`;
+    const { pkg } = validOrThrow(JSON.stringify({
+      ...example, key, name: { en: example.name.en + suffix, tr: example.name.tr + suffix },
+      shape: { ...example.shape, borrowCorners: true },
+    }));
+    const texts = { mascot: 'a friendly character', scene: 'a simple setting', style: 'clear shapes and soft colours' };
+    insertThemeBuild(ctx, pkg, texts, id, { original: lookSettings(pkg), locked: [] }, base);
+    return { id };
+  });
+}
+
 /** Insert a validated package, in the caller's transaction. The guided forms share this with imports. */
-export function insertThemeBuild(ctx: RequestContext, pkg: ThemePackage, texts: C.BuildTexts, id = newId(), lookHistory?: LookHistory) {
+export function insertThemeBuild(ctx: RequestContext, pkg: ThemePackage, texts: C.BuildTexts, id = newId(), lookHistory?: LookHistory, builtinSource?: ThemePackage['base']) {
   const user = buildActor(ctx);
   promptGuard(ctx.db)(textWords(texts));
   assertFreeKey(ctx.db, pkg.key);
   const now = ctx.now();
-  ctx.db.insert(themeBuilds).values({ id, key: pkg.key, packageJson: pkg, textsJson: texts,
-    ...(lookHistory ? { textsJson: { ...texts, lookHistory } } : {}), ownerUserId: user.role === 'teacher' ? user.id : null, createdAt: now, updatedAt: now }).run();
-  ctx.db.insert(themeBuildPictures).values(C.BUILD_PICTURES.map((picture) => ({ buildId: id, picture }))).run();
+  ctx.db.insert(themeBuilds).values({ id, key: pkg.key, packageJson: pkg,
+    textsJson: { ...texts, ...(lookHistory ? { lookHistory } : {}), ...(builtinSource ? { builtinSource } : {}) },
+    ownerUserId: user.role === 'teacher' ? user.id : null, createdAt: now, updatedAt: now }).run();
+  ctx.db.insert(themeBuildPictures).values(C.BUILD_PICTURES.map((picture) => ({ buildId: id, picture, choice: builtinSource ? 'base' as const : null }))).run();
   logChange(ctx, id, 'create');
   return id;
 }
@@ -730,6 +761,10 @@ async function buildBundle(ctx: RequestContext, build: Build) {
     const bytes = p.choice === 'none' || p.choice === 'base' ? null : storedPicture(ctx.config, build.id, p);
     return [id, { choice: p.choice === 'none' || p.choice === 'base' ? p.choice : bytes ? 'own' : 'base', bytes, origin: p.origin }] as const;
   }));
+  if (build.textsJson.builtinSource && [...choices.values()].every((p) => p.choice === 'base')) {
+    // Keep native slot counts and optional art exactly as a recolour does, without creating any asset rows.
+    return { manifest: pkg, contents, origins, reuseIdle: false, partialMascot: false };
+  }
   const mascot = C.buildMascotPlan((id) => choices.get(id)?.choice === 'own');
   const ref = (id: string, compiledId: string): PictureRef | undefined => {
     const p = choices.get(id)!;

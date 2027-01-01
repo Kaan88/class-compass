@@ -956,6 +956,7 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] Tried on the test site with a real provider key and a fixed test spend: a person's check
 
 **S61 Generation pipeline** (D-345, D-346; THM-10)
+- [x] D-372 — One-press built-in theme copies for administrators and teachers, with a free starting look, explicit review and no picture job.
 - [x] Teacher theme pictures and the design job: server routes, ownership and limits, 0061, validated model output, and send back with a note (D-366/D-367).
 - [ ] Part 2: shared Describe your theme form, teacher and administrator review pages, notification links, and guides in both languages. The fake-provider browser flow passed in English and Turkish at 1366 px and 375 px; final verification is still open.
 The administrator page saves a draft; publishing is a separate, human step. The page and Assistant use the same versioned build contract.

@@ -32,7 +32,8 @@ export function borrowedPicture(base: ThemeDefinition | null, id: string, fallba
 
 type PreviewPicture = Pick<BuildPicture, 'id' | 'choice' | 'sha' | 'autoFlap'>;
 export function buildPreview(base: ThemeDefinition, id: string, work: PreviewPicture[], bandColor: string | null,
-  fallback?: ThemeDefinition | null, resolve = ownPicture, fillUnmade = false): ThemeDefinition {
+  fallback?: ThemeDefinition | null, resolve = ownPicture, fillUnmade = false, builtinCopy = false): ThemeDefinition {
+  if (builtinCopy && work.every((p) => p.choice === 'base')) return base;
   const chosen = new Map(work.map((picture) => [picture.id, picture]));
   const own = new Set<string>();
   const pictures: ThemePictures = {};

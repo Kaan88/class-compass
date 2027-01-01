@@ -2,6 +2,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import * as B from '../../../shared/contracts/themeBuilds.ts';
+import { THEME_KEYS, themeLabelKey } from '../../../shared/themes.ts';
+import { ThemePreview } from '../../ui/ThemePreview.tsx';
+import { CopyThemeButton } from './CopyThemeButton.tsx';
 import { pickText } from '../../../shared/i18n/index.ts';
 import { call, urlFor } from '../../lib/api.ts';
 import { buildError } from './buildError.ts';
@@ -50,6 +53,7 @@ function PictureGallery({ build }: { build: B.TeacherBuild }) {
 }
 
 function remakeNeeds(build: B.TeacherBuild, picture: string) {
+  if (build.builtinCopy) return 1;
   const selected = build.pictures.find((p) => p.id === picture);
   if (!selected?.sha && selected?.choice !== 'none') return 1;
   const pictures = picture === 'mascot.idle' ? build.pictures.map((p) => p.id === picture ? { ...p, choice: 'own' as const } : p) : build.pictures;
@@ -91,14 +95,14 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
       .filter(([id, draft]) => !applied.some((p) => p.id === id && edits[id] === draft))));
   }, [build.pictures, edits]);
   const unavailable = disabled || busy || Boolean(build.working);
-  const change = async (action: 'note' | 'none' | 'own' | 'pay') => {
+  const change = async (action: 'note' | 'base' | 'none' | 'own' | 'pay') => {
     if (locked.current || unavailable || action === 'pay' && (limit || conflict || blockedPose)) return;
     locked.current = true;
     setBusy(true);
     setMessage('');
     try {
       let current = build;
-      const choice = action === 'none' || action === 'own' ? action : undefined;
+      const choice = action === 'base' || action === 'none' || action === 'own' ? action : undefined;
       if (choice || dirty) {
         current = await call(B.teacherUpdateBuildPicture, { id: build.id, picture,
           ...(dirty ? { note: note.trim(), was: edit?.was } : {}), ...(choice ? { choice } : {}) });
@@ -138,6 +142,7 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
         {dirty ? <Button isDisabled={busy} onPress={() => { clearEdit(picture); setMessage(''); }}>
           {t('themeDesign.discardWords')}
         </Button> : null}
+        {build.builtinCopy ? <Button isDisabled={unavailable || saved?.choice === 'base'} onPress={() => void change('base')}>{t('themes.build.choice.base')}</Button> : null}
         <Button isDisabled={unavailable} onPress={() => void change('none')}>{t('themeDesign.noPicture')}</Button>
         <Button isDisabled={unavailable || !saved?.sha} onPress={() => void change('own')}>{t('themeDesign.keepPicture')}</Button>
       </div>
@@ -146,7 +151,7 @@ export function PictureChanges({ build, refresh, update, disabled, showEditor = 
       {conflict ? <p>{t('themeDesign.wordsChanged')}</p> : null}
       {blockedPose ? <p>{t('themeDesign.poseNeedsMascot')}</p> : null}
       <div><Button isDisabled={unavailable || !build.maker || Boolean(limit) || conflict || blockedPose}
-        onPress={() => void change('pay')}>{t('themeDesign.retryOne')}</Button></div>
+        onPress={() => void change('pay')}>{t(build.builtinCopy ? 'themeCopy.replaceOne' : 'themeDesign.retryOne')}</Button></div>
       {message ? <p role="status">{message}</p> : null}
     </div>
     </details> : null}
@@ -170,7 +175,7 @@ export function teacherSendCopy(build: Pick<B.TeacherBuild, 'review' | 'pictures
   } as const;
 }
 
-function OwnBuild({ id, onBack, onRedesign, picturesOff }: { id: string; onBack: () => void; onRedesign: (() => void) | undefined; picturesOff: boolean }) {
+function OwnBuild({ id, onBack, onRedesign, picturesOff, startOpen }: { id: string; onBack: () => void; onRedesign: (() => void) | undefined; picturesOff: boolean; startOpen: boolean }) {
   const { t, locale } = useI18n();
   const qc = useQueryClient();
   const [removeError, setRemoveError] = useState('');
@@ -192,12 +197,13 @@ function OwnBuild({ id, onBack, onRedesign, picturesOff }: { id: string; onBack:
     qc.setQueryData<B.TeacherBuild>(buildKey(id), (previous) => previous && previous.version > next.version ? previous : next);
     void qc.invalidateQueries({ queryKey: listKey, exact: true });
   };
-  const manualSend = separateSendButton(b, picturesOff) ? <div className="cc-stack">
-    {picturesOff && b.review.state !== 'published' ? <p>{t(sendCopy.missing)}</p> : null}
-    <InlineConfirmButton isDisabled={lookPending || sending || q.isError || Boolean(b.working)}
+  const canSend = b.builtinCopy ? b.review.state !== 'waiting' : separateSendButton(b, picturesOff);
+  const manualSend = (pictureDirty = false, pictureBusy = false) => canSend ? <div className="cc-stack">
+    {!b.builtinCopy && picturesOff && b.review.state !== 'published' ? <p>{t(sendCopy.missing)}</p> : null}
+    <InlineConfirmButton isDisabled={lookPending || sending || q.isError || Boolean(b.working) || pictureDirty || pictureBusy}
       destructive={false} message={t('lookEditor.sendAsk')} confirmLabel={t(sendCopy.action)} cancelLabel={t('common.cancel')}
       onConfirm={async () => {
-        if (lookPending || sending) return;
+        if (lookPending || sending || pictureDirty || pictureBusy) return;
         setSending(true);
         setRemoveError('');
         try {
@@ -211,12 +217,29 @@ function OwnBuild({ id, onBack, onRedesign, picturesOff }: { id: string; onBack:
   return <div className="cc-card cc-stack">
     <h2 className="cc-h2">{pickText(b.name, locale)}</h2>
     {problem}
-    <EditLook role="teacher" kind="build" id={id} art={{ pictures: b.pictures, bandColor: null }} refreshToken={b.version}
+    <EditLook role="teacher" kind="build" id={id} startOpen={startOpen}
+      art={{ pictures: b.pictures, bandColor: null, builtinCopy: b.builtinCopy }} refreshToken={b.version}
       onSaved={refresh} onPending={setLookPending} onOpen={setLookOpen} readOnlyReason={b.review.state === 'waiting' ? 'waiting' : undefined} />
     <PictureChanges build={b} refresh={refresh} update={update} disabled={q.isError}
-      showEditor={b.review.state !== 'waiting' && b.review.state !== 'published' && Boolean(b.working || b.pictures.some((p) => p.attempts || p.state === 'failed' || p.sha))}
-      steps={(dirty, busy) => <PictureSteps teacher canEdit={!q.isError} notePending={dirty} lookPending={lookPending} editorOpen={lookOpen} pictureBusy={busy || sending} data={{ ...b, scheme: b.look.scheme, review: b.review.state, picturesOff }}
-      manualSend={manualSend}
+      showEditor={b.review.state !== 'waiting' && b.review.state !== 'published' && (b.builtinCopy
+        ? Boolean(b.maker || b.working) : Boolean(b.working || b.pictures.some((p) => p.attempts || p.state === 'failed' || p.sha)))}
+      steps={(dirty, busy) => b.builtinCopy ? <div className="cc-stack">
+        <p>{t('themeCopy.keepsPictures')}</p>
+        <p role="status">{t(`themeDesign.state.${b.review.state}`)}</p>
+        {b.review.state === 'returned' ? <Alert kind="warning"><p style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{b.review.note}</p></Alert> : null}
+        <PictureGallery build={b} />
+        {b.working ? <><p role="status">{t('themeDesign.pictureWork')}</p><div>
+          <Button isDisabled={busy} onPress={() => void call(B.teacherCancelBuildPictures, { id }).then(update, (err) => setRemoveError(buildError(t, err, true)))}>
+            {t('themeDesign.stop')}
+          </Button>
+        </div></> : null}
+        {b.pictures.map((p) => p.state === 'failed' && p.failure ? <p key={p.id} role="status">
+          {p.failure === 'uncertain' ? t('assistantChat.flow.uncertain', { pictures: pictureLabel(t, p.id) })
+            : `${pictureLabel(t, p.id)}: ${t(`themeDesign.failure.${p.failure}`)}`}
+        </p> : null)}
+        {manualSend(dirty, busy)}
+      </div> : <PictureSteps teacher canEdit={!q.isError} notePending={dirty} lookPending={lookPending} editorOpen={lookOpen} pictureBusy={busy || sending} data={{ ...b, scheme: b.look.scheme, review: b.review.state, picturesOff }}
+      manualSend={manualSend()}
       preview={<>
         {b.review.state === 'returned' ? <Alert kind="warning">
           <p style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{b.review.note}</p>
@@ -259,13 +282,14 @@ export default function TeacherThemes({ search }: { search: Readonly<Record<stri
   const allowed = Boolean(availability.data && availability.data.reason !== 'teacherPicturesOff');
   const list = useQuery({ queryKey: listKey, queryFn: () => call(B.teacherBuilds, {}), retry: false, staleTime: 0,
     refetchInterval: (q) => q.state.error || q.state.data?.builds.some((b) => b.working) ? 6000 : false });
-  const page = (next: { build?: string; design?: string } = {}) => void navigate({ to: '/teacher/$page', params: { page: 'themes' }, search: next });
+  const page = (next: { build?: string; design?: string; look?: string } = {}) => navigate({ to: '/teacher/$page', params: { page: 'themes' }, search: next });
   return <main className="cc-page cc-stack">
     <h1 className="cc-h1">{t('themeDesign.title')}</h1>
-    {availability.data?.reason === 'teacherPicturesOff' && !search.design ? <p>{t('themeDesign.closed.teacherPicturesOff')}</p> : null}
-    {availability.isPending ? <p role="status">{t('common.loading')}</p>
-      : availability.isError && !availability.data ? <Alert>{buildError(t, availability.error, true)} <Button onPress={() => void availability.refetch()}>{t('themeDesign.tryAgain')}</Button></Alert>
-      : search.build && !search.design ? <OwnBuild key={search.build} id={search.build} picturesOff={!allowed} onBack={() => page()} onRedesign={allowed ? () => page({ build: search.build, design: 'different' }) : undefined} />
+    {!search.build && !search.design && availability.data?.reason === 'teacherPicturesOff' ? <p>{t('themeDesign.closed.teacherPicturesOff')}</p> : null}
+    {search.build && !search.design ? <OwnBuild key={search.build} id={search.build} startOpen={search.look === '1'}
+      picturesOff={list.data?.picturesAllowed === false} onBack={() => void page()} onRedesign={allowed ? () => void page({ build: search.build, design: 'different' }) : undefined} />
+      : search.design && availability.isPending ? <p role="status">{t('common.loading')}</p>
+      : search.design && availability.isError ? <Alert>{buildError(t, availability.error, true)} <Button onPress={() => void availability.refetch()}>{t('themeDesign.tryAgain')}</Button></Alert>
       : search.design && !allowed ? <p>{t('themeDesign.closed.teacherPicturesOff')}</p>
       : search.design ? <div className="cc-card cc-stack"><DesignPanel role="teacher" redesignOf={search.design === 'different' ? search.build : undefined}
         onCancel={() => page()} onOpenBuild={(build) => page({ build })}
@@ -275,6 +299,18 @@ export default function TeacherThemes({ search }: { search: Readonly<Record<stri
           page({ build: build.id });
         }} /></div>
       : <>
+        <section className="cc-card cc-stack" aria-labelledby="teacher-builtin-themes">
+          <h2 className="cc-h2" id="teacher-builtin-themes">{t('themeCopy.heading')}</h2>
+          <ul className="cc-theme-catalogue">
+            {THEME_KEYS.map((theme) => <li key={theme} className="cc-stack">
+              <ThemePreview theme={theme} compact />
+              <CopyThemeButton role="teacher" theme={theme} name={t(themeLabelKey(theme))} onOpen={(id) => {
+                void qc.invalidateQueries({ queryKey: listKey, exact: true });
+                return page({ build: id, look: '1' });
+              }} />
+            </li>)}
+          </ul>
+        </section>
         {allowed && (availability.data?.open || availability.data?.latestId) ? <div><Button variant="primary" onPress={() => page({ design: '1' })}>{t('themeDesign.start')}</Button></div>
           : allowed ? <p role="status">{t(`themeDesign.closed.${availability.data?.reason ?? 'chatNotReady'}`)}</p> : null}
         <p>{t('themeDesign.retention')}</p>

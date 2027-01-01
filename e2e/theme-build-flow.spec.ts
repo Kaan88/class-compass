@@ -503,7 +503,7 @@ for (const locale of ['en', 'tr'] as const) {
       await ok(page, 'PUT', SETTINGS, { teacherPicturesAllowed: false });
       await t.goto('/teacher');
       await expect(t.getByTestId('menu-today')).toBeVisible();
-      await expect(t.getByTestId('menu-today').getByRole('link', { name: words['themeDesign.title'] })).toHaveCount(0);
+      await expect(t.getByTestId('menu-today').getByRole('link', { name: words['themeDesign.title'] })).toBeVisible();
       await t.goto('/teacher/themes');
       await expect(t.getByText(words['themeDesign.closed.teacherPicturesOff'])).toBeVisible();
       await shot(t, 'teacher-switch-off');

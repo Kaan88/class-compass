@@ -1875,7 +1875,7 @@ export const themeBuilds = sqliteTable('theme_builds', {
   id: text('id').primaryKey(),
   key: text('key').notNull().unique(),
   packageJson: text('package_json', { mode: 'json' }).$type<ThemePackage>().notNull(),
-  textsJson: text('texts_json', { mode: 'json' }).$type<BuildTexts & { lookHistory?: import('../../shared/themePackage/customLook.ts').LookHistory }>().notNull(),
+  textsJson: text('texts_json', { mode: 'json' }).$type<BuildTexts & { builtinSource?: import('../../shared/themes.ts').BuiltinThemeKey; lookHistory?: import('../../shared/themePackage/customLook.ts').LookHistory }>().notNull(),
   version: integer('version').notNull().default(1),
   savedRevision: integer('saved_revision'),
   // Null marks an administrator build. Keep a removed teacher's id until the normal purge; the

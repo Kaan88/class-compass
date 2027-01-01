@@ -508,8 +508,9 @@ console.log(report.errors, report.warnings);
 | `outline` (optional) | The frame of the big boxes and dialogs; default: the base's. See "Frames" |
 | `sets` (optional) | `achievementFrame` and `avatarFamiliesFirst` |
 
-An unknown or misspelt field is an error. A package cannot set the button and student card radii of a built-in theme;
-its buttons use `radiusSmRem` and its student cards `radiusRem`.
+An unknown or misspelt field is an error. By default a package's buttons use `radiusSmRem` and its student cards
+`radiusRem`. `shape.borrowCorners: true` uses the built-in base's separate button and student card radii where present;
+it is not an arbitrary CSS length.
 
 Ambient example: `"ambient": { "density": "many", "moves": ["flap", "automatic", "spin"] }`.
 Moves: `automatic`, `drift`, `rise`, `fall`, `twinkle`, `flap`, `swim`, `pulse`, `sway`, `spin`, `bob`.
@@ -617,6 +618,14 @@ every check on all six bases (tested); lay it over the colours of the base's pac
 
 Checking a key that exists offers **Replace the saved theme**, which keeps its status. If another save changed
 that revision after you checked, check the package again before replacing it.
+
+### Make your own version
+
+On **Themes** (administrators) or **My themes** (teachers), choose **Make my own version** on a built-in theme.
+The app opens the look editor for an unpublished copy. No picture is generated or stored; the copy uses the
+original pictures, frame and scene layout. The pattern still follows the package opacity limit. Reset restores
+the copied look, not anyone else's work. Teachers explicitly send it for review; administrators save and
+publish through the usual draft review. The copy does not require a school chat or picture connection.
 
 ### Examples
 

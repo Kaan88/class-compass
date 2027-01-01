@@ -223,6 +223,10 @@ A theme sets the colours, letters, shapes, mascot, pictures, sounds and celebrat
 
 A theme can come as a **picture bundle (.cctheme)** or a **recolour (.json)**. A picture bundle can bring its own static pictures. A recolour changes colours, letters, shapes, frames, movement and sounds but uses the built-in theme's pictures. Neither format can run a program or fetch a picture from another site.
 
+### Make your own version
+
+In **Built-in themes**, choose **Make my own version**. The look editor opens right away. The copy keeps the original pictures for free and never changes the original. You can rename it or try new colours; resetting takes you back to the look you started with. Choose **Save as draft**, then review and publish it from **Themes** when it is ready. You can make another copy of the same theme at any time. **Edit pictures** is optional.
+
 ### Making a theme with pictures
 
 On **Admin → Themes**, start a build, choose a base theme and describe the mascot, scene and style.
@@ -327,7 +331,7 @@ Teachers use these connections on their **Assistant** page once you switch the a
 
 ### Theme pictures
 
-**Theme pictures** (under **School default**) sets up the school's picture connection. Administrators can make pictures in **Themes**. Teachers use **My themes** when you turn on teacher pictures.
+**Theme pictures** (under **School default**) sets up the school's picture connection. Administrators can make pictures in **Themes**. Teachers can always use **My themes** to copy and change a built-in theme. Turn on teacher pictures to let them make new pictures.
 
 - **Which connections can make pictures**: a school connection to OpenAI, Google Gemini, OpenRouter or an OpenAI-compatible server, with a model that makes pictures (for example an OpenAI GPT image model, a Gemini image model or Imagen). Anthropic makes no pictures. In the list, such a connection has **Test picture generation: …** next to each model: it asks for a plain red circle on white, then for the same circle in blue from that first picture, and says whether the model makes pictures and whether it can work from a reference picture. Both test pictures count against the limits below. The list shows each model as "makes pictures", "makes pictures, also from a reference", "picture test failed" or "pictures not tested".
 - **Picture connection and model**: the one connection theme pictures are made with. It is separate from the assistant's default, so the assistant may use a provider that makes no pictures. Pictures are never made with a teacher's own connection. Deleting the connection, or removing the model from its list, clears the choice.

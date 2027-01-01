@@ -116,7 +116,7 @@ function BuildList({ list, reason, error, showDesign }: { showDesign: boolean; l
             <li key={item.id} className="cc-stack">
               <strong>{name}</strong>
               {item.teacherOwned ? <span>{t('themeDesign.teacherOwned', { name: item.ownerName ?? t('themeDesign.teacherUnknown') })}</span> : null}
-              <span>{t('themes.build.count', { ready: item.ready, total: item.total })}</span>
+              <span>{item.builtinCopy ? t('themeCopy.keepsPictures') : t('themes.build.count', { ready: item.ready, total: item.total })}</span>
               <div className="cc-row">
                 <a className={buttonClass()} href={Build.themeBuildPath(item.id) + (item.guided ? '&guided=1' : '')} onClick={(event) => {
                   if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -166,6 +166,14 @@ function BuildList({ list, reason, error, showDesign }: { showDesign: boolean; l
   );
 }
 
+function PictureArea({ optional, children }: { optional: boolean | undefined; children: ReactNode }) {
+  const { t } = useI18n();
+  return optional ? <details className="cc-disclosure">
+    <summary>{t('themeDesign.editPictures')}</summary>
+    <div className="cc-stack">{children}</div>
+  </details> : children;
+}
+
 function BuildDetail({ id, reason, canMake, onSaved, children, guided, openLook }: {
   id: string;
   openLook: boolean;
@@ -195,8 +203,8 @@ function BuildDetail({ id, reason, canMake, onSaved, children, guided, openLook 
     },
   });
   const { refetch } = query;
-  const editor = query.data ? <EditLook role="admin" kind="build" id={id} startOpen={openLook}
-    art={{ pictures: query.data.pictures, bandColor: query.data.bandColor }} refreshToken={query.data.version}
+  const editor = query.data ? <EditLook role="admin" kind="build" id={id} startOpen={openLook} headingLevel={2}
+    art={{ pictures: query.data.pictures, bandColor: query.data.bandColor, builtinCopy: query.data.builtinCopy }} refreshToken={query.data.version}
     onSaved={() => refetch({ cancelRefetch: false })} onPending={setLookPending} onOpen={setLookOpen}
     readOnlyReason={query.data.teacherOwned ? query.data.teacherReview === 'waiting' ? 'waiting' : 'teacherOwned' : undefined} /> : null;
   const working = (query.data?.working ?? 0) > 0;
@@ -229,7 +237,7 @@ function BuildDetail({ id, reason, canMake, onSaved, children, guided, openLook 
         <p role="status">{t(`themeDesign.state.${query.data.teacherReview ?? 'making'}`)}</p>
         {editor}
         <div><Button onPress={back}>{t('common.back')}</Button></div>
-      </div> : query.data && guided ? <div className="cc-card cc-stack">
+      </div> : query.data && guided && !query.data.builtinCopy ? <div className="cc-card cc-stack">
         <div><Button onPress={back}>{t('common.back')}</Button></div>
         <h1 id="theme-build-heading" className="cc-h1">{t('themes.build.heading')}</h1>
         {editor}
@@ -245,7 +253,7 @@ function BuildDetail({ id, reason, canMake, onSaved, children, guided, openLook 
           }}
           refresh={() => query.refetch()} />
         <div><Button onPress={() => void navigate({ to: '/admin/themes', search: { build: id } })}>{t('themeDesign.editPictures')}</Button></div>
-      </div> : query.data ? <BuildEditor build={query.data} reason={reason} canMake={canMake} onSaved={onSaved} onBack={back} lookEditor={editor} lookPending={lookPending}
+      </div> : query.data ? <BuildEditor build={query.data} reason={reason} canMake={canMake} onSaved={onSaved} onBack={back} lookEditor={editor} lookPending={lookPending} openLook={openLook}
         setBuild={(next) => {
           if (canContinueEditing(qc, account)) {
             qc.setQueryData<Build.ThemeBuild>(key, (previous) => previous && previous.version > next.version ? previous : next);
@@ -327,10 +335,11 @@ function ActionFeedback({ feedback }: { feedback?: Feedback | undefined }) {
   </div>;
 }
 
-function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEditor, lookPending }: {
+function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEditor, lookPending, openLook }: {
   build: Build.ThemeBuild;
   lookEditor: ReactNode;
   lookPending: boolean;
+  openLook: boolean;
   setBuild: (build: Build.ThemeBuild) => void;
   canMake: boolean;
   reason: Readiness | null;
@@ -340,7 +349,8 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
   const { t, locale } = useI18n();
   const { id } = build;
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
+  // A directly opened look editor focuses its own heading.
+  useEffect(() => { if (!openLook) heading.current?.focus({ preventScroll: true }); }, [openLook]);
   const qc = useQueryClient();
   const account = adminOf(qc);
   const [edits, setEdits] = useState(() => editBuffers.get(qc)?.get(id) ?? emptyEdits());
@@ -377,8 +387,8 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
   const pictures = useMemo(() => build.pictures.filter((p) => Build.pictureOffered(p.id, { scheme })), [build.pictures, scheme]);
   const restored = useMemo(() => PictureManifest.safeParse(build.package.pictures).data, [build.package.pictures]);
   const fallback = useMemo(() => restored ? buildBase({ ...build.package, pictures: undefined }) : null, [build.package, restored]);
-  const preview = useMemo(() => base ? buildPreview(base, id, pictures, build.bandColor, fallback) : null,
-    [base, id, pictures, build.bandColor, fallback]);
+  const preview = useMemo(() => base ? buildPreview(base, id, pictures, build.bandColor, fallback, undefined, false, build.builtinCopy) : null,
+    [base, id, pictures, build.bandColor, fallback, build.builtinCopy]);
   const mascot = Build.buildMascotPlan((id) => pictures.some((p) => p.id === id && p.choice === 'own' && p.sha));
   const idle = pictures.find((p) => p.id === IDLE);
   const refused = build.working ? [] : pictures.filter((p) => p.state === 'failed' && p.choice !== 'none' && p.failure !== 'cancelled');
@@ -516,20 +526,22 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
       <p>{t('themes.build.retention')}</p>
       {build.olderThanDraft ? <Alert kind="warning">{t('themes.build.olderThanDraft')}</Alert> : null}
       {build.package.pictures ? <p>{t('themes.build.resumed')}</p> : null}
-      {reason ? <ReadinessNotice reason={reason} /> : null}
+      {reason && !build.builtinCopy ? <ReadinessNotice reason={reason} /> : null}
       {lookEditor}
       <div className="cc-card cc-stack">
         <div role="status">
-          <p>{t('themes.build.count', { ready: build.ready, total: build.total })}</p>
-          <p>{t('themes.build.left', { today: build.left.today, month: build.left.month, build: build.left.build })}</p>
+          {build.builtinCopy ? <p>{t('themeCopy.keepsPictures')}</p> : <>
+            <p>{t('themes.build.count', { ready: build.ready, total: build.total })}</p>
+            <p>{t('themes.build.left', { today: build.left.today, month: build.left.month, build: build.left.build })}</p>
+          </>}
           {build.working ? <p>{t('themes.build.working', { count: build.working })}</p> : null}
           {refused.length ? <p>{t('themes.build.refusedBatch', { count: refused.length })}</p> : null}
         </div>
         <div className="cc-row">
-          {makeButton('all', pictures.filter(missing), t('themes.build.makeAll'))}
-          <Button aria-disabled={busy || !build.working} onPress={() => {
+          {!build.builtinCopy ? makeButton('all', pictures.filter(missing), t('themes.build.makeAll')) : null}
+          {!build.builtinCopy || build.working ? <Button aria-disabled={busy || !build.working} onPress={() => {
             if (build.working) void run('all', async () => { setBuild(await call(Build.cancelBuildPictures, { id })); });
-          }}>{t('themes.build.stop')}</Button>
+          }}>{t('themes.build.stop')}</Button> : null}
           <a href="#theme-build-preview" className={buttonClass()}>{t('themes.build.preview')}</a>
           <Button variant="primary" aria-disabled={busy || build.working > 0 || dirty || lookPending} onPress={({ target }) => {
             if (target instanceof HTMLElement) target.focus();
@@ -547,6 +559,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
         {feedbackAt('draft')}
         {report ? <ReportView report={report} build /> : null}
       </div>
+      <PictureArea optional={build.builtinCopy}>
       <form className="cc-card cc-stack" onSubmit={(e) => {
         e.preventDefault();
         if (busy || !edits.texts) return;
@@ -587,9 +600,9 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
         return (
           <section key={group} className="cc-stack" aria-labelledby={`theme-build-${group}`}>
             <h2 id={`theme-build-${group}`} className="cc-h2">{label}</h2>
-            {(group === 'mascot' || group === 'illustrations') && idle?.choice !== 'none' && (!idle?.sha || (group === 'mascot' && idleRequested))
+            {!build.builtinCopy && (group === 'mascot' || group === 'illustrations') && idle?.choice !== 'none' && (!idle?.sha || (group === 'mascot' && idleRequested))
               ? <p>{t(idle?.sha ? 'themes.build.idleReview' : 'themes.build.idleFirst')}</p> : null}
-            <div className="cc-row">{makeButton(group, candidates, t('themes.build.makeGroup', { group: label }))}</div>
+            {!build.builtinCopy ? <div className="cc-row">{makeButton(group, candidates, t('themes.build.makeGroup', { group: label }))}</div> : null}
             {feedbackAt(group)}
             <div className="cc-theme-build-grid">
               {items.map((picture) => {
@@ -612,7 +625,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
                       <img src={url} alt={name} loading="lazy" decoding="async" />
                     </div> : <p>{t('themes.build.noPicture')}</p>}
                     <div role="status">
-                      <p>{t(`themes.build.state.${picture.state}`)}</p>
+                      <p>{t(build.builtinCopy && picture.choice === 'base' && picture.state === 'empty' ? 'themes.build.choice.base' : `themes.build.state.${picture.state}`)}</p>
                       {failure ? <p>{t(`themes.build.failure.${failure}`)}</p> : null}
                     </div>
                     {picture.repeatedRefusal ? <p>{t('themes.build.repeatedRefusal')}</p> : null}
@@ -623,7 +636,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
                       <figcaption>{t('themes.build.refusedPicture')}</figcaption>
                     </figure> : null}
                     <div className="cc-row">
-                      {!derived ? makeButton(picture.id, [picture], makeLabel, named(makeLabel)) : null}
+                      {!derived && (!build.builtinCopy || makerReady) ? makeButton(picture.id, [picture], makeLabel, named(makeLabel)) : null}
                       <Button aria-disabled={busy || isWorking(picture)} aria-label={named(t('themes.build.upload'))} onPress={({ target }) => {
                         if (busy || isWorking(picture)) return;
                         if (target instanceof HTMLElement) target.focus();
@@ -665,6 +678,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
           </section>
         );
       })}
+      </PictureArea>
       <div className="cc-stack" id="theme-build-preview" tabIndex={-1}>
         {mascot.reusesIdle || mascot.usesBase ? <p>{t(mascot.reusesIdle ? 'themes.issue.BUILD_REUSE_IDLE_MASCOT' : 'themes.issue.BUILD_PARTIAL_MASCOT')}</p> : null}
         <BuildPreview definition={preview} />

@@ -14,6 +14,7 @@ import { removeCustomTheme, setCustomTheme } from '../../../themes/registry.ts';
 export type EditorArt = {
   pictures: Pick<BuildPicture, 'id' | 'choice' | 'sha' | 'autoFlap'>[];
   bandColor: string | null;
+  builtinCopy?: true;
 };
 
 export function editorFloatPictures(look: LookSettings, art: EditorArt | undefined, role: 'admin' | 'teacher', id: string) {
@@ -37,7 +38,7 @@ export function useEditorDefinition(look: LookSettings, art: EditorArt | undefin
     return base && art ? buildPreview(base, id, art.pictures, art.bandColor, null,
       role === 'admin' ? ownPicture : (build, picture) =>
         picture.sha ? urlFor(teacherBuildPicture, { id: build, picture: picture.id, sha: picture.sha }) : undefined,
-      true) : base;
+      true, art.builtinCopy) : base;
   }, [art, id, key, look, role]);
 }
 

@@ -14,6 +14,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStor
 import * as Th from '../../../shared/contracts/themes.ts';
 import { listThemeBuilds, resumeThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
 import { reasonOf } from '../../lib/errors.ts';
+import { CopyThemeButton } from '../../modules/themeDesign/CopyThemeButton.tsx';
 import type { MessageKey } from '../../../shared/i18n/index.ts';
 import '../../../shared/i18n/areas/theming.ts';
 import { pickText, translate } from '../../../shared/i18n/index.ts';
@@ -905,6 +906,10 @@ function ThemesCatalogue({ builds }: { builds: ReactNode }) {
                   {t('themes.action.export')}
                 </Button>
               </div>
+              {isThemeKey(def.key) ? <CopyThemeButton theme={def.key} name={t(def.labelKey)} role="admin" onOpen={async (id) => {
+                void qc.invalidateQueries({ queryKey: ['sensitive', 'theme-builds'], exact: true });
+                await navigate({ to: '/admin/themes', search: { build: id, look: '1' } });
+              }} /> : null}
             </li>
           ))}
         </ul>

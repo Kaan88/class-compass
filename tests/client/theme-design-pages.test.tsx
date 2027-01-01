@@ -7,6 +7,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { ApiError } from '../../src/client/lib/api.ts';
 import * as B from '../../src/shared/contracts/themeBuilds.ts';
+import { CopyThemeButton } from '../../src/client/modules/themeDesign/CopyThemeButton.tsx';
+import { DEFAULT_THEME } from '../../src/shared/themes.ts';
 import { PictureChanges } from '../../src/client/modules/themeDesign/TeacherThemes.tsx';
 import * as D from '../../src/shared/contracts/themeDesigns.ts';
 import { I18nProvider } from '../../src/client/lib/i18n.tsx';
@@ -24,6 +26,33 @@ afterEach(() => { cleanup(); api.mockReset(); });
 const wrap = (node: React.ReactNode, locale: 'en' | 'tr', qc = new QueryClient()) => render(
   <QueryClientProvider client={qc}><I18nProvider locale={locale}>{node}</I18nProvider></QueryClientProvider>,
 );
+it.each([['admin', 'en'], ['teacher', 'tr']] as const)('D-372: on-button retry uses one free operation (%s, %s)', async (role, locale) => {
+  const words = locale === 'en' ? en : tr;
+  const endpoint = role === 'admin' ? B.copyBuiltinTheme : B.teacherCopyBuiltinTheme;
+  const reply = Promise.withResolvers<{ id: string }>();
+  api.mockReturnValueOnce(reply.promise).mockResolvedValueOnce({ id: 'copy-id' });
+  const onOpen = vi.fn();
+  wrap(<CopyThemeButton theme={DEFAULT_THEME} name={words[`theme.${DEFAULT_THEME}`]} role={role} onOpen={onOpen} />, locale);
+  const user = userEvent.setup();
+  const button = screen.getByRole('button', { name: words['themeCopy.makeNamed'].replace('{name}', words[`theme.${DEFAULT_THEME}`]) });
+  button.focus();
+  await user.keyboard('{Enter}{Enter}');
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  expect(onOpen).not.toHaveBeenCalled();
+  await act(async () => { reply.reject(new Error('lost reply')); });
+  const error = screen.getByRole('alert');
+  expect(error.textContent).toBe(words['themeCopy.error']);
+  expect(button.getAttribute('aria-describedby')).toBe(error.id);
+  const [ep, input] = api.mock.calls[0]!;
+  expect(ep).toBe(endpoint);
+  expect(endpoint.input.parse(input)).toEqual({ key: DEFAULT_THEME, opId: input.opId });
+  await user.click(button);
+  expect(api.mock.calls).toEqual([[endpoint, input], [endpoint, input]]);
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith('copy-id');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 const blankActions = { onCancel: vi.fn(), onStarted: vi.fn(), onOpenBuild: vi.fn() };
 
 it.each(['en', 'tr'] as const)('THM-10: closed design has words for a teacher and a connection link only for an admin (%s)', async (locale) => {

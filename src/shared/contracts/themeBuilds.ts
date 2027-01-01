@@ -8,6 +8,7 @@
  */
 import { z } from 'zod';
 import { SHA256, type PictureManifest, type PictureRef } from '../themePackage/bundle.ts';
+import { THEME_KEYS } from '../themes.ts';
 import { ThemeSlug } from '../themePackage/contractParts.ts';
 import { LookPath, LookSettings, OptionalLookField, OPTIONAL_LOOK_FIELDS } from '../themePackage/customLook.ts';
 import { HexColor, Sounds, Typography } from '../themePackage/schema.ts';
@@ -114,6 +115,7 @@ export const ThemeBuildSummary = z.object({
   name: z.object({ en: z.string(), tr: z.string() }).meta(pii('label')),
   /** Grows with every change, also when a job ends. */
   version: z.number().int(),
+  builtinCopy: z.literal(true).optional(),
   ready: z.number().int(),
   working: z.number().int(),
   total: z.number().int(),
@@ -192,6 +194,9 @@ export const listThemeBuilds = endpoint({
 export const getThemeBuild = endpoint({ method: 'GET', path: '/api/admin/theme-builds/:id', access: 'admin', background: true, input: Id, output: ThemeBuild });
 /** Starts a build; nothing is sent to a provider. 409 `THEME_KEY_TAKEN`; 400 `NAME_IN_PROMPT`. */
 export const createThemeBuild = endpoint({ method: 'POST', path: '/api/admin/theme-builds', access: 'admin', input: z.object({ source: Source, texts: BuildTexts }), output: ThemeBuild });
+const BuiltinCopyInput = z.strictObject({ key: z.enum(THEME_KEYS), opId: z.uuid() });
+/** Starts a free working copy from the server's built-in look. No picture or review action. */
+export const copyBuiltinTheme = endpoint({ method: 'POST', path: '/api/admin/theme-builds/copy', access: 'admin', input: BuiltinCopyInput, output: Id });
 export const resumeThemeBuild = endpoint({
   method: 'POST', path: '/api/admin/theme-builds/resume', access: 'admin',
   input: z.object({ key: ThemeSlug, revision: z.number().int().positive(), lookOnly: z.boolean().optional() }), output: ThemeBuild,
@@ -251,7 +256,7 @@ export const deleteThemeBuild = endpoint({ method: 'DELETE', path: '/api/admin/t
 
 /** Teachers get a positive list, never a raw build, package, prompt or model record. */
 export const TeacherBuildSummary = ThemeBuildSummary.pick({
-  id: true, name: true, version: true, ready: true, working: true, total: true, createdAt: true, updatedAt: true,
+  id: true, name: true, version: true, builtinCopy: true, ready: true, working: true, total: true, createdAt: true, updatedAt: true,
 }).extend({
   readyToSend: z.literal(true).optional(),
   review: z.discriminatedUnion('state', [
@@ -293,6 +298,7 @@ export type TeacherBuild = z.infer<typeof TeacherBuild>;
 const teacherBuildPath = '/api/teacher/theme-builds' as const;
 export const teacherBuilds = endpoint({ method: 'GET', path: teacherBuildPath, access: 'teacher', input: Empty,
   output: z.object({ builds: z.array(TeacherBuildSummary), picturesAllowed: z.boolean() }) });
+export const teacherCopyBuiltinTheme = endpoint({ method: 'POST', path: `${teacherBuildPath}/copy`, access: 'teacher', input: BuiltinCopyInput, output: Id });
 export const teacherBuild = endpoint({ method: 'GET', path: `${teacherBuildPath}/:id`, access: 'teacher', background: true, input: Id, output: TeacherBuild });
 export const teacherMakeBuildPictures = endpoint({ method: 'POST', path: `${teacherBuildPath}/:id/make`, access: 'teacher', input: makeBuildPictures.input, output: TeacherBuild });
 export const teacherCancelBuildPictures = endpoint({ method: 'POST', path: `${teacherBuildPath}/:id/cancel`, access: 'teacher', input: Id, output: TeacherBuild });
