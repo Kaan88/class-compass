@@ -28,6 +28,10 @@ export const slotOfBuiltFile = (url: string): PictureSlot | null => {
 export const homeSlots = (level: DecoLevel, has: (slot: PictureSlot) => boolean = () => true): PictureSlot[] =>
   (['mascot.idle', 'pattern', 'scene.strip'] as const).filter((slot) => has(slot) && (slot === 'mascot.idle' ? level === 'full' : drawsAt(SLOTS[slot].level, level)));
 
+/** What the home asks for later, while idle: the two poses of the animated celebration, at Full only (D-370). */
+export const idlePair = (level: DecoLevel, has: (slot: PictureSlot) => boolean = () => true): PictureSlot[] =>
+  (level === 'full' && has('mascot.cheer') && has('mascot.celebrate') ? ['mascot.celebrate', 'mascot.cheer'] : []);
+
 const SPRITES: readonly string[] = SPRITE_SLOTS;
 const pictures = Object.fromEntries(PICTURE_SLOTS.map((slot) => [slot, SPRITES.includes(slot) ? [`${BASE}${slot}.0.webp`] : `${BASE}${slot}.webp`]));
 

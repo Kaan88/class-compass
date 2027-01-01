@@ -679,7 +679,7 @@ export function BoardApp({ token }: { token: string | null }) {
       {themeKnown ? <ThemeScene documentFlag /> : null}
       {themeKnown || shownPhase === 'gone' || shownPhase === 'retry' ? <ThemeBackdrop /> : null}
       <Inner phase={shownPhase} board={themeKnown ? board : null} live={live} />
-      <CelebrationLayer />
+      <CelebrationLayer themeKnown={themeKnown} />
     </I18nProvider>
   );
 }

@@ -375,12 +375,15 @@ export function CelebrationPreview({ play }: { play: number }) {
   return <PictureShow preview queue={queue} mode={mode} allowPair />;
 }
 
-/** Staff warms all poses; student and hall can warm a budgeted pair after first view. */
-export function CelebrationLayer({ warm = 'celebrate' }: { warm?: 'all' | 'celebrate' }) {
+/**
+ * Staff warms all poses; student and hall can warm a budgeted pair after first view. Those two start on the default
+ * theme until their data says which one they have: `themeKnown` keeps its poses from being loaded for nothing (D-328).
+ */
+export function CelebrationLayer({ warm = 'celebrate', themeKnown = true }: { warm?: 'all' | 'celebrate'; themeKnown?: boolean }) {
   const mode = motionMode(useDisplay());
   const def = useTheme();
   const allowPair = warm === 'all' || !def.custom || def.idleCelebrationPair === true;
-  const pairHandled = useWarmCelebrationPair(allowPair && mode === 'full');
+  const pairHandled = useWarmCelebrationPair(themeKnown && allowPair && mode === 'full');
   useWarmMascot(warm, pairHandled);
   // The listener stays registered for the layer's whole life: re-adding it whenever the theme or display
   // changed left a gap in which a celebrate() from a component's effect in the same commit (the student

@@ -1,10 +1,11 @@
 /**
  * The student page of a picture theme on a phone (S56d, D-328; THM-7, UX-2, UX-6), at 390×844:
  * - the picture budget, measured from what the page asks for: at Balanced the strip and the pattern, at Full the
- *   idle mascot too, together at most 200 KB; nothing else, so never the classroom's scene and no
- *   celebration picture (that none can hold back the first render is the build's check, `scripts/student-budget.ts`). The review fixtures are measured with every slot at its byte limit (`pictureFixture.ts`),
- *   every finished picture theme (from S57) with its own files, and an imported theme with its base's only, also
- *   when its package arrives late (S58a);
+ *   idle mascot too, together at most 200 KB; then, while idle, a built-in theme's two celebration poses, once and
+ *   never another theme's (D-370); nothing else, so never the classroom's scene (that none can hold back the first
+ *   render is the build's check, `scripts/student-budget.ts`). The review fixtures are measured with every slot at its
+ *   byte limit (`pictureFixture.ts`), every finished picture theme (from S57) with its own files, the two poses
+ *   included, and an imported theme with its base's only, also when its package arrives late (S58a);
  * - the strip and the mascot stand in the flow above the greeting and under no text; axe clean; with 200 % text in
  *   English and Turkish nothing runs off the side; hidden in print and in forced colours.
  * Fictional demo data only; the class's language and theme are put back.
@@ -13,10 +14,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { PICTURE_BUDGETS } from '../src/shared/themePackage/slots.ts';
+import { PICTURE_BUDGETS, type PictureSlot } from '../src/shared/themePackage/slots.ts';
 import { THEMES } from '../src/client/themes/registry.ts';
 import { api, ensurePin, login, setTextScale, studentLinkUrl } from './helpers.ts';
-import { drawPictureTheme, homeSlots, slotOfBuiltFile, slotOfUrl } from './pictureFixture.ts';
+import { drawPictureTheme, homeSlots, idlePair, slotOfBuiltFile, slotOfUrl } from './pictureFixture.ts';
 import { FIXTURES } from './review/fixtures.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
@@ -73,12 +74,16 @@ for (const fixture of Object.keys(FIXTURES))
         // Each address once: any Playwright route turns the browser's cache off, so a picture is asked for again whenever
         // its element is drawn anew (with the cache on, a finished theme's pictures are asked for once; a route that
         // matches nothing makes it two). The finished themes below have no route, and there every answer counts.
-        const answers = new Map<string, Set<number>>();
-        for (const p of await pictures()) if (slotOfUrl(p.url)) answers.set(p.url, (answers.get(p.url) ?? new Set()).add(p.bytes));
-        const theme = [...answers].map(([address, sizes]) => ({ slot: slotOfUrl(address)!, bytes: Math.max(...sizes) }));
-        // Exactly these: no scene.back, no celebration pose or sprite, no classroom-only slot.
-        expect(theme.map((p) => p.slot).sort()).toEqual(homeSlots(level));
-        const total = theme.reduce((n, p) => n + p.bytes, 0);
+        const drawn = async () => {
+          const answers = new Map<string, Set<number>>();
+          for (const p of await pictures()) if (slotOfUrl(p.url)) answers.set(p.url, (answers.get(p.url) ?? new Set()).add(p.bytes));
+          return [...answers].map(([address, sizes]) => ({ slot: slotOfUrl(address)!, bytes: Math.max(...sizes) }));
+        };
+        // Exactly these: no scene.back, no sprite, no classroom-only slot; the two poses come when the page is idle.
+        await expect.poll(async () => (await drawn()).map((p) => p.slot).sort()).toEqual([...homeSlots(level), ...idlePair(level)].sort());
+        // At their byte limits the two poses cannot fit as well: a built-in theme's own files are measured with them below,
+        // and an imported theme gets them only when the server has found that all of them fit (`idleCelebrationPair`).
+        const total = (await drawn()).filter((p) => homeSlots(level).includes(p.slot)).reduce((n, p) => n + p.bytes, 0);
         expect(total).toBeGreaterThan(0);
         expect(total, `${Math.round(total / 1024)} KB of theme pictures`).toBeLessThanOrEqual(PICTURE_BUDGETS.studentHome);
       } finally {
@@ -98,9 +103,11 @@ for (const def of Object.values(THEMES)) {
       try {
         await expect(page.locator('html')).toHaveAttribute('data-theme', def.key);
         await expect(page.getByTestId('student-strip').locator('img').first()).toBeVisible();
-        const theme = (await pictures()).flatMap((p) => (slotOfBuiltFile(p.url) ? [{ slot: slotOfBuiltFile(p.url)!, bytes: p.bytes }] : []));
-        expect(theme.map((p) => p.slot).sort()).toEqual(homeSlots(def.level ?? 'calm', (slot) => Boolean(def.pictures?.[slot])));
-        expect(theme.reduce((n, p) => n + p.bytes, 0)).toBeLessThanOrEqual(PICTURE_BUDGETS.studentHome);
+        const drawn = async () => (await pictures()).flatMap((p) => (slotOfBuiltFile(p.url) ? [{ slot: slotOfBuiltFile(p.url)!, bytes: p.bytes }] : []));
+        const has = (slot: PictureSlot) => Boolean(def.pictures[slot]);
+        // Each once: a second pose would be the default theme's, loaded before the page knew its own.
+        await expect.poll(async () => (await drawn()).map((p) => p.slot).sort()).toEqual([...homeSlots(def.level, has), ...idlePair(def.level, has)].sort());
+        expect((await drawn()).reduce((n, p) => n + p.bytes, 0)).toBeLessThanOrEqual(PICTURE_BUDGETS.studentHome);
       } finally {
         await ctx.close();
       }

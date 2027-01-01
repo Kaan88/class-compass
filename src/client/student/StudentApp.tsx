@@ -849,7 +849,7 @@ export function StudentApp({ token, open = openLink }: { token: string | null; o
       )}
       <Toaster />
       {/* The student's own new achievements are celebrated on their page (S13c, D-122). */}
-      <CelebrationLayer />
+      <CelebrationLayer themeKnown={themeKnown} />
     </I18nProvider>
   );
 }

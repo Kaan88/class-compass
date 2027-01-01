@@ -62,6 +62,15 @@ describe('mascot warm-up', () => {
     expect(loaded).toEqual([pictures['mascot.cheer'], pictures['mascot.celebrate']]);
   });
 
+  it('asks for no pose of the default theme while the page does not know its own theme yet (D-328)', () => {
+    const view = render(<CelebrationLayer themeKnown={false} />);
+    idle.forEach((cb) => cb());
+    expect(loaded).toEqual([]);
+    view.rerender(<CelebrationLayer themeKnown />);
+    idle.forEach((cb) => cb());
+    expect(loaded).toHaveLength(2);
+  });
+
   const imported = (eligible: boolean) => {
     const pkg = packageFromDefinition(themeOf(DEFAULT_THEME), { key: 'idle-test-look', copyOf: (_, label) => label });
     const slots = MASCOT_POSES.map((pose) => `mascot.${pose}`);
@@ -111,7 +120,7 @@ describe('mascot warm-up', () => {
 
   it('the real roots mount the layer: staff with all poses, student page and board with the default', () => {
     expect(read('routes/Root.tsx')).toContain('<CelebrationLayer warm="all" />');
-    expect(read('student/StudentApp.tsx')).toContain('<CelebrationLayer />');
-    expect(read('board/BoardApp.tsx')).toContain('<CelebrationLayer />');
+    expect(read('student/StudentApp.tsx')).toContain('<CelebrationLayer themeKnown={themeKnown} />');
+    expect(read('board/BoardApp.tsx')).toContain('<CelebrationLayer themeKnown={themeKnown} />');
   });
 });
