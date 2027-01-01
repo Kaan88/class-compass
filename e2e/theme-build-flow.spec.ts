@@ -534,10 +534,12 @@ for (const locale of ['en', 'tr'] as const) {
       await openAdminDesign();
       await expect(page.getByRole('textbox', { name: words['themeDesign.description'] })).toBeVisible();
       await shot(page, 'admin-description');
-      const moreOptions = page.getByTestId('theme-design').locator('summary');
+      const moreLabel = page.getByText(words['themeDesign.more'], { exact: true });
+      const fileDisclosure = page.getByTestId('theme-design').locator('details').filter({ has: moreLabel });
+      const moreOptions = fileDisclosure.locator('summary');
       await moreOptions.press('Enter');
-      await expect(page.getByTestId('theme-design').locator('details')).toHaveAttribute('open', '');
-      const fileOptions = page.getByTestId('theme-design').locator('summary + div');
+      await expect(fileDisclosure).toHaveAttribute('open', '');
+      const fileOptions = fileDisclosure.locator('summary + div');
       expect(await fileOptions.evaluate((el) => parseFloat(getComputedStyle(el).marginBlockStart))).toBeGreaterThan(0);
       await shot(page, 'admin-more-options');
       await moreOptions.press('Enter');
@@ -695,10 +697,10 @@ for (const locale of ['en', 'tr'] as const) {
       await button(t, words['common.cancel']).press('Enter');
       await reopen.press('Enter');
       await t.locator('summary').filter({ hasText: words['themeDesign.editPictures'] }).press('Enter');
-      await t.getByLabel(words['themeDesign.editPictures'], { exact: true }).selectOption('pattern');
+      await t.getByRole('combobox', { name: words['themeDesign.editPictures'], exact: true }).selectOption('pattern');
       await button(t, words['themeDesign.noPicture']).press('Enter');
       await expect(t.getByText(words['common.saved'], { exact: true })).toBeVisible();
-      await t.getByLabel(words['themeDesign.editPictures'], { exact: true }).selectOption('mascot.sleepy');
+      await t.getByRole('combobox', { name: words['themeDesign.editPictures'], exact: true }).selectOption('mascot.sleepy');
       await button(t, words['themeDesign.noPicture']).press('Enter');
       await expect(t.getByText(words['common.saved'], { exact: true })).toBeVisible();
       await gallery.press('Enter');
