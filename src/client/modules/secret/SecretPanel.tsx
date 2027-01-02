@@ -3,9 +3,9 @@
  * - dashboard panel: "Choose secret students" → "2 secret students chosen" with the mascot and NO
  *   names. The panel only knows counts from the polled lesson state, so it looks the same after a
  *   refresh or a class switch and never reveals who was chosen (SEC-3);
- * - End Lesson step, in two halves (D-356): for the class a calm reveal (names + avatars) and the
- *   celebration (the hop respects the motion settings, THM-5); for the teacher, in the teacher part,
- *   Goal met / Still practising and an optional note per student.
+ * - End Lesson (D-375): a calm reveal (names + avatars) and celebration for the class (the hop
+ *   respects the motion settings, THM-5); after the reveal, Goal met / Still practising and an
+ *   optional note per student for the teacher's records.
  * - S13b (D-110): the reveal is a short show: 3-2-1 countdown, drum roll, the cards one by one with a
  *   sound each, then a fanfare; "Celebrate" plays the full-screen celebration. Reduced motion keeps
  *   the order without movement and replaces the loud cues with one soft chime at the end; with
@@ -483,7 +483,7 @@ function SecretRecordStep({ lesson, value, onChange, reviewAnswers }: {
     onChange({ ...value, outcomes: [...(value.outcomes ?? []).filter((x) => x.selectionId !== sel.selectionId), { ...previous, ...patch }] });
   };
   return (
-    <div className="cc-stack cc-reveal" data-testid="secret-records" data-step={override ? undefined : 'secret-records'}>
+    <div className="cc-stack cc-reveal" role="group" aria-label={`${t('secret.endTitle')}: ${t('secret.yourRecord')}`} data-testid="secret-records" data-step={override ? undefined : 'secret-records'}>
       <ul className="cc-reveal__list">
         {reveal.selections.map((sel) => {
           const draft = answerFor(sel.selectionId);

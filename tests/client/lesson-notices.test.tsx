@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LessonNotices as Notices, LessonSummary } from '../../src/shared/contracts/lessons.ts';
 import type { NotificationItem } from '../../src/shared/contracts/notifications.ts';
 import { en, tr } from '../messages.ts';
+import { guardTestClock } from './guardTestClock.ts';
 
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
@@ -90,7 +91,9 @@ const wrap = (locale: 'en' | 'tr', node: ReactNode) =>
 const pings = () => calls.filter((c) => c.path === '/api/commands').length;
 const fill = (s: string, vars: Record<string, string>) => s.replace(/\{(\w+)\}/gu, (_, k: string) => vars[k] ?? '');
 
+let pressClock: ReturnType<typeof guardTestClock>;
 beforeEach(() => {
+  pressClock = guardTestClock();
   calls.length = 0;
   queued.length = 0;
   box.status = { ...box.status, online: true, pending: 0 };
@@ -100,6 +103,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  pressClock.restore();
 });
 
 describe('teacher home notices (S37, D-218)', () => {
@@ -256,6 +260,7 @@ describe('the board and End Lesson keep a lesson in use alive (S37, D-218)', () 
     box.status = { ...box.status, online: false };
     wrap('en', <EndLessonFlow context={ctx3a} lesson={live} live draft={null} onDraft={() => {}} onCancel={() => {}} onEnded={() => {}} onQueued={() => {}} />);
     expect(pings()).toBe(0);
+    pressClock.ready();
     fireEvent.click(screen.getByRole('button', { name: en['lesson.saveAndEnd'] }));
     await waitFor(() => expect(queued.map((q) => q.type)).toEqual(['lesson.end']));
     expect(pings()).toBe(0);
@@ -446,6 +451,7 @@ describe('the Secret Students step of a late End Lesson (S42, D-230; SEC-3, SEC-
       expect(queued).toEqual([]);
       await waitFor(() => expect(screen.getAllByRole('radio', { name: m['secret.outcome.goal_met'] })[0]!.getAttribute('aria-checked')).toBe('true'));
       expect(calls.filter((c) => c.path.includes('/secret'))).toEqual([]); // the cached teacher-area read is used, never the classroom one
+      pressClock.ready();
       fireEvent.click(screen.getByRole('button', { name: m['lesson.saveAndEnd'] }));
       await waitFor(() => expect(queued.some((q) => q.type === 'lesson.end')).toBe(true));
       expect(queued.filter((q) => q.type === 'secret.recordOutcome')).toEqual([]);

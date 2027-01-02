@@ -785,7 +785,7 @@ requirements THM-7 to THM-14). Six picture built-ins (Explorer, Deep Sea, Footba
 replace every other theme; the SVG-fragment art path is removed. Each stage ticks only its own boxes; a box about a real
 device or the owner's look stays open until a person did it.
 
-**Status 2026-12-28.** All six picture themes (S57a to S57f) are on main and on the test site (`d0013c2`), with Cancel this lesson (D-360) and the page that reloads itself once when a script is lost (D-361). Production is on `74067ee`; the version prepared for it is `7a5a2a02`, the last one without the S57 themes, because the production freeze has started (OPERATIONS, hotfix procedure). The owner has looked at the six themes and approved the switchover on the test site (2026-12-26); S58a and S58b are built on branches of their own, not on main yet.
+**Status 2026-12-28.** All six picture themes (S57a to S57f) are on main and on the test site (`d0013c2`), with Cancel this lesson (D-360) and the page that reloads itself once when a script is lost (D-361). Production was on `74067ee`. The version prepared at the time was `7a5a2a02`, the last one without the S57 themes; see OPERATIONS for the current production plan. The owner has looked at the six themes and approved the switchover on the test site (2026-12-26); S58a and S58b are built on branches of their own, not on main yet.
 
 **Follow-ups found while building Theming 2** (not part of a stage; none blocks S57)
 - [x] Hall board: a layout of its own, the festival podium (D-365): larger names, tied names in pages instead of tiny ones, upright screens and phones (e2e: up to 40 students on a place and 50 classes on six screen sizes)

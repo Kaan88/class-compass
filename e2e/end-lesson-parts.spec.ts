@@ -8,7 +8,7 @@ import path from 'node:path';
 import { translate, type Locale, type MessageKey } from '../src/shared/i18n/index.ts';
 // Every dictionary registered, staff strings included (D-182).
 import '../tests/messages.ts';
-import { api, ensurePin, login, PIN, setTextScale, wordBreaks } from './helpers.ts';
+import { api, readyEndSave, ensurePin, login, PIN, setTextScale, wordBreaks } from './helpers.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 const SIZES = [
@@ -232,7 +232,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await tabNeverHiddenSmall(page, `${lang} after reveal`);
       await largeText(`${lang}-after-reveal`);
 
-      await flow.getByRole('button', { name: main, exact: true }).press('Enter');
+      await (await readyEndSave(flow.getByRole('button', { name: main, exact: true }))).press('Enter');
       await expect(page.getByTestId('lesson-summary')).toBeVisible();
       await expect(page.getByTestId('summary-reflection')).toHaveText(T('save.saved'));
       await expect(page.getByTestId('summary-goal')).toContainText(T('lessonGoals.outcome.reached'));
@@ -264,7 +264,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await late.locator('[data-step="reflection"]').getByLabel(T('reflection.note')).fill('Start with the weather song');
       if (process.env.CC_SHOTS) await o.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-5-fill-in.png`), fullPage: true });
       expect((await new AxeBuilder({ page: o }).include('[data-testid="end-lesson"]').analyze()).violations.map((v) => v.id)).toEqual([]);
-      await late.getByRole('button', { name: T('common.save'), exact: true }).click();
+      await (await readyEndSave(late.getByRole('button', { name: T('common.save'), exact: true }))).click();
       await expect(o.getByTestId('lesson-summary')).toContainText('Start with the weather song');
       const rounds = (await api(o, 'GET', `${settings}/secret/history`)).body.rounds as Array<{ lessonId: string; selections: Array<{ outcome: string | null }> }>;
       expect(rounds.find((r) => r.lessonId === legacy)!.selections.map((x) => x.outcome).sort()).toEqual(['goal_met', 'still_practising']);
@@ -335,7 +335,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
         await flow.getByRole('radio', { name: T('reflection.rating.3') }).click();
         await flow.locator('[data-step="reflection"]').getByLabel(T('reflection.note')).fill(note);
         expect((await api(page, 'POST', '/api/auth/lock', {})).status).toBe(200);
-        await flow.getByRole('button', { name: T('common.save'), exact: true }).click();
+        await (await readyEndSave(flow.getByRole('button', { name: T('common.save'), exact: true }))).click();
         await expect(flow.getByRole('alert')).toContainText(T('error.LESSON_FILL_IN_LOCKED'));
         return flow;
       };
@@ -396,7 +396,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await page.setViewportSize({ width: 1280, height: 800 });
       const again = await saveLocked(second, 'A first try');
       await again.locator('[data-step="reflection"]').getByLabel(T('reflection.note')).fill(NOTE);
-      await again.getByRole('button', { name: T('common.save'), exact: true }).click();
+      await (await readyEndSave(again.getByRole('button', { name: T('common.save'), exact: true }))).click();
       await expect(again.getByRole('alert')).toContainText(T('error.LESSON_FILL_IN_LOCKED'));
       await openClass();
       await expect(note).toHaveText(T('lessonFillIn.lockedBoard'));
@@ -486,6 +486,52 @@ for (const lang of ['en', 'tr'] as Locale[]) {
   });
 }
 
+for (const gap of [150, 300]) {
+  test(`@mobile two taps on the board's End lesson do not save (${gap} ms apart)`, async ({ browser }, testInfo) => {
+    const viewport = testInfo.project.name === 'mobile' ? { width: 390, height: 844 } : { width: 1536, height: 703 };
+    const device = await browser.newContext({ viewport, hasTouch: true, reducedMotion: 'reduce' });
+    const page = await device.newPage();
+    try {
+      await login(page, 'english');
+      await ensurePin(page);
+      await endActiveLessons(page);
+      const ctx = await context3A(page);
+      const { lessonId } = (await command(page, 'lesson.start', ctx.id, { othersPresent: true })) as { lessonId: string };
+      await page.goto('/classroom');
+      await page.getByRole('button', { name: /^3-A · English/u }).first().click();
+      const end = page.getByRole('button', { name: translate('en', 'lesson.end'), exact: true });
+      await expect(end).toBeInViewport({ ratio: 1 });
+      const b = (await end.boundingBox())!;
+      const x = b.x + b.width / 2;
+      const y = b.y + b.height / 2;
+      let sent = 0;
+      await page.route('**/api/commands', async (route) => {
+        const { commands } = route.request().postDataJSON() as { commands: Array<{ type: string }> };
+        sent += commands.filter((cmd) => cmd.type === 'lesson.end').length;
+        await route.continue();
+      });
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(gap); // The interval between the two taps, not a wait for the UI.
+      await page.touchscreen.tap(x, y);
+      const flow = page.getByTestId('end-lesson');
+      const save = flow.getByRole('button', { name: translate('en', 'lesson.saveAndEnd'), exact: true });
+      await expect(flow).toBeVisible();
+      await expect(save).toBeEnabled();
+      // Make sure the second tap really was over Save, and that it did not send an end.
+      expect(await save.evaluate((button, point) => button.contains(document.elementFromPoint(point.x, point.y)), { x, y })).toBe(true);
+      const active = await api(page, 'GET', '/api/classroom/lessons/active');
+      expect(active.body.lessons).toEqual(expect.arrayContaining([expect.objectContaining({ lessonId })]));
+      expect(sent).toBe(0);
+      await (await readyEndSave(save)).click();
+      await expect(page.getByTestId('lesson-summary')).toBeVisible();
+      expect(sent).toBe(1);
+    } finally {
+      await endActiveLessons(page);
+      await device.close();
+    }
+  });
+}
+
 for (const c of [
   { width: 390, height: 844, scale: 1.25 },
   { width: 390, height: 844, scale: 2 },
@@ -517,7 +563,7 @@ for (const c of [
         }
         await route.continue();
       });
-      await save.scrollIntoViewIfNeeded();
+      await (await readyEndSave(save)).scrollIntoViewIfNeeded();
       const b = (await save.boundingBox())!;
       const tap = () => page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
       await tap();

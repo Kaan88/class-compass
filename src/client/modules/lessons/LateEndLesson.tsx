@@ -6,8 +6,8 @@
  * normal End Lesson (`EndLessonFlow`) with that lesson's own state (`LessonStateOverride`), sent as the
  * normal 'lesson.end' command (the server's `lateEnd`); steps that can no longer be applied are shown
  * as not available. The window (until the end of the next school day) comes from the server; past it
- * the server answers LESSON_FILL_IN_CLOSED and this page says so. A lesson the teacher ended with Finish
- * later (D-356) opens here in the same way, with its teacher part only. While the window is open, a
+ * the server answers LESSON_FILL_IN_CLOSED and this page says so. A lesson with records still waiting
+ * from an older version opens here with only those records (D-375). While the window is open, a
  * locked save is refused whole (D-230): the answers stay here, with Unlock and save.
  */
 import { useQuery } from "@tanstack/react-query";

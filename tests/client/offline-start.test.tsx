@@ -199,7 +199,7 @@ describe('a lesson end that waits (review of S26b, D-190)', () => {
         await act(async () => undefined);
         const ask = () => fireEvent.click(screen.getByRole('button', { name: m['lesson.queuedEnd.cancel'] }));
         ask();
-        expect(screen.getByTestId('inline-confirm').textContent).toContain(m['lesson.queuedEnd.dropQuestion']);
+        expect(screen.getByTestId('inline-confirm').textContent).toContain(m['lesson.queuedEnd.dropQuestion.reflection']);
         for (const p of ['Typed offline', m['reflection.rating.3'], m['reflection.title']]) expect(document.body.innerHTML).not.toContain(p);
         // Cancel keeps the end as it is; the second tap of a double tap answers nothing.
         skew += PRESS_GUARD_MS;
@@ -228,14 +228,27 @@ describe('a lesson end that waits (review of S26b, D-190)', () => {
     wrap(<QueuedEndCard context={context} opId="op-end" onEnded={() => undefined} onTakenBack={takenBack} />);
     await act(async () => undefined);
     fireEvent.click(screen.getByRole('button', { name: en['lesson.queuedEnd.cancel'] }));
-    expect(screen.getByTestId('inline-confirm').textContent).toContain(en['lesson.queuedEnd.dropQuestion']);
+    expect(screen.getByTestId('inline-confirm').textContent).toContain(en['lesson.queuedEnd.dropQuestion.secret']);
     expect(document.body.innerHTML).not.toContain('Private offline note');
     expect(ops).toEqual([waiting]);
     expect(takenBack).not.toHaveBeenCalled();
     expect(dismissed).toEqual([]);
   });
 
-  it('after a reload without a reflection there is no question, and the class part comes back', async () => {
+  it('after a reload with both kinds of answers the question names both, not their contents', async () => {
+    const steps = { secretStudents: { outcomes: [{ selectionId: 'pick', expectedRevision: null, note: 'Private result note' }] },
+      reflection: { rating: 4, note: 'Private reflection note' } };
+    ops = [{ ...endOp(), payload: { steps } }];
+    resetStatus({ online: false, pending: 1 });
+    wrap(<QueuedEndCard context={context} opId="op-end" onEnded={() => undefined} onTakenBack={vi.fn()} />);
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole('button', { name: en['lesson.queuedEnd.cancel'] }));
+    expect(screen.getByTestId('inline-confirm').textContent).toContain(en['lesson.queuedEnd.dropQuestion.both']);
+    expect(screen.queryByText('Private result note')).toBeNull();
+    expect(screen.queryByText('Private reflection note')).toBeNull();
+  });
+
+  it('after a reload without private answers there is no question, and the class answers come back', async () => {
     for (const reflection of [null, { rating: null, note: null }]) {
       dismissed.length = 0;
       ops = [answeredEnd(reflection)];

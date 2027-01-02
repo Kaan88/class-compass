@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { guardTestClock } from './guardTestClock.ts';
 
 vi.mock('../../src/client/modules/registry.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/client/modules/registry.ts')>()),
@@ -80,13 +81,16 @@ const press = async (name: string) => {
 };
 
 describe('full screen during lessons (S18, D-167)', () => {
+  let pressClock: ReturnType<typeof guardTestClock>;
   beforeEach(() => {
+    pressClock = guardTestClock();
     sent.length = 0;
     payloads.length = 0;
   });
   afterEach(() => {
     cleanup();
     removeFullscreen();
+    pressClock.restore();
   });
 
   it('Begin lesson asks for full screen before the start command is sent (LES-1)', async () => {
@@ -124,6 +128,7 @@ describe('full screen during lessons (S18, D-167)', () => {
     const fs = stubFullscreen(true);
     fs.set(true);
     end();
+    pressClock.ready();
     await press('Save and end lesson');
     expect(fs.exit).toHaveBeenCalledTimes(1);
     expect(sent).toEqual(['lesson.end']);
@@ -136,6 +141,7 @@ describe('full screen during lessons (S18, D-167)', () => {
     cleanup();
     fs.set(true);
     end(false);
+    pressClock.ready();
     await press('Save and end lesson');
     expect(fs.request).not.toHaveBeenCalled();
     expect(fs.exit).not.toHaveBeenCalled();

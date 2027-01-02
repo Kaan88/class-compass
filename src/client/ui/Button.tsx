@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { Button as RACButton, type ButtonProps as RACButtonProps } from 'react-aria-components';
 
 /** `danger-outline`: a reversible but serious action (deactivate, archive); solid `danger` is kept for what cannot be undone. */
@@ -10,6 +10,7 @@ export interface ButtonProps extends Omit<RACButtonProps, 'className' | 'childre
   size?: ButtonSize;
   className?: string;
   children?: ReactNode;
+  ref?: Ref<HTMLButtonElement> | undefined;
 }
 
 export const buttonClass = (variant: ButtonVariant = 'secondary', size: ButtonSize = 'md', extra = '') =>

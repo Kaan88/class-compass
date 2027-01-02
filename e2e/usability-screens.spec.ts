@@ -22,7 +22,7 @@ import { expect, test, type Browser, type BrowserContext, type Locator, type Pag
 import type { Locale } from '../src/shared/i18n/index.ts';
 import { en as allEn, tr as allTr } from '../tests/messages.ts';
 import { DEFAULT_THEME, THEME_KEYS } from '../src/shared/themes.ts';
-import { api, ensurePin, login, PASSWORD, PIN, studentLinkUrl, withVoices, wordBreaks } from './helpers.ts';
+import { api, readyEndSave, ensurePin, login, PASSWORD, PIN, studentLinkUrl, withVoices, wordBreaks } from './helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const LABEL = process.env.USABILITY_LABEL ?? 'before';
@@ -937,7 +937,7 @@ async function classroomFlow(browser: Browser, tp: Page, dev: Device, lang: Loca
       if ((await records.count()) > 1) await records.nth(1).getByRole('radio', { name: nm('Still practising') }).click();
     });
     await S('end-lesson', 'records');
-    await end.getByRole('button', { name: nm('Save and end lesson') }).click();
+    await (await readyEndSave(end.getByRole('button', { name: nm('Save and end lesson') }))).click();
     await expect(d.getByTestId('lesson-summary')).toBeVisible();
     await S('end-lesson', 'summary');
 

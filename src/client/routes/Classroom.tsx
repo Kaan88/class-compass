@@ -29,7 +29,7 @@ import { useOutboxStatus } from '../lib/outbox-client.ts';
 import { useMe } from '../lib/session.ts';
 import { LessonBoard } from '../modules/lessons/board/Board.tsx';
 import { classLabel } from '../modules/lessons/labels.ts';
-import { EndLessonFlow, hasEarlierRefusedEnd, LessonSummaryView, QueuedEndCard, refusedEndsOnDisplay, type EndDecisions, type EndDraft, type EndRefusal } from '../modules/lessons/EndLesson.tsx';
+import { EndLessonFlow, earlierRefusedEnd, LessonSummaryView, QueuedEndCard, refusedEndsOnDisplay, type EndDecisions, type EndDraft, type EndRefusal } from '../modules/lessons/EndLesson.tsx';
 import { QueuedCancelCard } from '../modules/lessons/CancelLesson.tsx';
 import { OverdueNote } from '../modules/lessons/OverdueNote.tsx';
 import { endRemoveWords, serverNow, useActiveLessons, useLessonState, useQueuedCancel, useQueuedEnd, useQueuedStart, useServerOffset } from '../modules/lessons/lessonClient.ts';
@@ -108,7 +108,7 @@ const COMMAND_TEXT: Record<string, MessageKey> = {
  * for another (LES-4).
  */
 type Mode =
-  /** `kept`: End Lesson answers of a running lesson the teacher went back to (D-356); opened again, it starts at the class part. */
+  /** `kept`: End Lesson answers of a running lesson the teacher went back to (D-375). */
   | { kind: 'idle'; kept?: { lessonId: string; draft: EndDraft | null; decisions: EndDecisions } }
   | { kind: 'starting'; draft: StartDraft }
   /** `lesson`: as it was when End Lesson opened; the flow stays with its draft if the lesson ends underneath (S37). */
@@ -314,7 +314,7 @@ function ClassroomScreen({
           reviewDecisions={mode.decisions}
           initialRefusal={mode.initialRefusal}
           restoredEnds={mode.restored}
-          keptInTeacherMenu={hasEarlierRefusedEnd(outbox.rejected, contextId, shown.id)}
+          keptInTeacherMenu={earlierRefusedEnd(outbox.rejected, contextId, shown.id, mode.draft)}
           onDraft={(fn) => updateMode(contextId, (m) => (m.kind === 'ending' && m.lessonId === shown.id ? { ...m, draft: fn(m.draft) } : m))}
           onCancel={() => updateMode(contextId, (m) => (m.kind === 'ending' ? { kind: 'idle', kept: { lessonId: m.lessonId, draft: m.draft, decisions: m.decisions } } : { kind: 'idle' }))}
           onEnded={(summary) => setMode(active.id, { kind: 'summary', lessonId: shown.id, summary })}

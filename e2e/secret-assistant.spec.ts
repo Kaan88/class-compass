@@ -7,7 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { randomUUID } from 'node:crypto';
-import { api, closeDock, ensurePin, login, openDock, PIN } from './helpers.ts';
+import { api, readyEndSave, closeDock, ensurePin, login, openDock, PIN } from './helpers.ts';
 
 async function endActiveLessons(page: Page) {
   const active = await api(page, 'GET', '/api/classroom/lessons/active');
@@ -143,7 +143,7 @@ test('secret students: draw, refresh, nothing leaks before the reveal, reveal an
     };
     expect(await outcomes()).toEqual([null, null]);
 
-    await end.getByRole('button', { name: 'Save and end lesson' }).click();
+    await (await readyEndSave(end.getByRole('button', { name: 'Save and end lesson' }))).click();
     await expect(page.getByTestId('end-lesson')).toHaveCount(0);
     await expect.poll(outcomes).toEqual(['goal_met', 'still_practising']);
   } finally {

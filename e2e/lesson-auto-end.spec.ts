@@ -16,7 +16,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { en } from '../tests/messages.ts';
-import { api, ensurePin, login, PIN } from './helpers.ts';
+import { api, readyEndSave, ensurePin, login, PIN } from './helpers.ts';
 import { setServerClockOffset } from './run-files.ts';
 
 const MIN = 60_000;
@@ -133,7 +133,7 @@ test('a forgotten lesson: the reminder and Still teaching on the teacher menu an
     await flow.getByRole('radio', { name: en['reflection.rating.3'] }).click();
     // The screen was locked meanwhile: nothing is saved, the answers stay, and the PIN is asked for right there (D-230).
     expect((await api(t, 'POST', '/api/classroom/enter', {})).status).toBe(200);
-    await flow.getByRole('button', { name: 'Save and end lesson' }).click();
+    await (await readyEndSave(flow.getByRole('button', { name: 'Save and end lesson' }))).click();
     await expect(flow.getByRole('alert')).toContainText(en['error.LESSON_FILL_IN_LOCKED']);
     expect((await api(page, 'GET', `/api/classroom/lessons/${lessonId}/summary`)).body).toMatchObject({ autoEnded: true, teacherPart: null });
     await flow.getByRole('button', { name: en['lessonFillIn.unlockSave'] }).click();

@@ -7,7 +7,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { api, ensurePin, login, PIN } from './helpers.ts';
+import { api, readyEndSave, ensurePin, login, PIN } from './helpers.ts';
 import { en } from '../tests/messages.ts';
 
 async function endActiveLessons(page: Page) {
@@ -198,7 +198,7 @@ test('Back to the lesson on an end saved offline: the reflection is still there 
     await openEnd();
     await rating.click();
     await note.fill(NOTE);
-    await page.getByRole('button', { name: en['lesson.saveAndEnd'] }).click();
+    await (await readyEndSave(page.getByRole('button', { name: en['lesson.saveAndEnd'] }))).click();
 
     // The same visit: no question, everything is still there.
     await back.click();
@@ -206,13 +206,13 @@ test('Back to the lesson on an end saved offline: the reflection is still there 
     await openEnd();
     await expect(rating).toHaveAttribute('aria-checked', 'true');
     await expect(note).toHaveValue(NOTE);
-    await page.getByRole('button', { name: en['lesson.saveAndEnd'] }).click();
+    await (await readyEndSave(page.getByRole('button', { name: en['lesson.saveAndEnd'] }))).click();
     await expect(queued).toBeVisible();
 
     // After a reload: asked first; Cancel keeps the end; then the private answers stay off the display.
     await page.reload();
     await back.click();
-    await expect(queued.getByTestId('inline-confirm')).toContainText(en['lesson.queuedEnd.dropQuestion']);
+    await expect(queued.getByTestId('inline-confirm')).toContainText(en['lesson.queuedEnd.dropQuestion.reflection']);
     expect(await page.locator('body').innerHTML()).not.toContain(NOTE);
     await page.waitForTimeout(800);
     await queued.getByRole('button', { name: en['common.cancel'] }).click();
@@ -265,7 +265,7 @@ test('End lesson offline, then a reload: the saved end shows, never the board; b
     // Offline: End lesson, Save and end. The end waits, shown as saved.
     await page.context().setOffline(true);
     await page.getByRole('button', { name: en['lesson.end'], exact: true }).click();
-    await page.getByRole('button', { name: en['lesson.saveAndEnd'] }).click();
+    await (await readyEndSave(page.getByRole('button', { name: en['lesson.saveAndEnd'] }))).click();
     const queued = page.getByTestId('queued-end');
     await expect(queued).toBeVisible();
     await expect(queued).toContainText(en['lesson.queuedEnd.offline']);

@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { api, ensurePin, login } from './helpers.ts';
+import { api, readyEndSave, ensurePin, login } from './helpers.ts';
 
 type Ctx = { id: string; className: string; subjectName: { en: string } };
 type FsLog = { requests: number; exits: number; withoutGesture?: number };
@@ -86,7 +86,7 @@ async function startLesson(page: Page) {
 
 async function saveAndEnd(page: Page) {
   await page.getByRole('button', { name: 'End lesson', exact: true }).click();
-  await page.getByTestId('end-lesson').getByRole('button', { name: 'Save and end lesson' }).click();
+  await (await readyEndSave(page.getByTestId('end-lesson').getByRole('button', { name: 'Save and end lesson' }))).click();
   await expect(page.getByTestId('lesson-summary')).toBeVisible();
 }
 

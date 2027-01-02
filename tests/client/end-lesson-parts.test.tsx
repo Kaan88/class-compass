@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOutbox, type Outbox, type OutboxOp } from '../../src/client/lib/outbox.ts';
 import type { LessonState, LessonSummary, TeacherLessonSummary } from '../../src/shared/contracts/lessons.ts';
 import { en, tr } from '../messages.ts';
+import { guardTestClock } from './guardTestClock.ts';
 
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
@@ -69,8 +70,7 @@ vi.mock('../../src/client/lib/api.ts', async (importOriginal) => ({
 const { queryClient } = await import('../../src/client/lib/queryClient.ts');
 const { I18nProvider } = await import('../../src/client/lib/i18n.tsx');
 const { purgeSensitive } = await import('../../src/client/lib/queryClient.ts');
-const { EndLessonFlow, hasEarlierRefusedEnd, LessonSummaryView, teacherSummaryKey, endsOfThisVisit, refusedEndsOnDisplay } = await import('../../src/client/modules/lessons/EndLesson.tsx');
-const { PRESS_GUARD_MS } = await import('../../src/client/ui/usePressGuard.ts');
+const { EndLessonFlow, earlierRefusedEnd, LessonSummaryView, teacherSummaryKey, endsOfThisVisit, refusedEndsOnDisplay } = await import('../../src/client/modules/lessons/EndLesson.tsx');
 type Draft = import('../../src/client/modules/lessons/EndLesson.tsx').EndDraft;
 const { LateEndLesson, lessonFillInKey } = await import('../../src/client/modules/lessons/LateEndLesson.tsx');
 const { LessonNotices, LESSON_NOTICES_KEY } = await import('../../src/client/modules/lessons/LessonNotices.tsx');
@@ -94,7 +94,7 @@ const state = (lesson: LessonState, over: Record<string, unknown> = {}) => ({ le
 const ALL = ['secretStudents', 'lessonGoal', 'reflection'];
 
 /** The classroom page keeps the draft above the flow (LES-4). */
-function Host({ lesson, live = true, onCancel = () => {}, onQueued = () => {}, initialDraft = null, keptInTeacherMenu = false }: { lesson: LessonState; live?: boolean; onCancel?: () => void; onQueued?: () => void; initialDraft?: Draft | null; keptInTeacherMenu?: boolean }) {
+function Host({ lesson, live = true, onCancel = () => {}, onQueued = () => {}, initialDraft = null, keptInTeacherMenu = null }: { lesson: LessonState; live?: boolean; onCancel?: () => void; onQueued?: () => void; initialDraft?: Draft | null; keptInTeacherMenu?: 'reflection' | 'answers' | null }) {
   const [draft, setDraft] = useState<Draft | null>(initialDraft);
   const [shown, setShown] = useState(true);
   return (
@@ -119,17 +119,15 @@ const seed = (lesson: LessonState, over: Record<string, unknown> = {}) => {
   queryClient.setQueryData(secretKey('lesson-1'), { state: secret, reveal });
 };
 const flow = () => screen.getByTestId('end-lesson');
-/** The clock of guarded confirmation buttons; ordinary Save does not use it. */
-let skew = 0;
+let pressClock: ReturnType<typeof guardTestClock>;
 const pressAtOnce = (name: string) => fireEvent.click(within(flow()).getByRole('button', { name }));
 const press = (name: string) => {
-  skew += PRESS_GUARD_MS;
+  pressClock.ready();
   pressAtOnce(name);
 };
 
 beforeEach(() => {
-  const now = performance.now.bind(performance);
-  vi.spyOn(performance, 'now').mockImplementation(() => now() + skew);
+  pressClock = guardTestClock();
   status.rejected = [];
   endsOfThisVisit.clear();
   queued.length = 0;
@@ -302,6 +300,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       const steps = ['secretStudents', 'assistantThanks', 'achievementsWellDone', 'lessonGoal'];
       if (revealed) steps.push('secret-records');
       expect([...flow().querySelectorAll('[data-step]')].map((x) => x.getAttribute('data-step'))).toEqual([...steps, 'reflection']);
+      expect(Boolean(screen.queryByRole('group', { name: `${m['secret.endTitle']}: ${m['secret.yourRecord']}` }))).toBe(revealed);
       expect(Boolean(screen.queryByText(m['secret.yourRecord']))).toBe(revealed);
       expect(Boolean(screen.queryByDisplayValue(NOTE))).toBe(revealed);
       expect(flow().textContent!.includes('Ece Deniz Kaya')).toBe(revealed);
@@ -309,6 +308,52 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       expect(Boolean(within(flow()).queryByRole('button', { name: m['secret.reveal'] }))).toBe(!revealed);
       const actions = within(screen.getByTestId('end-lesson-actions'));
       expect(actions.getAllByRole('button')).toEqual([actions.getByRole('button', { name: m['lesson.backToLesson'] }), actions.getByRole('button', { name: m['lesson.saveAndEnd'] })]);
+    });
+
+    it.each(['finish', 'show at once', 'refused'] as const)('keeps records out until the reveal is over (%s)', async (way) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const lesson = lessonWith(ALL);
+        seed(lesson, { secret: { ...secret, revealed: false } });
+        queryClient.removeQueries({ queryKey: secretKey(lesson.id) });
+        wrap(locale, <Host lesson={lesson} />);
+        const records = () => screen.queryByRole('group', { name: `${m['secret.endTitle']}: ${m['secret.yourRecord']}` });
+        expect(records()).toBeNull();
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: m['secret.reveal'] })); });
+        expect(queued.map((q) => q.type)).toEqual(['secret.reveal']);
+        if (way === 'refused') {
+          await refuse('LESSON_ENDED');
+          expect(within(flow()).getByRole('alert')).toBeTruthy();
+          expect(records()).toBeNull();
+          // Another display revealed successfully after this one was refused; the local guard must be cleared.
+          await act(async () => {
+            seed(lesson);
+            await vi.advanceTimersByTimeAsync(0);
+          });
+        } else {
+          await act(async () => {
+            for (const fn of successListeners) fn({ opId: 'op-1' } as OutboxOp, { opId: 'op-1', ok: true, replayed: false, result: reveal });
+          });
+          expect(screen.getByTestId('secret-countdown').textContent).toBe('3');
+          expect(records()).toBeNull();
+          expect(screen.queryByDisplayValue(NOTE)).toBeNull();
+          if (way === 'show at once') {
+            fireEvent.click(screen.getByRole('button', { name: m['secret.skipShow'] }));
+          } else {
+            for (const time of [650, 650, 650, 1300]) {
+              await act(async () => { await vi.advanceTimersByTimeAsync(time); });
+              expect(records()).toBeNull();
+            }
+            await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+            expect(records()).toBeNull();
+            await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+          }
+        }
+        expect(records()).toBeTruthy();
+        expect(screen.getByTestId('secret-reveal').textContent).toContain('Ece Deniz Kaya');
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('keeps the class answer and reflection when switching class (LES-4)', async () => {
@@ -323,17 +368,21 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       fireEvent.click(switchClass);
       expect(screen.getByRole('radio', { name: m['lessonGoals.outcome.reached'] }).getAttribute('aria-checked')).toBe('true');
       expect(screen.getByRole('radio', { name: m['reflection.rating.4'] }).getAttribute('aria-checked')).toBe('true');
-      pressAtOnce(m['lesson.saveAndEnd']);
+      press(m['lesson.saveAndEnd']);
       await waitFor(() => expect(queued.map((q) => q.type)).toEqual(['lesson.end']));
       expect(queued[0]!.payload.steps).toEqual({ secretStudents: {}, lessonGoal: { outcome: 'reached' }, reflection: { rating: 4, note: null } });
     });
 
-    it('saves immediately and sends only once on a double tap', async () => {
+    it('Save stays enabled during its guard and sends only once on a deliberate double tap', async () => {
       const lesson = lessonWith(['reflection']);
       seed(lesson);
       const onQueued = vi.fn();
       wrap(locale, <Host lesson={lesson} onQueued={onQueued} />);
       const save = within(flow()).getByRole('button', { name: m['lesson.saveAndEnd'] });
+      expect((save as HTMLButtonElement).disabled).toBe(false);
+      fireEvent.click(save);
+      expect(queued).toEqual([]);
+      pressClock.ready();
       act(() => {
         fireEvent.click(save);
         fireEvent.click(save);
@@ -348,8 +397,9 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       seed(lesson);
       status.online = true;
       try {
-        wrap(locale, <Host lesson={lesson} live={false} />);
+        wrap(locale, <Host lesson={lesson} live={false} keptInTeacherMenu="reflection" />);
         expect(screen.getByTestId('end-lesson-ended-underneath').textContent).toBe(m['lesson.endedUnderneath']);
+        expect(screen.getByTestId('end-kept-in-teacher-menu').textContent).toBe(m['lessonFillIn.keptInTeacherMenu']);
         press(m['lesson.saveAndEnd']);
         await waitFor(() => expect(queued).toHaveLength(1));
         // Made on the board without versioned answers: it has no fill-in marker (D-230).
@@ -428,7 +478,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       }
     });
 
-    it.each([false, true])('reopens a running lesson with a kept draft or a neutral teacher-menu note (R1; same visit: %s)', async (sameVisit) => {
+    it.each([false, true])('reopens a running lesson with a kept draft or a warning before ending (R1; same visit: %s)', async (sameVisit) => {
       const lesson = lessonWith(ALL);
       const rejected: OutboxOp[] = [{ opId: 'keep', type: 'lesson.end', lessonId: lesson.id, contextId: context.id,
         ownerId: 'teacher', clientTime: endedAt, state: 'rejected', attempts: 1, createdAt: endedAt, payload: { steps: draftSteps },
@@ -436,17 +486,24 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       if (sameVisit) endsOfThisVisit.add('keep');
       seed(lesson);
       const recovered = refusedEndsOnDisplay(rejected, context.id, lesson.id);
-      wrap(locale, <Host lesson={lesson} initialDraft={recovered.draft} keptInTeacherMenu={!recovered.restored.includes('keep')} />);
-      expect(screen.queryByTestId('end-kept-in-teacher-menu')?.textContent ?? null).toBe(sameVisit ? null : m['lessonFillIn.keptInTeacherMenu']);
+      const earlier = earlierRefusedEnd(rejected, context.id, lesson.id, recovered.draft);
+      wrap(locale, <Host lesson={lesson} initialDraft={recovered.draft} keptInTeacherMenu={earlier} />);
+      expect(screen.queryByTestId('end-kept-in-teacher-menu')?.textContent ?? null).toBe(sameVisit ? null : m['lessonFillIn.keptReflectionInTeacherMenu']);
       expect(Boolean(screen.queryByDisplayValue('Draft note'))).toBe(sameVisit);
       expect(Boolean(screen.queryByDisplayValue('Keep my reflection'))).toBe(sameVisit);
     });
 
-    it('LES-4: only older-visit ends cause the earlier save notice', () => {
+    it('LES-4: warns only about older saves, and names the reflection only when it would not be saved', () => {
       const op = { opId: 'here', contextId: context.id, lessonId: 'lesson-1', type: 'lesson.end' } as OutboxOp;
       endsOfThisVisit.add(op.opId);
-      expect(hasEarlierRefusedEnd([op], context.id, 'lesson-1')).toBe(false);
-      expect(hasEarlierRefusedEnd([op, { ...op, opId: 'older' }], context.id, 'lesson-1')).toBe(true);
+      const older = { ...op, opId: 'older' };
+      const filled = { ...older, payload: { steps: { reflection: draftSteps.reflection } } };
+      const empty = { ...older, payload: { steps: { reflection: { rating: null, note: null } } } };
+      expect(earlierRefusedEnd([op], context.id, 'lesson-1', null)).toBeNull();
+      expect(earlierRefusedEnd([older], context.id, 'lesson-1', null)).toBe('answers');
+      expect(earlierRefusedEnd([empty], context.id, 'lesson-1', null)).toBe('answers');
+      expect(earlierRefusedEnd([filled], context.id, 'lesson-1', null)).toBe('reflection');
+      expect(earlierRefusedEnd([filled], context.id, 'lesson-1', draftSteps)).toBe('answers');
     });
 
     it('LES-3: retry tells the teacher which steps were skipped, and clears the message on lock', async () => {
@@ -495,6 +552,21 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       expect(screen.queryByTestId('secret-records')).toBeNull();
     });
 
+    it('teacher menu recovery of an unrevealed running round explains why there is no result (D-375)', async () => {
+      const lesson = lessonWith(ALL);
+      await refuse('END_STEP_DISABLED', 'op-1', 'secretStudents');
+      status.rejected[0]!.payload = { steps: { reflection: draftSteps.reflection } };
+      queryClient.setQueryData(LESSON_NOTICES_KEY, { running: [], autoEnded: [], toFinish: [] });
+      replies.set('/api/teacher/lessons/:lessonId/fill-in', fillInData(lesson, {
+        state: state(lesson, { secret: { ...secret, revealed: false } }), teacherPartOnly: false,
+      }));
+      wrap(locale, <LessonNotices />);
+      fireEvent.click(screen.getByRole('button', { name: m['lesson.endReview'] }));
+      expect(await screen.findByText(m['secret.notRevealedYet'])).toBeTruthy();
+      expect(screen.queryByTestId('secret-records')).toBeNull();
+      expect(flow().textContent).not.toContain('Ece Deniz Kaya');
+    });
+
     it('reopens a refused end from the teacher menu instead of blindly resending it (L1)', async () => {
       const lesson = lessonWith(ALL, { status: 'ended', endedAt });
       await refuse('SECRET_ANSWER_CHANGED');
@@ -530,7 +602,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       fireEvent.click(screen.getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
       expect(dismissed).toEqual([]);
       expect(screen.getByText(m['lessonFillIn.deleteKeptConfirm'])).toBeTruthy();
-      skew += PRESS_GUARD_MS;
+      pressClock.ready();
       fireEvent.click(screen.getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
       await waitFor(() => expect(dismissed).toEqual([source.opId]));
       expect(queued).toEqual([]);
@@ -616,7 +688,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       const result = { ...reveal.selections[0]!, answerRevision: 'seen-at-first-edit' };
       queryClient.setQueryData(secretKey('lesson-1'), { state: secret, reveal: { ...reveal, selections: [result] } });
       wrap(locale, <Host lesson={lesson} />);
-      skew += PRESS_GUARD_MS;
+      pressClock.ready();
       const goalMet = screen.getByRole('radio', { name: m['secret.outcome.goal_met'] });
       fireEvent.click(goalMet);
       expect(goalMet.getAttribute('aria-checked')).toBe('true');
@@ -801,7 +873,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       // No Try again beside the question: it would slide under the second tap of a double tap and send instead.
       const retry = () => within(own).queryByRole('button', { name: m['attention.retry'] });
       expect(retry()).toBeNull();
-      skew += PRESS_GUARD_MS;
+      pressClock.ready();
       fireEvent.click(within(own).getByRole('button', { name: m['common.cancel'] }));
       expect(dismissed).toEqual([]);
       expect(retry()).toBeTruthy();
@@ -810,7 +882,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       fireEvent.click(within(own).getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
       expect(dismissed).toEqual([]);
       expect(within(own).getByTestId('inline-confirm')).toBeTruthy();
-      skew += PRESS_GUARD_MS;
+      pressClock.ready();
       fireEvent.click(within(own).getByRole('button', { name: m['lessonFillIn.deleteKept'] }));
       expect(dismissed).toEqual(['op-9']);
       expect(retry()).toBeNull();
@@ -891,7 +963,7 @@ describe('End Lesson with optional modules off (CFG-1)', () => {
     expect(screen.queryByTestId('end-lesson')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'switch class' }));
     expect(screen.getByDisplayValue('A private remark')).toBeTruthy();
-    pressAtOnce(m['lesson.saveAndEnd']);
+    press(m['lesson.saveAndEnd']);
     await waitFor(() => expect(queued.map((q) => q.payload.steps)).toEqual([{ reflection: { rating: null, note: 'A private remark' } }]));
   });
 });

@@ -85,6 +85,13 @@ export async function closeDock(page: Page, panel: DockPanel) {
   await expect(view).toHaveCount(0);
 }
 
+/** The save remains focusable while the mount-time guard is running. Wait for a deliberate press. */
+export async function readyEndSave(button: Locator): Promise<Locator> {
+  await expect(button).toBeAttached();
+  await expect(button).not.toHaveAttribute('data-settling', 'true');
+  return button;
+}
+
 /** Visible text of the whole document (what a pupil could read on the display). */
 export const bodyText = (page: Page) => page.evaluate(() => document.body.innerText);
 

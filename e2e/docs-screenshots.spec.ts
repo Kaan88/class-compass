@@ -25,7 +25,7 @@ import '../src/shared/i18n/areas/assistantChat.ts';
 import '../src/shared/i18n/areas/aiConnections.ts';
 import { FAKE_KEYS, FakeProvider } from '../tests/ai-fake.ts';
 import { lastToolResult, script } from '../tests/assistant-fake.ts';
-import { api, ensurePin, login, markThemeDecisionsRead, openDock, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
+import { api, readyEndSave, ensurePin, login, markThemeDecisionsRead, openDock, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
 
 /** The POST that "New chat" sends (its response carries the new chat's id). */
 const isCreateChat = (r: Response) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/teacher/assistant-chat/chats';
@@ -713,7 +713,7 @@ for (const lang of ['en', 'tr'] as const) {
       await tp.getByRole('button', { name: T('lesson.end'), exact: true }).click();
       await expect(tp.getByTestId('end-lesson')).toBeVisible();
       await tp.getByTestId('lesson-goal-review').getByRole('radio', { name: T('lessonGoals.outcome.reached') }).click();
-      await tp.getByRole('button', { name: T('lesson.saveAndEnd') }).click();
+      await (await readyEndSave(tp.getByRole('button', { name: T('lesson.saveAndEnd') }))).click();
       const summary = tp.getByTestId('lesson-summary');
       await expect(summary.getByTestId('summary-goal')).toContainText(goalText);
       await expect(summary.getByTestId('summary-goal')).toContainText(T('lessonGoals.outcome.reached'));

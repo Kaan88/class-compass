@@ -4324,8 +4324,9 @@ html:has(.cc-classroom) {
 :root:not([data-text='large']) [data-testid='end-lesson']:not([data-pinned='main']) > .cc-end-actions > .cc-btn {
   scroll-margin-block: 0;
 }
-/* A guarded confirmation ignores presses for a moment (PRESS_GUARD_MS).
+/* Save at End Lesson and guarded confirmations ignore presses for a moment (PRESS_GUARD_MS).
    Use a dashed edge without dimming the text: contrast and keyboard focus stay intact. */
+.cc-end-actions > .cc-btn[data-settling],
 .cc-inline-confirm[data-settling] .cc-btn {
   border-style: dashed;
   cursor: progress;

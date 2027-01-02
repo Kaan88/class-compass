@@ -26,6 +26,7 @@ import { PinDialog } from '../../ui/PinDialog.tsx';
 import { MetricCell } from '../../ui/Students.tsx';
 import { InlineConfirmButton } from '../../ui/InlineConfirm.tsx';
 import { useLayoutFit } from '../../ui/useLayoutFit.ts';
+import { usePressGuard } from '../../ui/usePressGuard.ts';
 import { CancelLessonRow, CancelledElsewhereCard } from './CancelLesson.tsx';
 import { classLabel } from './labels.ts';
 import { ThemeIllustration } from '../../ui/Mascot.tsx';
@@ -123,11 +124,16 @@ export function draftOfEnds(payloads: readonly unknown[]): EndDraft | null {
   return Object.keys(draft).length ? draft : null;
 }
 
-/** The answers safe to restore on the display after a reload, and whether any answers were left out. */
-function withoutPrivateAnswers(draft: EndDraft): { draft: EndDraft; dropped: boolean } {
+type DroppedAnswers = 'reflection' | 'secret' | 'both' | 'unknown';
+
+/** Restore only class answers after a reload; say which private answers would be dropped. */
+function withoutPrivateAnswers(draft: EndDraft): { draft: EndDraft; dropped: DroppedAnswers | false } {
   const own = endStepUis(Object.keys(draft)).filter((u) => u.privateDraft || u.Records);
   const keys = new Set(own.map((u) => u.key));
-  return { draft: Object.fromEntries(Object.entries(draft).filter(([k]) => !keys.has(k))), dropped: own.some((u) => answered(u, draft[u.key])) };
+  const filled = own.filter((u) => answered(u, draft[u.key])).map((u) => u.key);
+  const dropped = filled.some((key) => key !== 'reflection' && key !== 'secretStudents') ? 'unknown'
+    : filled.length === 2 ? 'both' : filled[0] === 'reflection' ? 'reflection' : filled[0] === 'secretStudents' ? 'secret' : false;
+  return { draft: Object.fromEntries(Object.entries(draft).filter(([k]) => !keys.has(k))), dropped };
 }
 
 /**
@@ -144,8 +150,17 @@ export function keptEndRefusal(op: OutboxOp | undefined): EndRefusal | null {
     : null;
 }
 
-export function hasEarlierRefusedEnd(rejected: readonly OutboxOp[], contextId: string, lessonId: string) {
-  return rejected.some((op) => op.type === 'lesson.end' && op.contextId === contextId && op.lessonId === lessonId && !endsOfThisVisit.has(op.opId));
+/** Warn about an earlier reflection only if the current draft would not save the same answers. */
+export function earlierRefusedEnd(rejected: readonly OutboxOp[], contextId: string, lessonId: string, draft: EndDraft | null) {
+  const earlier = rejected.filter((op) => op.type === 'lesson.end' && op.contextId === contextId && op.lessonId === lessonId && !endsOfThisVisit.has(op.opId));
+  if (!earlier.length) return null;
+  const current = draft?.reflection as ReflectionValue | undefined;
+  for (const op of earlier) {
+    const saved = L.ReflectionStepInput.safeParse(endStepsOf(op.payload)?.reflection);
+    if (saved.success && ((saved.data.rating !== null && saved.data.rating !== current?.rating) ||
+      (saved.data.note && saved.data.note !== current?.note.trim()))) return 'reflection';
+  }
+  return 'answers';
 }
 
 /** Refused drafts are private to this visit on the display; older entries are recoverable in the teacher menu. */
@@ -177,7 +192,7 @@ export function EndLessonFlow({
   initialRefusal,
   restoredEnds = [],
   reviewDecisions,
-  keptInTeacherMenu = false,
+  keptInTeacherMenu = null,
 }: {
   context: Pick<ClassroomContext, 'id' | 'className' | 'subjectName'>;
   /** The lesson as it was when End Lesson opened (kept on screen if it ends underneath, S37). */
@@ -212,7 +227,7 @@ export function EndLessonFlow({
   /** Refused saves used to fill this form, not every save for the lesson. */
   restoredEnds?: readonly string[];
   reviewDecisions?: EndDecisions;
-  keptInTeacherMenu?: boolean;
+  keptInTeacherMenu?: 'reflection' | 'answers' | null;
 }) {
   const { t, locale } = useI18n();
   const uis = endStepUis(late?.closedReview ? lesson.endSteps.filter((k) => k === 'secretStudents') : lesson.endSteps);
@@ -264,6 +279,9 @@ export function EndLessonFlow({
   const label = classLabel(context, locale);
 
   const section = useRef<HTMLElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const saveGuard = usePressGuard(saveButton, true);
+  const onSaveButton = (e: { target: EventTarget }) => saveButton.current?.contains(e.target as Node);
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (document.activeElement === document.body) heading.current?.focus();
@@ -374,9 +392,10 @@ export function EndLessonFlow({
         <span>{t('lesson.endedUnderneath')}</span>
       </p>
     );
+  const canStillEnd = live || gone.data?.autoEnded === true;
   const progress = (
     <>
-      {keptInTeacherMenu ? <p className="cc-offline-note" role="status" data-testid="end-kept-in-teacher-menu">{t('lessonFillIn.keptInTeacherMenu')}</p> : null}
+      {keptInTeacherMenu ? <p className="cc-offline-note" role="status" data-testid="end-kept-in-teacher-menu">{t(keptInTeacherMenu === 'reflection' && canStillEnd ? 'lessonFillIn.keptReflectionInTeacherMenu' : 'lessonFillIn.keptInTeacherMenu')}</p> : null}
       {refusedText ? (
         <div ref={refusedBox} className="cc-stack" data-testid="end-lesson-refused">
           <Alert>{refusedText}</Alert>
@@ -493,9 +512,15 @@ export function EndLessonFlow({
       {endedUnderneath}
       {progress}
       {/* Pinned to the bottom of the screen: Save is in reach however long the steps are (D-139). */}
-      <div className="cc-row cc-end-actions" data-testid="end-lesson-actions">
+      <div className="cc-row cc-end-actions" data-testid="end-lesson-actions"
+        onPointerDownCapture={(e) => { if (onSaveButton(e)) saveGuard.handlers.onPointerDownCapture(e); }}
+        onClickCapture={(e) => { if (onSaveButton(e)) saveGuard.handlers.onClickCapture(e); }}
+        onKeyDownCapture={(e) => { if (onSaveButton(e)) saveGuard.handlers.onKeyDownCapture(e); }}
+      >
         {backToLesson}
-        <Button size="big" variant={recordsOnly ? 'primary' : 'danger'} className="cc-push-right" onPress={() => void finish()} isDisabled={locked || (late?.closedReview === true && (!uis.length || late.notAvailable.includes('secretStudents')))}>
+        <Button ref={saveButton} data-settling={saveGuard.settling || undefined}
+          size="big" variant={recordsOnly ? 'primary' : 'danger'} className="cc-push-right" onPress={() => void finish()}
+          isDisabled={locked || (late?.closedReview === true && (!uis.length || late.notAvailable.includes('secretStudents')))}>
           {recordsOnly ? <IconCheck /> : <IconFlag />}
           {t(recordsOnly ? 'common.save' : 'lesson.saveAndEnd')}
         </Button>
@@ -518,20 +543,20 @@ export function QueuedEndCard({ context, opId, onEnded, onTakenBack }: { context
   const status = useOutboxStatus();
   const [cancelling, setCancelling] = useState(false);
   /** Taking it back would delete private answers; null until the stored end has been read. */
-  const [drops, setDrops] = useState<boolean | null>(null);
+  const [drops, setDrops] = useState<DroppedAnswers | false | null>(null);
   /** What goes back into End Lesson, and whether something is left out. */
   const back = async () => {
     const op = (await getOutbox().all()).find((o) => o.opId === opId);
     if (!op) return null;
     const draft = draftOfEnd(op.payload);
-    return endsOfThisVisit.has(opId) ? { draft, dropped: false } : withoutPrivateAnswers(draft);
+    return endsOfThisVisit.has(opId) ? { draft, dropped: false as const } : withoutPrivateAnswers(draft);
   };
   useEffect(() => {
     let live = true;
     // (An end that cannot be read is asked about too: nothing is dropped unasked.)
     back().then(
       (b) => live && setDrops(b?.dropped ?? false),
-      () => live && setDrops(true),
+      () => live && setDrops('unknown'),
     );
     return () => {
       live = false;
@@ -577,7 +602,7 @@ export function QueuedEndCard({ context, opId, onEnded, onTakenBack }: { context
       {canCancel ? (
         <div>
           {drops ? (
-            <InlineConfirmButton isDisabled={cancelling} guarded message={t('lesson.queuedEnd.dropQuestion')} confirmLabel={t('lesson.queuedEnd.drop')} cancelLabel={t('common.cancel')} onConfirm={takeBack}>
+            <InlineConfirmButton isDisabled={cancelling} guarded message={t(`lesson.queuedEnd.dropQuestion.${drops}`)} confirmLabel={t('lesson.queuedEnd.drop')} cancelLabel={t('common.cancel')} onConfirm={takeBack}>
               <IconPrev />
               {t('lesson.queuedEnd.cancel')}
             </InlineConfirmButton>
