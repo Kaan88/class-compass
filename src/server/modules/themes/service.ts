@@ -383,25 +383,38 @@ export function deleteTheme(ctx: RequestContext, input: In<typeof C.deleteCustom
   });
 }
 
-/** The strict pre-S61 renderer can still draw the same colours and pictures during a rolling update. */
-function legacyDisplayPackage(pkg: ReturnType<typeof activePackage>): typeof pkg {
+/** Already-open pages may know about float positions but not celebration positions. */
+function legacyDisplayPackage(pkg: ReturnType<typeof activePackage>, supportsMotion: boolean): typeof pkg {
   const parsed = StoredThemePackage.safeParse(pkg);
   if (!parsed.success) return pkg;
   const { ambient, pictures, motion, sounds } = parsed.data;
   const sprites = pictures?.['ambient.sprites'];
+  const celebrations = pictures?.['celebration.sprites'];
+  // Do not draw the wrong built-in decoration or renumber own asset IDs. Fall back to plain
+  // celebration effects if an old page cannot draw the set; otherwise keep it without positions.
+  const compatibleCelebrations = Array.isArray(celebrations) && celebrations.some((ref: PictureRef) => ref.spriteIndex !== undefined)
+    ? celebrations.some((ref: PictureRef, i) => 'from' in ref && (ref.spriteIndex ?? i) !== i) ? []
+      : celebrations.map(({ spriteIndex: _index, ...ref }: PictureRef) => ref)
+    : celebrations;
+  const compatiblePictures = pictures && {
+    ...pictures,
+    'celebration.sprites': compatibleCelebrations,
+    ...(!supportsMotion && Array.isArray(sprites) && {
+      'ambient.sprites': sprites.map(({ spriteIndex: _index, ...ref }: PictureRef) => {
+        if (!('file' in ref)) return ref;
+        const { autoMove: _autoMove, ...compatible } = ref;
+        return compatible;
+      }),
+    }),
+  };
+  if (supportsMotion) return { ...pkg, ...(compatiblePictures && { pictures: compatiblePictures }) };
   // Older packs require a non-empty, audible cue per event. Keep their cues intact.
   const { muted, ...legacySounds } = sounds ?? {};
   return {
     ...pkg,
     ...(muted && { sounds: legacySounds }),
     ...(ambient && { ambient: ambient.behaviour ? { behaviour: ambient.behaviour } : undefined }),
-    ...(Array.isArray(sprites) && {
-      pictures: { ...pictures, 'ambient.sprites': sprites.map(({ spriteIndex: _index, ...ref }: PictureRef) => {
-        if (!('file' in ref)) return ref;
-        const { autoMove: _autoMove, ...compatible } = ref;
-        return compatible;
-      }) },
-    }),
+    ...(compatiblePictures && { pictures: compatiblePictures }),
     ...(Object.hasOwn(CELEBRATION_BEATS, motion.celebrate.preset) && {
       motion: { ...motion, celebrate: { ...motion.celebrate, preset: 'hop' } },
     }),
@@ -409,10 +422,10 @@ function legacyDisplayPackage(pkg: ReturnType<typeof activePackage>): typeof pkg
 }
 
 /** Enabled packages for the pickers (never one whose key a built-in wins, S56g). */
-export function availableThemes(ctx: RequestContext, motion: boolean) {
+export function availableThemes(ctx: RequestContext, motion?: '1' | '2') {
   const rows = ctx.db.select().from(customThemes).where(eq(customThemes.status, 'enabled')).all().filter((r) => !isThemeKey(r.key));
   rows.sort((a, b) => a.key.localeCompare(b.key));
-  return { themes: rows.map((r) => withAssets(motion ? activePackage(r) : legacyDisplayPackage(activePackage(r)), ctx.db, r.key, r.publishedRevision ?? r.revision)) };
+  return { themes: rows.map((r) => withAssets(motion === '2' ? activePackage(r) : legacyDisplayPackage(activePackage(r), Boolean(motion)), ctx.db, r.key, r.publishedRevision ?? r.revision)) };
 }
 
 /**
@@ -437,7 +450,7 @@ export function publicTheme(ctx: RequestContext, input: In<typeof C.publicCustom
   const pkg = activePackage(r);
   const parsed = input.pair ? StoredThemePackage.safeParse(pkg) : null;
   const body = {
-    ...withAssets(input.pair ? pkg : legacyDisplayPackage(pkg), ctx.db, r.key, rev),
+    ...withAssets(input.pair === '2' ? pkg : legacyDisplayPackage(pkg, Boolean(input.pair)), ctx.db, r.key, rev),
     ...(parsed && { idleCelebrationPair: parsed.success && publishedIdlePair(ctx, r.key, rev, parsed.data.base, parsed.data.pictures) }),
   };
   // Hash the whole representation, including picture hashes, not a revision counter a restore can repeat.

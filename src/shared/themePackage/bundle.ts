@@ -13,15 +13,17 @@ export const BUNDLE_LIMITS = {
 
 export const SHA256 = /^[a-f0-9]{64}$/u;
 export const pictureFile = (slot: string) => `assets/${slot}.webp`;
-// Compact float lists can keep a drawing's original position when an earlier float is left out.
-const spriteIndex = z.number().int().min(0).max(SLOTS['ambient.sprites'].count - 1).optional();
+// Compact sprite lists can keep a drawing's original position when an earlier card is left out.
+const positionedReference = (count: number) => {
+  const spriteIndex = z.number().int().min(0).max(count - 1).optional();
+  return z.union([FileReference.extend({ spriteIndex }), BuiltinReference.extend({ spriteIndex })]);
+};
 const FileReference = z.strictObject({ file: z.string().regex(/^assets\/[A-Za-z0-9.]+\.webp$/u), rimApplied: z.literal(true).optional(), autoMove: z.literal('flap').optional() });
 const BuiltinReference = z.strictObject({ from: z.enum(THEME_KEYS) });
 const Reference = z.union([FileReference, BuiltinReference]);
-const FloatReference = z.union([FileReference.extend({ spriteIndex }), BuiltinReference.extend({ spriteIndex })]);
 export const PictureManifest = z.strictObject(Object.fromEntries(PICTURE_SLOTS.map((slot) => {
   const { count } = SLOTS[slot] as SlotSpec;
-  const ref = slot === 'ambient.sprites' ? FloatReference : Reference;
+  const ref = count ? positionedReference(count) : Reference;
   return [slot, (count ? z.array(ref).max(count) : ref).optional()];
 }))).superRefine((value, ctx) => {
   for (const [slot, entry] of Object.entries(value)) {
@@ -29,8 +31,8 @@ export const PictureManifest = z.strictObject(Object.fromEntries(PICTURE_SLOTS.m
     const refs = (Array.isArray(entry) ? entry : [entry]) as (PictureRef | undefined)[];
     for (const [i, ref] of refs.entries()) {
       const index = ref?.spriteIndex ?? i;
-      if (slot === 'ambient.sprites' && spriteIndices.has(index)) {
-        ctx.addIssue({ code: 'custom', path: [slot], message: 'Use distinct source positions for ambient sprites' });
+      if (Array.isArray(entry) && spriteIndices.has(index)) {
+        ctx.addIssue({ code: 'custom', path: [slot], message: 'Use distinct source positions for sprites' });
       }
       spriteIndices.add(index);
       if (ref && 'file' in ref && ref.autoMove && slot !== 'ambient.sprites') {
@@ -48,7 +50,7 @@ export const PictureManifest = z.strictObject(Object.fromEntries(PICTURE_SLOTS.m
   }
 });
 export type PictureManifest = z.infer<typeof PictureManifest>;
-export type PictureRef = z.infer<typeof FloatReference>;
+export type PictureRef = z.infer<ReturnType<typeof positionedReference>>;
 
 export function bundlePictures(pictures: PictureManifest | undefined) {
   return PICTURE_SLOTS.flatMap((slot) => {

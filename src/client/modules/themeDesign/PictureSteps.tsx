@@ -127,7 +127,9 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
   const settled = review === 'waiting' || review === 'published';
   const canSendWithoutPictures = Boolean(data.picturesOff && manualSend && !data.working);
   const step = settled || completed || canSendWithoutPictures ? 'stepSave' : mascotDone ? 'stepOther' : 'stepMascot';
-  const baseMascot = B.pictureSettled(mascot) || data.picturesOff && !mascot?.sha && !data.working;
+  const mascotState = mascot?.state === 'making' || mascot?.state === 'queued' ? 'working' : mascot?.choice === 'none' ? 'none'
+    : B.pictureSettled(mascot) || data.picturesOff && !mascot?.sha && !data.working ? 'base'
+      : mascot?.sha ? 'ready' : mascot?.state ?? 'empty';
   const showAction = !data.picturesOff && !data.working && !settled && action.length > 0;
   const block = B.pictureLimitBlock(data.left, action.length);
   const retryBlock = B.pictureLimitBlock(data.left, other.length + 1);
@@ -137,8 +139,8 @@ export function PictureSteps({ data, teacher = false, pictureUrl, queue, save, r
     {review !== 'making' ? <p role="status">{t(`themeDesign.state.${review}`)}</p> : null}
     {preview}
     {!settled ? <>
-      <ThemeMascot image={!baseMascot && mascot?.sha ? pictureUrl(IDLE, mascot.sha) : null}
-        state={baseMascot ? 'base' : mascot?.sha ? 'ready' : mascot?.state === 'making' || mascot?.state === 'queued' ? 'working' : mascot?.state ?? 'empty'}
+      <ThemeMascot image={mascot?.choice !== 'none' && mascotState !== 'base' && mascot?.sha ? pictureUrl(IDLE, mascot.sha) : null}
+        state={mascotState}
         ready={data.ready} total={data.total} />
       {data.working ? <><p role="status">{t('themeDesign.pictureWork')}</p>
         {mascotDone && review === 'making' && progressNote ? <p>{progressNote}</p> : null}

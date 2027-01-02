@@ -6,12 +6,16 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { buildBase, buildPreview } from '../../src/client/routes/admin/ThemeBuildPreview.tsx';
 import { definitionFromPackage } from '../../src/client/themes/custom.tsx';
 import { THEMES } from '../../src/client/themes/registry.ts';
 import type { ThemeDefinition } from '../../src/client/themes/types.ts';
 import { aiConnections, aiConnectionUsage, auditEvents, classes, customThemes, sessions, themeAssets, themeBuildJobs, themeBuilds, themeRevisions, users } from '../../src/server/db/schema.ts';
 import { outstandingBuildPictures } from '../../src/server/modules/mcp/tools.ts';
-import { builtinPictureTexts } from '../../src/server/modules/themes/builds/builtinCopies.ts';
+import { builtinCopyPackage, builtinPictureTexts } from '../../src/server/modules/themes/builds/builtinCopies.ts';
+import { readBundleZip, writeBundleZip } from '../../src/server/modules/themes/bundleZip.ts';
+import type { ThemeBuild } from '../../src/shared/contracts/themeBuilds.ts';
+import { PictureManifest } from '../../src/shared/themePackage/bundle.ts';
 import { purgeThemeBuilds } from '../../src/server/modules/themes/builds/service.ts';
 import { proposedLook } from '../../src/server/modules/themes/builds/lookEdits.ts';
 import { LookSettings } from '../../src/shared/themePackage/customLook.ts';
@@ -241,10 +245,24 @@ it('D-372: uploading one picture does not drop native sprites or report that all
   expect(env.db.select().from(themeBuildJobs).all()).toEqual([]);
 });
 
-it.each([
-  ['none', 0], ['own', 3], ['base', 4],
-] as const)('D-372: a reopened copy with three %s celebration choices keeps %i pictures after another reopen', async (choice, count) => {
-  const { id } = await ok(school.admin.post(ADMIN + '/copy', { key: 'arena', opId: randomUUID() }));
+const celebrations = 'celebration.sprites';
+function spritePreview(work: ThemeBuild, slot: 'celebration.sprites' | 'ambient.sprites') {
+  const base = buildBase(work.package)!;
+  const fallback = buildBase({ ...work.package, pictures: undefined });
+  const restored = PictureManifest.safeParse(work.package.pictures).data;
+  return buildPreview(base, work.id, work.pictures, work.bandColor, fallback, undefined, false, work.copyMotion, restored).pictures[slot] ?? [];
+}
+
+it.each((['copy', 'imported', 'ordinary'] as const).flatMap((kind) => [
+  [kind, 'none', [], []], [kind, 'own', [], [0, 1, 2]], [kind, 'base', [0, 1, 2, 3], []],
+  [kind, 'without first', [1, 2], []], [kind, 'without second', [0, 2], []],
+  [kind, 'without third', [0, 1], []], [kind, 'without first two, own third', [], [2]],
+  [kind, 'own first', [1, 2], [0]], [kind, 'own first, without second', [2], [0]],
+] as const))('THM-10: celebration cards match the saved theme and survive reopening (%s, %s)', async (kind, choice, borrowed, own) => {
+  const { id } = kind === 'ordinary' ? await ok(school.admin.post(ADMIN, {
+    source: JSON.stringify({ ...builtinCopyPackage('arena', 'arena-copy'), key: 'fictional-arena' }),
+    texts: { mascot: 'a round bird', scene: 'a field of reeds', style: 'soft blue pencil' },
+  })) : await ok(school.admin.post(ADMIN + '/copy', { key: 'arena', opId: randomUUID() }));
   const png = await sharp(Buffer.from('<svg width="512" height="512"><circle cx="256" cy="256" r="168" fill="#aa623a"/></svg>')).png().toBuffer();
   const boundary = 'fictional-theme-celebration';
   const payload = Buffer.concat([
@@ -255,39 +273,89 @@ it.each([
     `${ADMIN}/${id}/pictures/${picture}/upload?rights=yes`, payload, { 'content-type': `multipart/form-data; boundary=${boundary}` }));
   // Save one own picture so the four borrowed celebrations are explicit in the saved manifest.
   const initial = await upload(id, 'mascot.idle');
-  const theme = '/api/admin/themes/' + initial.key;
+  let key = initial.key as string;
+  const theme = () => '/api/admin/themes/' + key;
   async function save(id: string) {
     const saved = await ok(school.admin.post(`${ADMIN}/${id}/save`));
     expect(saved.report.ok, JSON.stringify(saved.report.errors)).toBe(true);
-    return ok(school.admin.get(theme));
+    return ok(school.admin.get(theme()));
   }
   async function reopen(id: string, revision: number) {
     env.clock.t += 31 * 86_400_000;
     purgeThemeBuilds(env.deps);
     await school.admin.login('root.admin');
-    const reopened = await ok(school.admin.post(ADMIN + '/resume', { key: initial.key, revision }));
+    const reopened = await ok(school.admin.post(ADMIN + '/resume', { key, revision }));
     expect(reopened.id).not.toBe(id);
     return reopened.id as string;
   }
-  const slot = 'celebration.sprites';
+  const slot = celebrations;
   const original = await save(id);
   expect(original.package.pictures[slot]).toEqual(Array.from({ length: 4 }, () => ({ from: 'arena' })));
-  let reopened = await reopen(id, original.selectedRevision);
-  for (let i = 0; i < 3; i++) {
-    if (choice === 'own') await upload(reopened, `${slot}.${i}`);
-    if (choice === 'none') await ok(school.admin.patch(`${ADMIN}/${reopened}/pictures/${slot}.${i}`, { choice }));
+  if (kind === 'imported') {
+    const download = await env.app.inject({ url: theme() + '/bundle',
+      headers: { cookie: [...school.admin.cookies].map(([k, v]) => `${k}=${v}`).join('; ') } });
+    expect(download.statusCode).toBe(200);
+    const zip = await readBundleZip(download.rawPayload);
+    key = 'fictional-imported-copy';
+    zip.set('theme.json', Buffer.from(JSON.stringify({ ...JSON.parse(zip.get('theme.json')!.toString()), key })));
+    await ok(school.admin.req('POST', '/api/admin/themes/bundle', Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="fictional.cctheme"\r\nContent-Type: application/zip\r\n\r\n`),
+      writeBundleZip(zip), Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]), { 'content-type': `multipart/form-data; boundary=${boundary}` }));
   }
-  const check = (draft: Awaited<ReturnType<typeof save>>) => {
-    const refs = draft.package.pictures[slot] ?? [];
-    expect(refs).toEqual(choice === 'own'
-      ? Array.from({ length: count }, (_, i) => ({ file: `assets/${slot}.${i}.webp` }))
-      : Array.from({ length: count }, () => ({ from: 'arena' })));
-    expect(definitionFromPackage(draft.package, 'preview')!.pictures[slot] ?? []).toHaveLength(count);
+  let reopened = await reopen(id, original.selectedRevision);
+  expect(spritePreview(await ok(school.admin.get(`${ADMIN}/${reopened}`)), slot)).toEqual(THEMES.arena.pictures[slot]);
+  const borrowedPositions: readonly number[] = borrowed, ownPositions: readonly number[] = own;
+  const positions = [...borrowed, ...own].sort((a, b) => a - b);
+  for (let i = 0; i < 3; i++) {
+    if (ownPositions.includes(i)) await upload(reopened, `${slot}.${i}`);
+    else if (!borrowedPositions.includes(i)) await ok(school.admin.patch(`${ADMIN}/${reopened}/pictures/${slot}.${i}`, { choice: 'none' }));
+  }
+  const floats = 'ambient.sprites';
+  if (choice === 'own first') await upload(reopened, floats + '.0');
+  const checkPreview = async () => {
+    const work: ThemeBuild = await ok(school.admin.get(`${ADMIN}/${reopened}`));
+    const idleOwnUrls = new Map(own.map((i) => {
+      const picture = work.pictures.find((p) => p.id === `${slot}.${i}`)!;
+      expect(picture.choice).toBe('own');
+      expect(picture.sha).toMatch(/^[0-9a-f]{64}$/u);
+      return [i, picture.sha];
+    }));
+    const preview = spritePreview(work, slot);
+    expect(preview).toHaveLength(positions.length);
+    positions.forEach((position, i) => {
+      if (ownPositions.includes(position)) expect(preview[i]).toContain(`/${slot}.${position}/${idleOwnUrls.get(position as 0 | 1 | 2)}`);
+      else expect(preview[i]).toBe(THEMES.arena.pictures[slot]![position]);
+    });
+    if (choice === 'own first') {
+      const result = spritePreview(work, floats);
+      expect(result[0]).toContain(floats + '.0/');
+      expect(result.slice(1, 3)).toEqual(THEMES.arena.pictures[floats]!.slice(1, 3));
+    }
+    return preview;
   };
-  const changed = await save(reopened);
-  check(changed);
-  reopened = await reopen(reopened, changed.selectedRevision);
-  check(await save(reopened));
+  const check = async (restoredHashes?: Record<string, string>) => {
+    const preview = await checkPreview();
+    const draft = await save(reopened);
+    expect(draft.package.pictures[slot] ?? []).toEqual(positions.map((position, i) => ({
+      ...(ownPositions.includes(position) ? { file: `assets/${slot}.${i}.webp` } : { from: 'arena' }),
+      ...(position === i ? {} : { spriteIndex: position }),
+    })));
+    const rendered = definitionFromPackage(draft.package, 'preview')!.pictures[slot] ?? [];
+    expect(rendered).toEqual(positions.map((position, i) => {
+      if (!ownPositions.includes(position)) return preview[i];
+      // Saved uploads can be re-encoded; the asset hash uses the compact file ID.
+      const sha = draft.package.assetHashes[`${slot}.${i}`];
+      expect(sha).toMatch(/^[0-9a-f]{64}$/u);
+      if (restoredHashes) expect(preview[i]).toContain(`/${restoredHashes[`${slot}.${i}`]}.webp`);
+      return `${theme()}/revisions/${draft.selectedRevision}/pictures/${sha}.webp`;
+    }));
+    return draft;
+  };
+  await check();
+  const latest = await check();
+  reopened = await reopen(reopened, latest.selectedRevision);
+  await check(latest.package.assetHashes);
   expect(generateImage).not.toHaveBeenCalled();
 });
 

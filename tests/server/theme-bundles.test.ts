@@ -189,6 +189,40 @@ describe('S59 theme bundles', () => {
     expect(missing.headers.etag).not.toBe(initial.headers.etag);
   });
 
+  it.each([
+    [{ from: 'arena', spriteIndex: 5 }, true], [{ from: 'arena', spriteIndex: 6 }, false],
+    [{ from: 'arena', spriteIndex: -1 }, false], [{ from: 'arena', spriteIndex: 0.5 }, false],
+    [{ file: 'assets/celebration.sprites.0.webp', autoMove: 'flap' }, false],
+  ] as const)('THM-7: validates a celebration reference against its own position limit (%j)', (ref, valid) => {
+    expect(PictureManifest.safeParse({ 'celebration.sprites': [ref] }).success).toBe(valid);
+    expect(PictureManifest.safeParse({ 'ambient.sprites': [{ from: 'arena', spriteIndex: 5 }] }).success).toBe(false);
+    expect(PictureManifest.safeParse({ 'celebration.sprites': [{ from: 'arena', spriteIndex: 1 }, { from: 'arena' }] }).success).toBe(false);
+    expect(PictureManifest.safeParse({ 'counter.empty': { from: 'arena', spriteIndex: 0 } }).success).toBe(false);
+  });
+
+  it('THM-7: only current pages receive celebration positions, while older pages keep the rest of the theme', async () => {
+    const content = await entries();
+    const manifest = JSON.parse(content.get('theme.json')!.toString());
+    const celebrations = 'celebration.sprites';
+    manifest.pictures[celebrations] = [{ from: 'arena', spriteIndex: 1 }, { from: 'arena', spriteIndex: 2 }];
+    content.set('theme.json', Buffer.from(JSON.stringify(manifest)));
+    await ok(importZip(writeBundleZip(content)));
+    await ok(publish(1));
+    const publicUrl = `/api/themes/custom/${key}`;
+    for (const query of ['', '?pair=1', '?pair=2']) {
+      const body = await ok(school.admin.get(publicUrl + query));
+      expect(body.pictures[celebrations]).toEqual(query.endsWith('2') ? manifest.pictures[celebrations] : []);
+      expect(body.pictures['scene.strip']).toEqual(manifest.pictures['scene.strip']);
+    }
+    for (const query of ['', '?motion=1', '?motion=2']) {
+      const list = await ok(school.admin.get('/api/themes/available' + query));
+      expect(list.themes.find((p: { key: string }) => p.key === key).pictures[celebrations])
+        .toEqual(query.endsWith('2') ? manifest.pictures[celebrations] : []);
+    }
+    const exported = await readBundleZip((await downloadBundle(key)).rawPayload);
+    expect(JSON.parse(exported.get('theme.json')!.toString()).pictures[celebrations]).toEqual(manifest.pictures[celebrations]);
+  });
+
   it('S61 refuses a pair one byte over the student home budget even when each file fits its slot', () => {
     const size = (extra: number) => (_source: string, slot: string) => ({
       identity: slot, bytes: slot === 'scene.strip' ? PICTURE_BUDGETS.studentHome - 160_000 + extra : 40_000,

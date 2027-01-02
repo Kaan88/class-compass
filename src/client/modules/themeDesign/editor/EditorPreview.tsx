@@ -1,10 +1,11 @@
 import { useId, useLayoutEffect, useMemo, useState } from 'react';
 import type { BuildPicture, ThemeBuild } from '../../../../shared/contracts/themeBuilds.ts';
 import { BUILD_SPRITES, teacherBuildPicture } from '../../../../shared/contracts/themeBuilds.ts';
+import type { PictureManifest } from '../../../../shared/themePackage/bundle.ts';
 import type { LookSettings } from '../../../../shared/themePackage/customLook.ts';
 import { urlFor } from '../../../lib/api.ts';
 import { useI18n } from '../../../lib/i18n.tsx';
-import { borrowedPicture, buildPreview, ownPicture } from '../../../routes/admin/ThemeBuildPreview.tsx';
+import { borrowedBuildPicture, buildPreview, ownPicture } from '../../../routes/admin/ThemeBuildPreview.tsx';
 import { ClassroomSample } from '../../../routes/admin/Themes.tsx';
 import { CelebrationPreview } from '../../../themes/Celebration.tsx';
 import { definitionFromPackage, previewKey } from '../../../themes/custom.tsx';
@@ -15,6 +16,7 @@ export type EditorArt = {
   pictures: Pick<BuildPicture, 'id' | 'choice' | 'sha' | 'autoFlap'>[];
   bandColor: string | null;
   builtinCopy?: true;
+  restored?: PictureManifest;
 };
 
 export function editorFloatPictures(look: LookSettings, art: EditorArt | undefined, role: 'admin' | 'teacher', id: string) {
@@ -26,7 +28,7 @@ export function editorFloatPictures(look: LookSettings, art: EditorArt | undefin
     if (picture?.choice === 'none') return undefined;
     return (picture?.choice === 'own' && picture.sha ?
       role === 'admin' ? ownPicture(id, picture) : urlFor(teacherBuildPicture, { id, picture: picture.id, sha: picture.sha }) :
-      undefined) ?? borrowedPicture(base, key);
+      undefined) ?? borrowedBuildPicture(base, key, null, art.restored);
   });
 }
 
@@ -38,7 +40,7 @@ export function useEditorDefinition(look: LookSettings, art: EditorArt | undefin
     return base && art ? buildPreview(base, id, art.pictures, art.bandColor, null,
       role === 'admin' ? ownPicture : (build, picture) =>
         picture.sha ? urlFor(teacherBuildPicture, { id: build, picture: picture.id, sha: picture.sha }) : undefined,
-      true, copyMotion) : base;
+      true, copyMotion, art.restored) : base;
   }, [art, id, key, look, role, copyMotion]);
 }
 

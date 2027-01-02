@@ -74,7 +74,7 @@ export async function loadThemePackage(key: string | null | undefined, now: numb
   checkedAt.set(key, now);
   if (wait) setThemeWaiting(key, true);
   try {
-    const r = await callConditional(publicCustomTheme, { key, pair: '1' }, etag);
+    const r = await callConditional(publicCustomTheme, { key, pair: '2' }, etag);
     const keep = (pictures: Record<string, string | readonly string[]>) => Object.values(pictures).flatMap((urls) => typeof urls === 'string' ? [urls] : urls)
       .filter((url) => url.startsWith(`/theme-assets/${key}/`)).map((url) => url.slice(-69, -5));
     const prune = (hashes: string[]) => globalThis.navigator?.serviceWorker?.controller?.postMessage({ type: 'THEME_ASSETS', key, keep: hashes });

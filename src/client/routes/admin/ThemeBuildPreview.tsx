@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from 'react';
-import { BUILD_PICTURES, buildMascotPlan, themeBuildPicture, type BuildPicture, type ThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
-import { SHA256 } from '../../../shared/themePackage/bundle.ts';
+import { BUILD_PICTURES, BUILD_SPRITES, buildMascotPlan, savedPictureRef, themeBuildPicture, type BuildPicture, type ThemeBuild } from '../../../shared/contracts/themeBuilds.ts';
+import { SHA256, type PictureManifest, type PictureRef } from '../../../shared/themePackage/bundle.ts';
 import { floatMove } from '../../../shared/themePackage/customLook.ts';
 import { isPictureSlot, PICTURE_SLOTS, type PictureSlot, type ThemePictures } from '../../../shared/themePackage/slots.ts';
 import { urlFor } from '../../lib/api.ts';
@@ -19,8 +19,8 @@ export function ownPicture(id: string, picture: Pick<BuildPicture, 'id' | 'sha'>
 }
 
 export function pictureSlot(id: string): { slot: PictureSlot; index: number } | undefined {
-  const suffix = /\.([0-2])$/u.exec(id);
-  const slot = suffix ? id.slice(0, -2) : id;
+  const suffix = /\.(\d+)$/u.exec(id);
+  const slot = suffix ? id.slice(0, suffix.index) : id;
   return isPictureSlot(slot) ? { slot, index: suffix ? Number(suffix[1]) : 0 } : undefined;
 }
 
@@ -32,9 +32,23 @@ export function borrowedPicture(base: ThemeDefinition | null, id: string, fallba
   return (typeof source === 'string' ? source : source?.[info.index]) ?? (typeof other === 'string' ? other : other?.[info.index]);
 }
 
+const spriteBase = (base: ThemeDefinition | null) => base?.custom ? themeOf(base.custom.base) : base;
+
+function spriteSource(base: ThemeDefinition | null, id: string, restored?: PictureManifest) {
+  const ref = savedPictureRef(restored, id);
+  return ref && 'from' in ref ? themeOf(ref.from) : spriteBase(base);
+}
+
+export function borrowedBuildPicture(base: ThemeDefinition | null, id: string, fallback?: ThemeDefinition | null, restored?: PictureManifest) {
+  const slot = pictureSlot(id)?.slot;
+  // A rendered saved definition has compact lists and may omit own asset URLs. It isn't a card-to-picture map.
+  return slot === 'ambient.sprites' || slot === 'celebration.sprites'
+    ? borrowedPicture(spriteSource(base, id, restored), id) : borrowedPicture(base, id, fallback);
+}
+
 type PreviewPicture = Pick<BuildPicture, 'id' | 'choice' | 'sha' | 'autoFlap'>;
 export function buildPreview(base: ThemeDefinition, id: string, work: PreviewPicture[], bandColor: string | null,
-  fallback?: ThemeDefinition | null, resolve = ownPicture, fillUnmade = false, copyMotion?: ThemeBuild['copyMotion']): ThemeDefinition {
+  fallback?: ThemeDefinition | null, resolve = ownPicture, fillUnmade = false, copyMotion?: ThemeBuild['copyMotion'], restored?: PictureManifest): ThemeDefinition {
   const borrowed = copyMotion ? fallback ?? base : base;
   if (copyMotion && work.every((p) => p.choice === 'base')) return borrowed;
   const chosen = new Map(work.map((picture) => [picture.id, picture]));
@@ -54,32 +68,33 @@ export function buildPreview(base: ThemeDefinition, id: string, work: PreviewPic
       if (url) own.add(url);
       if (url || !fillUnmade) return url;
     }
-    return picture?.choice === 'base' || fillUnmade && picture?.choice !== 'none' ? borrowedPicture(borrowed, key, fallback) : undefined;
+    return picture?.choice === 'base' || fillUnmade && picture?.choice !== 'none' ? borrowedBuildPicture(borrowed, key, fallback, restored) : undefined;
   };
   const ambientPaths: NonNullable<ThemeDefinition['ambientPaths']>[number][] = [];
   const ambientArt: NonNullable<ThemeDefinition['ambientArt']>[number][] = [];
   for (const slot of PICTURE_SLOTS) {
     if (slot === 'ambient.sprites' || slot === 'celebration.sprites') {
       const keys = BUILD_PICTURES.filter((key) => key.startsWith(`${slot}.`));
-      if (copyMotion && keys.every((key) => chosen.get(key)?.choice === 'base')) {
-        pictures[slot] = borrowed.pictures[slot];
-        if (slot === 'ambient.sprites') {
-          ambientPaths.push(...(borrowed.ambientPaths ?? []));
-          ambientArt.push(...(borrowed.ambientArt ?? []));
-        }
-        continue;
-      }
-      pictures[slot] = keys.flatMap((key, i) => {
-        const url = choose(key);
+      const wholeSlot = keys.every((key) => chosen.get(key)?.choice === 'base');
+      const nativeExtras = wholeSlot && (copyMotion || slot === 'celebration.sprites' && !restored);
+      const native = spriteBase(base)?.pictures[slot];
+      const saved = restored?.[slot];
+      const extras = nativeExtras ? (native ?? []).slice(BUILD_SPRITES).map((_, i) => i + BUILD_SPRITES)
+        : slot === 'ambient.sprites' || wholeSlot ? (Array.isArray(saved) ? saved : [])
+          .flatMap((ref: PictureRef, i) => 'from' in ref && (ref.spriteIndex ?? i) >= BUILD_SPRITES ? [ref.spriteIndex ?? i] : [])
+          .sort((a, b) => a - b) : [];
+      pictures[slot] = [...keys, ...extras.map((i) => `${slot}.${i}`)].flatMap((key, i) => {
+        const extra = i >= BUILD_SPRITES;
+        const index = pictureSlot(key)!.index;
+        const source = nativeExtras && extra ? spriteBase(base) : spriteSource(base, key, restored);
+        const url = extra ? borrowedPicture(source, key) : choose(key);
         if (!url) return [];
         if (slot === 'ambient.sprites') {
           const ownFloat = own.has(url);
-          const source = ownFloat ? undefined : copyMotion && base.custom ? themeOf(base.custom.base) :
-            [borrowed, fallback].find((theme) => theme?.pictures[slot]?.[i] === url);
-          const move = floatMove(base.ambientPackage, i, ownFloat, copyMotion?.original, copyMotion?.pins);
+          const move = floatMove(base.ambientPackage, index, ownFloat, copyMotion?.original, copyMotion?.pins);
           const ownFlap = ownFloat && chosen.get(key)?.autoFlap ? 'flap' : undefined;
-          ambientPaths.push(move && move !== 'automatic' ? move : ownFlap ?? source?.ambientPaths?.[i] ?? 'automatic');
-          ambientArt.push(source?.ambientArt?.[i] ?? null);
+          ambientPaths.push(move && move !== 'automatic' ? move : ownFlap ?? (!ownFloat ? source?.ambientPaths?.[index] : undefined) ?? 'automatic');
+          ambientArt.push(!ownFloat ? source?.ambientArt?.[index] ?? null : null);
         }
         return [url];
       });

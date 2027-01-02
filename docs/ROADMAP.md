@@ -972,6 +972,7 @@ The administrator page saves a draft; publishing is a separate, human step. The 
 - [x] D-372/D-373 join fix: replacement floats keep only hand-set moves; free built-in picture choices close refusals; refusal and pending-change screens checked in both languages at 1366 px and 375 px.
 - [x] D-372/D-373 last join fixes: guard paid mascot poses, align reopened float moves, show the correct Assistant step and allowance for a built-in mascot, and keep individual float pins in words edits.
 - [x] D-346/D-372/D-373 final join fixes: cancel waiting pictures on restart, continue in the Assistant after No picture, and keep the extra built-in celebrations only with the full borrowed set.
+- [x] D-372 small follow-up: saved and reopened previews keep sprite card positions and show extra celebrations only with the full borrowed set; guided mascot status distinguishes No picture from a built-in fallback.
 - [ ] D-373: have a person review picture quality from an approved real maker.
 
 **S62a AI tools on v2 and picture visibility** (D-347; THM-11)

@@ -274,6 +274,26 @@ it('THM-10 R3: names failed pictures and explains when a charge is uncertain', (
   expect(queue).not.toHaveBeenCalled();
 });
 
+it.each([['en', false], ['tr', true]] as const)('THM-10: the guided mascot status distinguishes No picture from the off-switch fallback (%s)', (locale, teacher) => {
+  const words = locale === 'en' ? en : tr;
+  const idle = { id: 'mascot.idle', sha: null, choice: 'base', state: 'empty', attempts: 0, failure: null } as const;
+  const data: PictureStepsData = { id: 'mascot-choice', version: 1, review: 'making', scheme: 'light',
+    maker: null, left: { today: 9, month: 9, build: 9 }, ready: 0, total: 1, working: 0, pictures: [idle] };
+  const view = (next: PictureStepsData) => <I18nProvider locale={locale}>
+    <PictureSteps teacher={teacher} data={next} canEdit={false}
+      queue={vi.fn()} save={vi.fn()} refresh={vi.fn()} pictureUrl={() => '/fake.webp'} />
+  </I18nProvider>;
+  const page = render(view({ ...data, picturesOff: true }));
+  expect(screen.getByText((value) => value.startsWith(words['themeDesign.usingBaseMascot']))).toBeTruthy();
+  const noPicture = { ...data, pictures: [{ ...idle, choice: 'none' as const, sha: 'remembered' }] };
+  for (const picturesOff of [false, true]) {
+    page.rerender(view({ ...noPicture, picturesOff }));
+    expect(screen.getByText((value) => value.startsWith(words['themeDesign.noRestingMascot']))).toBeTruthy();
+    expect(screen.queryByText((value) => value.startsWith(words['themeDesign.usingBaseMascot']))).toBeNull();
+    expect(screen.queryByRole('img', { name: words['themes.build.picture.mascot.idle'] })).toBeNull();
+  }
+});
+
 it('THM-10 R18: Stop makes no paid request and a lost save reply does not offer a second Send', async () => {
   const queue = vi.fn();
   const stop = vi.fn().mockResolvedValue({});

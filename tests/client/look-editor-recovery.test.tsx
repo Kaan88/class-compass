@@ -546,10 +546,13 @@ it('THM-15: the look editor measures available room below the classroom warning'
   } finally { banner.remove(); }
 });
 
-it('THM-15: the pictures-off step directs the teacher to Send and describes the built-in mascot', () => {
+it.each([
+  ['base', null, 'empty', 'themeDesign.usingBaseMascot', 'themeDesign.noRestingMascot'],
+  ['none', 'a'.repeat(64), 'ready', 'themeDesign.noRestingMascot', 'themeDesign.usingBaseMascot'],
+] as const)('THM-15: the pictures-off step directs the teacher to Send and describes the mascot choice (%s)', (choice, sha, state, shown, hidden) => {
   const data: PictureStepsData = { id, version: 1, working: 0, maker: null, scheme: 'light',
     picturesOff: true, review: 'making', ready: 0, total: 1, left: { today: 10, month: 10, build: 10 },
-    pictures: [{ id: 'mascot.idle', choice: 'none', sha: 'a'.repeat(64), state: 'ready', attempts: 1, failure: null },
+    pictures: [{ id: 'mascot.idle', choice, sha, state, attempts: sha ? 1 : 0, failure: null },
       { id: 'pattern', choice: 'base', sha: null, state: 'empty', attempts: 0, failure: null }] };
   const save = vi.fn(async () => true);
   render(<I18nProvider locale="en"><PictureSteps teacher data={data} pictureUrl={() => '/fictional.png'}
@@ -557,7 +560,8 @@ it('THM-15: the pictures-off step directs the teacher to Send and describes the 
   const heading = screen.getByRole('heading', { name: en['themeDesign.stepSend'] });
   expect(document.activeElement).toBe(heading);
   expect(heading.compareDocumentPosition(button('Send this theme')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByText((line) => line.startsWith(en['themeDesign.usingBaseMascot']))).toBeTruthy();
+  expect(screen.getByText((line) => line.startsWith(en[shown]))).toBeTruthy();
+  expect(screen.queryByText((line) => line.startsWith(en[hidden]))).toBeNull();
   expect(screen.queryByRole('img')).toBeNull();
   expect(save).not.toHaveBeenCalled();
 });

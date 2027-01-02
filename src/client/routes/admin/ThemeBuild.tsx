@@ -26,7 +26,7 @@ import { DesignPanel } from '../../modules/themeDesign/DesignPanel.tsx';
 import { EditLook } from '../../modules/themeDesign/EditLook.tsx';
 import { PictureBlock } from '../../modules/themeDesign/ThemeStages.tsx';
 import { PictureSteps } from '../../modules/themeDesign/PictureSteps.tsx';
-import { BuildPreview, borrowedPicture, buildBase, buildPreview, ownPicture, pictureSlot } from './ThemeBuildPreview.tsx';
+import { BuildPreview, borrowedBuildPicture, buildBase, buildPreview, ownPicture, pictureSlot } from './ThemeBuildPreview.tsx';
 import { ReportView } from './Themes.tsx';
 import './themeBuild.css';
 
@@ -204,7 +204,8 @@ function BuildDetail({ id, reason, canMake, onSaved, children, guided, openLook 
   });
   const { refetch } = query;
   const editor = query.data ? <EditLook role="admin" kind="build" id={id} startOpen={openLook} headingLevel={2}
-    art={{ pictures: query.data.pictures, bandColor: query.data.bandColor, builtinCopy: query.data.builtinCopy }} refreshToken={query.data.version}
+    art={{ pictures: query.data.pictures, bandColor: query.data.bandColor, builtinCopy: query.data.builtinCopy,
+      restored: PictureManifest.safeParse(query.data.package.pictures).data }} refreshToken={query.data.version}
     onSaved={() => refetch({ cancelRefetch: false })} onPending={setLookPending} onOpen={setLookOpen}
     readOnlyReason={query.data.teacherOwned ? query.data.teacherReview === 'waiting' ? 'waiting' : 'teacherOwned' : undefined} /> : null;
   const working = (query.data?.working ?? 0) > 0;
@@ -389,8 +390,8 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
   const pictures = useMemo(() => build.pictures.filter((p) => Build.pictureOffered(p.id, { scheme })), [build.pictures, scheme]);
   const restored = useMemo(() => PictureManifest.safeParse(build.package.pictures).data, [build.package.pictures]);
   const fallback = useMemo(() => restored ? buildBase({ ...build.package, pictures: undefined }) : null, [build.package, restored]);
-  const preview = useMemo(() => base ? buildPreview(base, id, pictures, build.bandColor, fallback, undefined, false, build.copyMotion) : null,
-    [base, id, pictures, build.bandColor, fallback, build.copyMotion]);
+  const preview = useMemo(() => base ? buildPreview(base, id, pictures, build.bandColor, fallback, undefined, false, build.copyMotion, restored) : null,
+    [base, id, pictures, build.bandColor, fallback, build.copyMotion, restored]);
   const mascot = Build.buildMascotPlan((id) => pictures.some((p) => p.id === id && p.choice === 'own' && p.sha));
   const idle = pictures.find((p) => p.id === IDLE);
   const missingPicture = (p: Build.BuildPicture) => missing(p, idle);
@@ -611,7 +612,7 @@ function BuildEditor({ build, setBuild, canMake, reason, onSaved, onBack, lookEd
             <div className="cc-theme-build-grid">
               {items.map((picture) => {
                 const own = ownPicture(id, picture);
-                const borrowed = borrowedPicture(build.builtinCopy ? fallback ?? base : base, picture.id, fallback);
+                const borrowed = borrowedBuildPicture(build.builtinCopy ? fallback ?? base : base, picture.id, fallback, restored);
                 const url = picture.choice === 'own' ? own : picture.choice === 'base' && borrowed && isTrustedPictureUrl(borrowed) ? borrowed : undefined;
                 const derived = isDerived(picture.id);
                 const slot = pictureSlot(picture.id)?.slot;

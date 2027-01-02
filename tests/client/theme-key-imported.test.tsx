@@ -110,7 +110,7 @@ describe('an imported theme (D-158, S56g)', () => {
     act(() => setDisplay({ theme: KEY, classSounds: true, deviceSounds: true, soundVolume: 80 }));
     // First load: the class list names the key, the package is on its way.
     expect(document.documentElement.dataset.theme).toBe(KEY);
-    expect(asked).toEqual([`/api/themes/custom/${KEY}?pair=1`]);
+    expect(asked).toEqual([`/api/themes/custom/${KEY}?pair=2`]);
     expect(themeOf(KEY).key).toBe(DEFAULT_THEME);
     expect(pageBg()).toBe(THEMES[DEFAULT_THEME].colors.bg);
     expect(playEvent('tap')).toBe(false);
@@ -139,7 +139,7 @@ describe('an imported theme (D-158, S56g)', () => {
       expect(getCustomTheme(KEY)).toBeUndefined();
       expect(playEvent('soundTest')).toBe(true);
       expect(played.mock.calls[0]?.[0]).toBe(THEMES[DEFAULT_THEME].sounds?.soundTest);
-      expect(asked).toEqual([`/api/themes/custom/${KEY}?pair=1`]);
+      expect(asked).toEqual([`/api/themes/custom/${KEY}?pair=2`]);
     } finally {
       vi.useRealTimers();
     }
@@ -156,7 +156,7 @@ describe('an imported theme (D-158, S56g)', () => {
     installThemeStyles();
     act(() => setDisplay({ theme: KEY }));
     await settle();
-    expect(asked).toEqual([`/api/themes/custom/${KEY}?pair=1`]);
+    expect(asked).toEqual([`/api/themes/custom/${KEY}?pair=2`]);
     expect(themeOf(KEY).key).toBe(DEFAULT_THEME);
     expect(pageBg()).toBe(THEMES[DEFAULT_THEME].colors.bg);
   });

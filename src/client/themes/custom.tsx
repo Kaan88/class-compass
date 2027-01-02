@@ -138,6 +138,7 @@ function picturesOf(pkg: StoredThemePackage, base: ThemeDefinition, colors: Them
           const url = typeof source === 'string' ? source : source?.[ref.spriteIndex ?? i];
           return url ? [url] : [];
         }
+        // Asset IDs follow the compact file order, not the drawing's original card.
         const id = list ? `${slot}.${i}` : slot;
         const sha = hashes && typeof hashes === 'object' ? (hashes as Record<string, unknown>)[id] : null;
         if (typeof sha !== 'string' || !SHA256.test(sha)) return [];
@@ -211,7 +212,7 @@ export const AVAILABLE_THEMES_KEY = ['themes', 'available', 'motion'] as const;
 /** Publicly visible manifests only; this result is also allow-listed in the classroom's offline store. */
 export function useThemeManifestList(enabled = true, watch = false) {
   return useQuery({ queryKey: AVAILABLE_THEMES_KEY, queryFn: async () => {
-    const data = await call(availableThemes, { motion: '1' });
+    const data = await call(availableThemes, { motion: '2' });
     pruneUnavailableThemePictures(data.themes.map(({ key }) => key));
     return data;
   }, enabled, staleTime: 60_000, refetchInterval: watch ? 60_000 : false });

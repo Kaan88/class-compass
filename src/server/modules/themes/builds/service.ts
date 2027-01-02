@@ -826,9 +826,11 @@ async function buildBundle(ctx: RequestContext, build: Build): Promise<{
     const { pictures: _pictures, bandColor: _band, sceneEdges: _edges, ...recolour } = pkg;
     return { manifest: recolour, contents, origins, reuseIdle: false, partialMascot: false };
   }
-  const borrowsWholeSlot = (slot: string) => build.textsJson.builtinSource && Array.from({ length: C.BUILD_SPRITES },
+  const borrowsWholeSlot = (slot: string) => Array.from({ length: C.BUILD_SPRITES },
     (_, i) => choices.get(`${slot}.${i}`)?.choice).every((choice) => choice === 'base');
-  const native = SPRITE_SLOTS.some(borrowsWholeSlot) ? PictureManifest.parse(JSON.parse(
+  const usesNativeCount = (slot: string) => borrowsWholeSlot(slot) &&
+    (build.textsJson.builtinSource || slot === 'celebration.sprites' && !pkg.pictures);
+  const native = SPRITE_SLOTS.some(usesNativeCount) ? PictureManifest.parse(JSON.parse(
     (await readBundleZip(exportBundle(ctx, pkg.base))).get('theme.json')!.toString('utf8'),
   ).pictures) : undefined;
   const mascot = C.buildMascotPlan((id) => choices.get(id)?.choice === 'own');
@@ -854,10 +856,9 @@ async function buildBundle(ctx: RequestContext, build: Build): Promise<{
   for (const slot of PICTURE_SLOTS) {
     if ((SPRITE_SLOTS as readonly string[]).includes(slot)) {
       const refs: PictureRef[] = [];
-      const wholeSlot = borrowsWholeSlot(slot);
-      const nativeRefs = wholeSlot ? native?.[slot] : undefined;
+      const nativeRefs = usesNativeCount(slot) ? native?.[slot] : undefined;
       // Extra celebrations belong to the whole built-in set, not to an individual card.
-      const changedCelebrations = build.textsJson.builtinSource && slot === 'celebration.sprites' && !wholeSlot;
+      const changedCelebrations = slot === 'celebration.sprites' && !borrowsWholeSlot(slot);
       const savedRefs = changedCelebrations ? undefined : pkg.pictures?.[slot];
       const count = Array.isArray(nativeRefs) ? nativeRefs.length
         : Math.max(C.BUILD_SPRITES, ...(Array.isArray(savedRefs) ? savedRefs.map((r: PictureRef, i) => (r.spriteIndex ?? i) + 1) : []));
@@ -867,7 +868,8 @@ async function buildBundle(ctx: RequestContext, build: Build): Promise<{
         const r = i < C.BUILD_SPRITES ? ref(`${slot}.${i}`, `${slot}.${refs.length}`)
           : nativeRefs ? { from: pkg.base } : savedRef && 'from' in savedRef ? savedRef : undefined;
         if (!r) continue;
-        refs.push(slot === 'ambient.sprites' && i !== refs.length ? { ...r, spriteIndex: i } : r);
+        const { spriteIndex: _position, ...reference } = r;
+        refs.push(i !== refs.length ? { ...reference, spriteIndex: i } : reference);
         if (slot !== 'ambient.sprites') continue;
         const move = floatMove(pkg.ambient, i, 'file' in r, copyHistory ? copyHistory.original.ambient ?? null : undefined, copyHistory?.locked);
         indexedMoves ||= move !== undefined && move !== pkg.ambient?.behaviour;
