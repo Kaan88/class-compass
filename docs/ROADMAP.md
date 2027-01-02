@@ -936,8 +936,9 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [ ] The check of those fixes
 - [ ] A theme with sounds of its own made by a real model in the Assistant chat, looked at and listened to by a person (the tests use a scripted model)
 - [ ] The changed Turkish guide pages read by a Turkish-speaking teacher
-- [ ] Switchover on the test site
-- [ ] Switchover on production (owner's word, outside school hours, backup and package dump first)
+- [x] Switchover on the test site
+- [x] Switchover on production (2027-01-02, `6c3066e2`: owner's word, a Saturday, backup and package dump first)
+- [ ] The smoke check on production by a signed-in person (OPERATIONS → "Theming 2 switchover runbook", step 7)
 - [x] Linux visual baseline through the CI `visual_update` workflow after the push of the branch (see S58a)
 
 **S59 Format v2 and storage** (D-342, D-343)
