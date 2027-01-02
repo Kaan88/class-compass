@@ -785,7 +785,7 @@ requirements THM-7 to THM-14). Six picture built-ins (Explorer, Deep Sea, Footba
 replace every other theme; the SVG-fragment art path is removed. Each stage ticks only its own boxes; a box about a real
 device or the owner's look stays open until a person did it.
 
-**Status 2026-12-28.** All six picture themes (S57a to S57f) are on main and on the test site (`d0013c2`), with Cancel this lesson (D-360) and the page that reloads itself once when a script is lost (D-361). Production was on `74067ee`. The version prepared at the time was `7a5a2a02`, the last one without the S57 themes; see OPERATIONS for the current production plan. The owner has looked at the six themes and approved the switchover on the test site (2026-12-26); S58a and S58b are built on branches of their own, not on main yet.
+**Status 2026-12-28.** All six picture themes (S57a to S57f) are on main and on the test site (`d0013c2`), with Cancel this lesson (D-360) and the page that reloads itself once when a script is lost (D-361). Production was on `74067ee`. The version prepared at the time was `7a5a2a02`, the last one without the S57 themes; see OPERATIONS for the current production plan. The owner has looked at the six themes and approved the switchover on the test site (2026-12-26); S58a and S58b were then still on branches of their own. **Since 2027-01-02** both are on main and live on production and the test site (see the S58b boxes).
 
 **Follow-ups found while building Theming 2** (not part of a stage; none blocks S57)
 - [x] Hall board: a layout of its own, the festival podium (D-365): larger names, tied names in pages instead of tiny ones, upright screens and phones (e2e: up to 40 students on a place and 50 classes on six screen sizes)
@@ -914,7 +914,7 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [x] S57f: the candy stripe is even on the scalloped top edge (the engine draws this trim straight there, D-336)
 - [ ] S57f: the owner signs off Strawberry Milk's first hall board render
 - [ ] S57f: the owner looks at Strawberry Milk on the classroom PC and projector ("matches or improves"; above all the 3 px scallop)
-- [ ] S57f: before production gets it, the owner sees old and new side by side and says when (OPERATIONS → "Before S57f reaches such a site")
+- [ ] S57f: the owner sees the new Strawberry Milk on production. Seeing old and new side by side before the deploy is not recorded: the owner approved the deletion of the imported theme and named the day of the deploy (2027-01-02), so the new one is live
 - [ ] New lock screen, threshold and start lesson illustrations for each theme (today the theme's own mascot pose stands in)
 - [ ] The owner signs off each theme's first hall board render (one box per theme in the theme's stage)
 - [ ] The owner sees all six on the test site, at each level and with Simple look, before S58a starts ("matches or improves")
@@ -927,7 +927,7 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [x] The full browser suite on the finished branch in one run, on Windows (`92c5c195`, 2026-12-28: 304 passed, 5 skipped, 0 failed; four of the skipped are phone-only tests that passed in the mobile project)
 - [ ] `lesson-auto-end.spec.ts` on Windows: the fifth skipped one, which skips itself after 20:00 Istanbul time; still to be run earlier in the day
 - [ ] The full browser suite on the finished branch in one run, on Linux
-- [ ] Reviewed and on main (it goes out together with S58b, never alone)
+- [x] Reviewed and on main (it went out together with S58b on 2027-01-02)
 
 **S58b Switchover** (D-340, D-341) — Release 1
 - [x] THEMING.md rewritten with the slice contract; AI theme tools, the prompt and the Assistant on recolour packages with sounds of their own; guides EN/TR; tests that the guide's examples and safe ranges pass the validator (D-340)
