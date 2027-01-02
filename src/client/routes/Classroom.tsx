@@ -314,7 +314,7 @@ function ClassroomScreen({
           reviewDecisions={mode.decisions}
           initialRefusal={mode.initialRefusal}
           restoredEnds={mode.restored}
-          keptInTeacherMenu={earlierRefusedEnd(outbox.rejected, contextId, shown.id, mode.draft)}
+          keptInTeacherMenu={earlierRefusedEnd(outbox.rejected, contextId, shown.id)}
           onDraft={(fn) => updateMode(contextId, (m) => (m.kind === 'ending' && m.lessonId === shown.id ? { ...m, draft: fn(m.draft) } : m))}
           onCancel={() => updateMode(contextId, (m) => (m.kind === 'ending' ? { kind: 'idle', kept: { lessonId: m.lessonId, draft: m.draft, decisions: m.decisions } } : { kind: 'idle' }))}
           onEnded={(summary) => setMode(active.id, { kind: 'summary', lessonId: shown.id, summary })}

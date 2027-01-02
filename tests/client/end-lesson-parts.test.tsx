@@ -486,24 +486,26 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       if (sameVisit) endsOfThisVisit.add('keep');
       seed(lesson);
       const recovered = refusedEndsOnDisplay(rejected, context.id, lesson.id);
-      const earlier = earlierRefusedEnd(rejected, context.id, lesson.id, recovered.draft);
+      const earlier = earlierRefusedEnd(rejected, context.id, lesson.id);
       wrap(locale, <Host lesson={lesson} initialDraft={recovered.draft} keptInTeacherMenu={earlier} />);
       expect(screen.queryByTestId('end-kept-in-teacher-menu')?.textContent ?? null).toBe(sameVisit ? null : m['lessonFillIn.keptReflectionInTeacherMenu']);
       expect(Boolean(screen.queryByDisplayValue('Draft note'))).toBe(sameVisit);
       expect(Boolean(screen.queryByDisplayValue('Keep my reflection'))).toBe(sameVisit);
     });
 
-    it('LES-4: warns only about older saves, and names the reflection only when it would not be saved', () => {
-      const op = { opId: 'here', contextId: context.id, lessonId: 'lesson-1', type: 'lesson.end' } as OutboxOp;
-      endsOfThisVisit.add(op.opId);
-      const older = { ...op, opId: 'older' };
-      const filled = { ...older, payload: { steps: { reflection: draftSteps.reflection } } };
-      const empty = { ...older, payload: { steps: { reflection: { rating: null, note: null } } } };
-      expect(earlierRefusedEnd([op], context.id, 'lesson-1', null)).toBeNull();
-      expect(earlierRefusedEnd([older], context.id, 'lesson-1', null)).toBe('answers');
-      expect(earlierRefusedEnd([empty], context.id, 'lesson-1', null)).toBe('answers');
-      expect(earlierRefusedEnd([filled], context.id, 'lesson-1', null)).toBe('reflection');
-      expect(earlierRefusedEnd([filled], context.id, 'lesson-1', draftSteps)).toBe('answers');
+    it('LES-4: warns about an older save of this lesson if either reflection field was answered', () => {
+      const older = { opId: 'older', contextId: context.id, lessonId: 'lesson-1', type: 'lesson.end' } as OutboxOp;
+      const withReflection = (rating: number | null, note: string | null) => ({ ...older, payload: { steps: { reflection: { rating, note } } } });
+      const check = (op: OutboxOp) => earlierRefusedEnd([op], context.id, 'lesson-1');
+      const ratingOnly = withReflection(3, null);
+      endsOfThisVisit.add('here');
+      expect(check({ ...ratingOnly, opId: 'here' })).toBeNull();
+      expect(check({ ...ratingOnly, lessonId: 'other' })).toBeNull();
+      expect(check(older)).toBe('answers');
+      expect(check(withReflection(null, null))).toBe('answers');
+      expect(check(withReflection(null, '  '))).toBe('answers');
+      expect(check(withReflection(3, '  '))).toBe('reflection');
+      expect(check(withReflection(null, 'Keep my reflection'))).toBe('reflection');
     });
 
     it('LES-3: retry tells the teacher which steps were skipped, and clears the message on lock', async () => {

@@ -21,13 +21,14 @@ describe('guarded confirmations (D-356)', () => {
   const pointer = (node: HTMLElement, type: string, button = 0) =>
     fireEvent(node, new MouseEvent(type, { bubbles: true, cancelable: true, button }));
 
-  it.each(['right click', 'dragged off', 'cancelled'] as const)('an early press abandoned by %s does not swallow the next click', (how) => {
+  it.each(['right click', 'dragged off', 'cancelled', 'ended without a click'] as const)('an early press abandoned by %s does not swallow the next click', (how) => {
     const { confirm, yes } = question();
     expect((yes as HTMLButtonElement).disabled).toBe(false);
     pointer(yes, 'pointerdown', how === 'right click' ? 2 : 0);
     if (how === 'right click') pointer(yes, 'pointerup', 2);
     if (how === 'dragged off') pointer(document.body, 'pointerup');
     if (how === 'cancelled') pointer(yes, 'pointercancel');
+    if (how === 'ended without a click') pointer(yes, 'pointerup');
     pressClock.ready();
     // A click with no new pointerdown must not inherit the abandoned press.
     fireEvent.click(yes);
@@ -45,6 +46,38 @@ describe('guarded confirmations (D-356)', () => {
     fireEvent.click(yes, { detail: 1 });
     expect(confirm).not.toHaveBeenCalled();
     fireEvent.click(yes);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  function at<E extends Event>(event: E, timeStamp: number): E {
+    return Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+  }
+
+  it.each(['pointer', 'click', 'key'] as const)('ignores a %s event made before the question opened but delivered after the guard', (kind) => {
+    const madeAt = performance.now();
+    const { confirm, yes } = question();
+    pressClock.ready();
+    if (kind === 'pointer') {
+      fireEvent(yes, at(new MouseEvent('pointerdown', { bubbles: true, button: 0 }), madeAt));
+      pointer(yes, 'pointerup');
+      expect(fireEvent.click(yes, { detail: 1 })).toBe(false);
+    } else if (kind === 'key') {
+      expect(fireEvent(yes, at(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }), madeAt))).toBe(false);
+    } else {
+      expect(fireEvent(yes, at(new MouseEvent('click', { bubbles: true, cancelable: true }), madeAt))).toBe(false);
+    }
+    expect(confirm).not.toHaveBeenCalled();
+    fireEvent.click(yes);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([0, Date.now()])('checks a click with unusable timestamp %s against the current clock', (timeStamp) => {
+    const { confirm, yes } = question();
+    const click = () => fireEvent(yes, at(new MouseEvent('click', { bubbles: true, cancelable: true }), timeStamp));
+    expect(click()).toBe(false);
+    expect(confirm).not.toHaveBeenCalled();
+    pressClock.ready();
+    expect(click()).toBe(true);
     expect(confirm).toHaveBeenCalledTimes(1);
   });
 

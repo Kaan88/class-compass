@@ -150,15 +150,13 @@ export function keptEndRefusal(op: OutboxOp | undefined): EndRefusal | null {
     : null;
 }
 
-/** Warn about an earlier reflection only if the current draft would not save the same answers. */
-export function earlierRefusedEnd(rejected: readonly OutboxOp[], contextId: string, lessonId: string, draft: EndDraft | null) {
+/** The warning cannot depend on the current draft: choosing a face must not disclose a kept rating. */
+export function earlierRefusedEnd(rejected: readonly OutboxOp[], contextId: string, lessonId: string) {
   const earlier = rejected.filter((op) => op.type === 'lesson.end' && op.contextId === contextId && op.lessonId === lessonId && !endsOfThisVisit.has(op.opId));
   if (!earlier.length) return null;
-  const current = draft?.reflection as ReflectionValue | undefined;
   for (const op of earlier) {
     const saved = L.ReflectionStepInput.safeParse(endStepsOf(op.payload)?.reflection);
-    if (saved.success && ((saved.data.rating !== null && saved.data.rating !== current?.rating) ||
-      (saved.data.note && saved.data.note !== current?.note.trim()))) return 'reflection';
+    if (saved.success && (saved.data.rating !== null || saved.data.note)) return 'reflection';
   }
   return 'answers';
 }

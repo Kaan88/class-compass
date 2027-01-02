@@ -1,5 +1,5 @@
 /** Ignores the second tap of a double tap, and a held key, on a confirmation that has just appeared (D-356). */
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 
 /** How long a guarded confirmation ignores presses. */
 export const PRESS_GUARD_MS = 700;
@@ -11,14 +11,27 @@ export const PRESS_GUARD_MS = 700;
  * element.
  */
 export function usePressGuard(section: RefObject<HTMLElement | null>, guarded: boolean) {
-  const shownAt = useRef(guarded ? performance.now() : -Infinity);
+  const readyAt = useRef(Infinity);
   const blocked = useRef(false);
-  const tooSoon = () => performance.now() - shownAt.current < PRESS_GUARD_MS;
+  const tooSoon = (timeStamp: number) => {
+    if (!guarded) return false;
+    const now = performance.now();
+    // Zero or a timestamp from a different clock (e.g. epoch milliseconds) cannot date the press.
+    const pressedAt = timeStamp > 0 && timeStamp <= now ? timeStamp : now;
+    return pressedAt < readyAt.current;
+  };
   const [settling, setSettling] = useState(guarded);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!guarded) return;
+    // Start at DOM commit, not when rendering begins. Before commit the guard is closed.
+    readyAt.current = performance.now() + PRESS_GUARD_MS;
+    setSettling(true);
     const id = window.setTimeout(() => setSettling(false), PRESS_GUARD_MS);
-    return () => window.clearTimeout(id);
+    return () => {
+      window.clearTimeout(id);
+      readyAt.current = Infinity;
+      blocked.current = false;
+    };
   }, [guarded]);
   // A press that ends without a click here (let go elsewhere, or taken over by a scroll) is over: it must not
   // swallow the next one.
@@ -34,15 +47,16 @@ export function usePressGuard(section: RefObject<HTMLElement | null>, guarded: b
     };
   }, [section]);
   return {
-    settling,
+    settling: guarded && settling,
     handlers: {
       onPointerDownCapture: (e: PointerEvent) => {
         // Only the main button makes a click: a right click has nothing to block.
-        blocked.current = tooSoon() && !(e.button > 0);
+        blocked.current = tooSoon(e.timeStamp) && !(e.button > 0);
         if (blocked.current) e.stopPropagation();
       },
       onClickCapture: (e: MouseEvent) => {
-        if (blocked.current || tooSoon()) {
+        // A keyboard or assistive click (detail 0) does not belong to an earlier pointer press.
+        if ((e.detail > 0 && blocked.current) || tooSoon(e.timeStamp)) {
           e.preventDefault();
           e.stopPropagation();
         }
@@ -52,7 +66,7 @@ export function usePressGuard(section: RefObject<HTMLElement | null>, guarded: b
         blocked.current = false;
         if (e.key !== 'Enter' && e.key !== ' ') return;
         if (e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLInputElement && e.target.type === 'text')) return;
-        if (e.repeat || tooSoon()) {
+        if (e.repeat || tooSoon(e.timeStamp)) {
           e.preventDefault();
           e.stopPropagation();
         }

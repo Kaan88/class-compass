@@ -486,8 +486,52 @@ for (const lang of ['en', 'tr'] as Locale[]) {
   });
 }
 
-for (const gap of [150, 300]) {
-  test(`@mobile two taps on the board's End lesson do not save (${gap} ms apart)`, async ({ browser }, testInfo) => {
+test('@mobile the kept-reflection warning does not change when any face is chosen', async ({ page }) => {
+  const T = (key: MessageKey) => translate('en', key);
+  await login(page, 'english');
+  await ensurePin(page);
+  await endActiveLessons(page);
+  const ctx = await context3A(page);
+  const { lessonId } = (await command(page, 'lesson.start', ctx.id, { othersPresent: true })) as { lessonId: string };
+  const open = async () => {
+    await page.goto('/classroom');
+    await page.getByRole('button', { name: /^3-A · English/u }).first().click();
+    await page.getByRole('button', { name: T('lesson.end'), exact: true }).click();
+    return page.getByTestId('end-lesson');
+  };
+  try {
+    const flow = await open();
+    await flow.getByRole('radio', { name: T('reflection.rating.3') }).click();
+    await page.route('**/api/commands', async (route) => {
+      const commands = route.request().postDataJSON().commands as Array<{ opId: string; type: string; lessonId: string }>;
+      const end = commands.find((op) => op.type === 'lesson.end' && op.lessonId === lessonId);
+      if (!end) return route.continue();
+      expect(commands).toHaveLength(1);
+      await route.fulfill({ json: { results: [{ opId: end.opId, ok: false, replayed: false,
+        error: { code: 'CONFLICT', reason: 'END_STEP_DISABLED', step: 'secretStudents', message: 'Refused' } }] } });
+    });
+    await (await readyEndSave(flow.getByRole('button', { name: T('lesson.saveAndEnd') }))).click();
+    await expect(flow.getByTestId('end-lesson-refused')).toBeVisible();
+
+    await open(); // A fresh page must not restore the refused rating onto the display.
+    const warning = flow.getByTestId('end-kept-in-teacher-menu');
+    const faces = flow.getByRole('radiogroup', { name: T('reflection.question') }).getByRole('radio');
+    await expect(faces).toHaveCount(4);
+    await expect(flow.getByRole('radio', { checked: true })).toHaveCount(0);
+    await expect(warning).toHaveText(T('lessonFillIn.keptReflectionInTeacherMenu'));
+    for (const face of await faces.all()) {
+      await face.click();
+      await expect(face).toHaveAttribute('aria-checked', 'true');
+      await expect(warning).toHaveText(T('lessonFillIn.keptReflectionInTeacherMenu'));
+    }
+  } finally {
+    await page.unroute('**/api/commands');
+    await endActiveLessons(page);
+  }
+});
+
+for (const gap of [150, 300, 'delayed input'] as const) {
+  test(`@mobile two presses on the board's End lesson do not save (${typeof gap === 'number' ? `${gap} ms apart` : gap})`, async ({ browser }, testInfo) => {
     const viewport = testInfo.project.name === 'mobile' ? { width: 390, height: 844 } : { width: 1536, height: 703 };
     const device = await browser.newContext({ viewport, hasTouch: true, reducedMotion: 'reduce' });
     const page = await device.newPage();
@@ -510,11 +554,27 @@ for (const gap of [150, 300]) {
         sent += commands.filter((cmd) => cmd.type === 'lesson.end').length;
         await route.continue();
       });
-      await page.touchscreen.tap(x, y);
-      await page.waitForTimeout(gap); // The interval between the two taps, not a wait for the UI.
-      await page.touchscreen.tap(x, y);
       const flow = page.getByTestId('end-lesson');
       const save = flow.getByRole('button', { name: translate('en', 'lesson.saveAndEnd'), exact: true });
+      if (typeof gap === 'number') {
+        await page.touchscreen.tap(x, y);
+        await page.waitForTimeout(gap); // The interval between the two taps, not a wait for the UI.
+        await page.touchscreen.tap(x, y);
+      } else {
+        // Do not rely on the machine being slow enough to miss the guard. Date the second press
+        // before the page opens, then deliver it after the slowed renderer is ready.
+        const cdp = await device.newCDPSession(page);
+        try {
+          await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+          const timestamp = await page.evaluate(() => (performance.timeOrigin + performance.now()) / 1000);
+          await page.mouse.click(x, y);
+          await readyEndSave(save);
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1, timestamp });
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1, timestamp });
+        } finally {
+          await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        }
+      }
       await expect(flow).toBeVisible();
       await expect(save).toBeEnabled();
       // Make sure the second tap really was over Save, and that it did not send an end.
