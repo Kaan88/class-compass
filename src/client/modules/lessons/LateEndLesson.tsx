@@ -70,7 +70,7 @@ export function LateEndLesson({
     null,
   );
   /** The save that waits in the outbox (its opId), and why it was refused when it was sent at last. */
-  const [queued, setQueued] = useState<{ opId: string; later: boolean } | null>(null);
+  const [queued, setQueued] = useState<{ opId: string } | null>(null);
   const [refused, setRefused] = useState<EndRefusal | null>(null);
   // Earlier saves of this lesson that were refused and are still on this device: the page opens with their
   // answers, so saving here never replaces them by an empty form (D-356). Taken until the teacher's first press.
@@ -113,7 +113,7 @@ export function LateEndLesson({
       },
       (err: unknown) => {
         if (!live) return;
-        setRefused({ ...endRefusal(err), opId: queued.opId, later: queued.later });
+        setRefused({ ...endRefusal(err), opId: queued.opId });
         setQueued(null);
       },
     );
@@ -234,7 +234,7 @@ export function LateEndLesson({
             endedAt: d.endedAt,
             until: d.fillInUntil,
             timezone: d.timezone,
-            teacherPartOnly: d.teacherPartOnly || Boolean(d.closedReview),
+            recordsOnly: d.teacherPartOnly || Boolean(d.closedReview),
             closedReview: d.closedReview,
           }}
           draft={draft ?? kept.current.draft}
@@ -245,9 +245,9 @@ export function LateEndLesson({
             onSaved();
             setDone({ summary });
           }}
-          onQueued={(opId, later) => {
+          onQueued={(opId) => {
             setRefused(null);
-            setQueued({ opId, later });
+            setQueued({ opId });
           }}
         />
       </LessonStateOverride.Provider>

@@ -174,7 +174,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       await waitFor(() => expect(queued.filter((x) => x.type === 'lesson.cancel')).toEqual([{ type: 'lesson.cancel', payload: { contextId: 'ctx-3a', lessonId: 'lesson-1' }, meta: { contextId: 'ctx-3a', lessonId: 'lesson-1' } }]));
       // On its way: said, and nothing else in End Lesson can be pressed.
       expect(screen.getByText(m['lesson.cancel.sending'])).toBeTruthy();
-      for (const name of [m['lesson.cancel.button'], m['lesson.backToLesson'], m['lesson.toCover']]) expect((button(name) as HTMLButtonElement).disabled, name).toBe(true);
+      for (const name of [m['lesson.cancel.button'], m['lesson.backToLesson'], m['lesson.saveAndEnd']]) expect((button(name) as HTMLButtonElement).disabled, name).toBe(true);
       await accept('op-1', { cancelled: true, lessonId: 'lesson-1', attendanceKept: 0 });
       await waitFor(() => expect(onCancelled).toHaveBeenCalledOnce());
       expect((queryClient.getQueryData(lessonKey('ctx-3a')) as { data: { lesson: unknown } }).data.lesson).toBeNull();
@@ -206,7 +206,7 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
         expect(dismissed).toEqual(Array.from({ length: i + 1 }, (_, k) => `op-${k + 1}`));
         expect(screen.queryByRole('button', { name: m['lesson.cancel.button'] })).toBeNull();
         expect(document.activeElement).toBe(screen.getByRole('heading', { name: m['lesson.endTitle'].replace('{cls}', locale === 'en' ? '3-A · English' : '3-A · İngilizce') }));
-        expect((button(m['lesson.toCover']) as HTMLButtonElement).disabled).toBe(false);
+        expect((button(m['lesson.saveAndEnd']) as HTMLButtonElement).disabled).toBe(false);
         expect(onCancelled).not.toHaveBeenCalled();
         cleanup();
         setStatus();
@@ -284,22 +284,12 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       await waitFor(() => expect(queued.map((x) => x.type)).toEqual(['lesson.cancel']));
     });
 
-    it('stands on the part End Lesson opens with only: the class part, or the cover without one', () => {
-      const lesson = lessonWith(open());
+    it.each([{ steps: ['lessonGoal', 'reflection'] }, { steps: ['reflection'] }])('offers Cancel this lesson on the page with steps $steps', ({ steps }) => {
+      const lesson = lessonWith(open(), steps);
       seed(lesson);
       wrap(locale, flowOf(lesson));
-      const flow = () => screen.getByTestId('end-lesson').getAttribute('data-part');
-      expect(flow()).toBe('class');
-      press(m['lesson.toCover']);
-      expect(flow()).toBe('cover');
-      expect(screen.queryByTestId('cancel-lesson')).toBeNull();
-      cleanup();
-      wrap(locale, flowOf(lessonWith(open(), ['reflection'])));
-      expect(flow()).toBe('cover');
       expect(button(m['lesson.cancel.button'])).toBeTruthy();
-      press(m['lesson.cover.continue']);
-      expect(flow()).toBe('teacher');
-      expect(screen.queryByTestId('cancel-lesson')).toBeNull();
+      expect(button(m['lesson.saveAndEnd'])).toBeTruthy();
     });
 
     it('offline it waits as a card instead of the board, can be taken back, and is followed when it is sent', async () => {
@@ -364,9 +354,6 @@ for (const [locale, m] of [['en', en], ['tr', tr]] as const) {
       expect(screen.queryByTestId('cancel-lesson')).toBeNull();
       expect(screen.queryByRole('heading', { name: m['lesson.cancelledElsewhere.title'] })).toBeNull();
 
-      press(m['lesson.toCover']);
-      expect(screen.queryByDisplayValue(note)).toBeNull();
-      press(m['lesson.cover.continue']);
       expect(screen.getByRole<HTMLInputElement>('textbox', { name: m['reflection.note'] }).value).toBe(note);
     });
   });

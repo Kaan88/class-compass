@@ -678,7 +678,7 @@ export function stillTeaching(ctx: RequestContext, p: P<'lesson.stillTeaching'>,
   return { active: lesson.status === 'active' };
 }
 
-/** Finish later (D-356): a step that is the teacher's alone, sent as null, is not applied now. For any other step null reads as nothing answered, as before (the Secret Student step always reveals). */
+/** Accept null from an older open or offline page (D-375): no current screen leaves a reflection for later. */
 const leftForLater = (step: EndLessonStep, p: P<'lesson.end'>): boolean => step.teacherPart === 'whole' && p.steps[step.key] === null;
 
 /** The keys of answered steps switched off since the form opened. */

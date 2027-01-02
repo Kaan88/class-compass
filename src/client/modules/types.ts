@@ -17,7 +17,6 @@ import type { ContextModule, MediaModule, PolicyKey } from '../../shared/modules
 import type { MessageKey } from '../../shared/i18n/index.ts';
 import type { CommandInvalidation } from '../lib/outbox-client.ts';
 import type { StudentCardLine, StudentCardMark, StudentCardTag } from '../ui/Students.tsx';
-import type { LessonStateData } from './lessons/lessonClient.ts';
 
 export interface ClassroomContext {
   id: string;
@@ -139,38 +138,26 @@ export interface StartStep<V = unknown> {
   useWarmup?: (context: ClassroomContext, enabled: boolean) => void;
 }
 
-/**
- * Who a piece of End Lesson is for (D-356): `class` = the first part, on the class display, which children
- * see; `teacher` = the second part, behind a neutral cover: records, results, notes, anything private.
- */
-export type EndStepAudience = 'class' | 'teacher';
 export type EndStepComponent<V> = ComponentType<{
   lesson: LessonState;
   value: V;
   onChange: (v: V) => void;
-  /** A fresh attempt to review a stale answer, passed only to the teacher part. */
+  /** A fresh attempt to review a stale answer. */
   reviewAnswers?: number | undefined;
+  /** A reveal can hold back its records until the class has seen the whole reveal. */
+  onRecordsBlocked?: ((blocked: boolean) => void) | undefined;
 }>;
 
 export interface EndStepUi<V = unknown> {
   /** Same key as the server step (`lesson.endSteps`); the server decides which steps run and in which order. */
   key: string;
   title: MessageKey;
-  /** The part `Component` is shown in. A `class` component never renders anything private, not even hidden or as an accessible name. */
-  audience: EndStepAudience;
+  /** Only records (e.g. reflection); never restored to the display after a reload. */
+  privateDraft?: true;
   initial: () => V;
   Component: EndStepComponent<V>;
-  /**
-   * Only for a `class` step that also asks the teacher something: that half, shown in the teacher part. Both
-   * halves share the step's one value. Filling in a lesson later (`LessonStateOverride`) shows only this
-   * half, so there it must also offer what the class half does. The server step declares `teacherPart`.
-   */
-  TeacherPart?: EndStepComponent<V>;
-  /**
-   * Only for a `class` step: is something of it still to be done with the class? Then the cover does not say the class
-   * part is done and points back to it, without naming the step (D-356). A pure read of the lesson state.
-   */
-  stillOpen?: (state: LessonStateData) => boolean;
+  /** Optional records for a class step, sharing its value but shown after the class steps. */
+  Records?: EndStepComponent<V>;
 }
 
 /** Extra props a module puts on every student card (S6: weekly count, level, + button). */

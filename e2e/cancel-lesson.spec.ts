@@ -12,7 +12,7 @@ import path from 'node:path';
 import { translate, type Locale, type MessageKey } from '../src/shared/i18n/index.ts';
 // Every dictionary registered, staff strings included (D-182).
 import '../tests/messages.ts';
-import { api, ensurePin, login, openTeacherPart, PIN, wordBreaks } from './helpers.ts';
+import { api, ensurePin, login, PIN, wordBreaks } from './helpers.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 const SIZES = [
@@ -197,7 +197,6 @@ test('a lesson ended on another device keeps the local reflection draft (LES-3, 
   try {
     const lessonId = (await command(page, 'lesson.start', ctx.id)).lessonId as string;
     await openEnd(page, T);
-    await openTeacherPart(page);
     const note = page.getByRole('textbox', { name: T('reflection.note') });
     const draft = 'Try the animal cards again.';
     await note.fill(draft);

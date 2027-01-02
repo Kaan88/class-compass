@@ -128,7 +128,6 @@ export const en = {
   'error.WRONG_LESSON': 'This action was meant for another lesson or class, so it was not saved.',
   'error.END_STEP_DISABLED': 'Nothing was saved because a step you answered was turned off. Your answers are kept. You can switch it back on and save again.',
   'error.END_STEP_UNAVAILABLE': 'Nothing was saved because a step you answered is no longer available. Your answers are kept. If the step was switched off, you can switch it back on.',
-  'lesson.endReviewTeacherPart': 'Nothing was saved. Continue to the teacher part to review the save.',
   'error.SECRET_ANSWER_CHANGED': 'Nothing was saved because a Secret Student answer changed on another screen. Your answers are kept.',
   'lesson.end': 'End lesson',
   'error.EMAIL_SETTINGS_CHANGED': 'Reload this page. To change email preferences, use the Emails page.',

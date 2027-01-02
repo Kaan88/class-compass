@@ -9,8 +9,6 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button, type ButtonProps } from './Button.tsx';
 import { usePressGuard } from './usePressGuard.ts';
 
-const nothing = () => undefined;
-
 export interface InlineConfirmProps {
   /** The question ("Delete this? You cannot get it back."). */
   message: string;
@@ -30,7 +28,7 @@ export interface InlineConfirmProps {
 export function InlineConfirm({ message, detail, confirmLabel, cancelLabel, onConfirm, onCancel, destructive = false, guarded = false }: InlineConfirmProps) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
-  const guard = usePressGuard(box, guarded, nothing);
+  const guard = usePressGuard(box, guarded);
   useEffect(() => {
     box.current?.querySelector<HTMLButtonElement>('[data-inline-confirm="no"]')?.focus();
   }, []);

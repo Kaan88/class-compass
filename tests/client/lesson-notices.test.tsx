@@ -329,7 +329,7 @@ describe('the board and End Lesson keep a lesson in use alive (S37, D-218)', () 
     expect(within(summary).getByTestId('summary-partially-saved').textContent).toBe(en['summary.partiallySaved']);
     expect(summary.innerHTML).not.toContain(en['secret.endTitle']);
     expect(within(summary).getByRole('heading', { name: en['summary.ended'] })).toBeTruthy();
-    expect(within(summary).queryByTestId('summary-teacher-part')).toBeNull();
+    expect(within(summary).queryByTestId('summary-reflection')).toBeNull();
     expect(screen.queryByTestId('summary-secret-not-saved')).toBeNull();
     view.unmount();
     queryClient.setQueryData(['sensitive', 'lessonSummary', 'lesson-auto'], { ...late, reflection: null });

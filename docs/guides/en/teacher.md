@@ -152,7 +152,7 @@ A lesson keeps running when you refresh the page or switch to another class and 
 If you have opened the classroom on a computer before (in the last 7 days), it also opens there with no connection, after a reload or after closing and reopening the browser. It shows your classes, the students' names and avatars and the lesson as this computer saved them last, with the note **No connection. This screen shows what this device saved last; changes wait here and are sent when the connection returns.**
 
 - **Start a lesson offline.** Press **Start lesson** and go through the steps as usual. The start cannot reach the server yet, so you see **Lesson start saved** with your class: the start is kept on this computer and sent as soon as the connection returns, and the lesson begins then. If the connection only returns on a later day, that start is not used (it would put yesterday's attendance on today): it appears under **Needs attention**, and you start the lesson again. Until then the board waits: attendance, points and the timer can be used once the lesson has begun. While you are still offline, **Do not start** takes the start back.
-- **End a lesson offline.** **End lesson** and **Save and end lesson** work as usual; you then see **Lesson end saved** with your class instead of the board, also after a reload. The end is sent as soon as the connection returns, and the summary appears then. While you are still offline, **Back to the lesson** takes the end back; what you had filled in is still there when you press **End lesson** again. If the page was reloaded in between, only the class part is still there, because the classroom screen shows your own answers to nobody without a PIN: if you had filled in the reflection, you are asked first, and **Delete and go back** deletes it.
+- **End a lesson offline.** **End lesson** and **Save and end lesson** work as usual; you then see **Lesson end saved** with your class instead of the board, also after a reload. The end is sent as soon as the connection returns, and the summary appears then. While you are still offline, **Back to the lesson** takes the end back; what you had filled in is still there when you press **End lesson** again. If you reloaded the page, only the class answers come back. If you entered Secret Student results or notes, or filled in the reflection, the screen asks before discarding them. **Delete and go back** discards those entries.
 - **During a lesson** taps, attendance and the timer keep working when the Wi-Fi drops (see above); everything is sent in order when the connection returns.
 - **What needs a connection:** the teacher area (reports, setup, notes, Profile and PIN), signing in, the student page, and uploaded avatar pictures (shown only if this computer loaded them in the last hour; otherwise the drawn avatar appears). The PIN cannot be checked offline, so the teacher area stays locked, and once the connection returns, **Teacher area** asks for your PIN again.
 - **Privacy.** Only what the classroom screen shows is kept, and only on this computer. **Sign out** deletes it, and so does another teacher signing in on this computer; after 7 days without a connection it is not used any more.
@@ -160,29 +160,22 @@ If you have opened the classroom on a computer before (in the last 7 days), it a
 
 ### End a lesson
 
-Press **End lesson**. It has two parts, because the class can see this screen. Which steps you get depends on the modules.
-
-**The class part** is for everyone:
+Press **End lesson**. The class steps and your records are on one page. Which steps you get depends on the modules.
 
 - **Secret Students**: reveal the secret students and celebrate them (see [Secret Student](#secret-student)).
 - **Thank the assistant**: tick the duties the assistant did today, then thank them.
 - **Well done!**: the automatic achievements earned this lesson, only if the class chose this in Achievements.
 - **Our goal**: only when the lesson has a goal. **Did we reach our goal?** **Yes, we did!**, **Partly** or **Not yet**. Answering is optional; tap the chosen answer again to clear it.
 
-Press **Finish the class part**. The screen now says **The class part is done** and shows nothing private, so you can leave it up while you turn the projector off. On an interactive board that you cannot turn off, choose **Finish later**. If the secret students were not shown yet, the screen says that one step of the class part is still open. For a moment after the screen changes it ignores taps, so a double tap does nothing by accident. Then choose:
+After the reveal you can record the Secret Students' results and notes under **For your records**. Then comes **Reflection**: choose how the lesson went and add an optional note. The results, notes and reflection can be seen on the classroom display. Press **Save and end lesson** even if you leave the reflection blank.
 
-- **Continue to the teacher part**: the results and notes of the secret students (**For your records**) and your **Reflection**: **How did the lesson go?** (Tough, Okay, Good, Great) with an optional note for yourself. Press **Save and end lesson**.
-- **Finish later**: the lesson ends now and the teacher part waits for you in the teacher menu (see below).
+![Secret Student records on End Lesson](../img/en/end-lesson-records.png)
 
-If your class has no step for the class part, this screen comes first, with the title **The lesson is almost done**.
+**Back to the lesson** returns to the running lesson. Your answers stay with that class as you switch classes and come back. **Lesson saved** shows the time, routine stages reached, attendance and the class goal when it applies. It confirms that the reflection was saved without showing its rating or note.
 
-**Class part** takes you back to the first part, and **Back to the lesson** returns to the running lesson. What you filled in stays while this page is open. If you go to another class and come back, the teacher part is behind this screen again, with your answers kept. The summary **Lesson saved** shows the time, the routine stages reached and attendance, and with Lesson goals on, **Our goal**: today's goal with the class's answer (or "Not answered"). About the teacher part it only says **Saved** or **Waiting in the teacher area**, because the class may still be looking.
+**If a save is refused.** The page tells you what needs attention. If a result was changed on another screen, choose **Keep my answer** or **Use the saved answer**. If a step is no longer available, you can confirm saving without its answers. To recover a save after reloading, open **Needs attention** in the teacher menu on the same device.
 
-![The class part is done](../img/en/end-lesson-cover.png)
-
-![The teacher part](../img/en/end-lesson-teacher.png)
-
-**Filling in the teacher part later.** After **Finish later** the teacher menu lists the lesson under **Teacher parts waiting for you** until the end of the next school day. **Fill in the teacher part** opens the secret students' results and notes and the reflection; **Save** saves them. If the teacher area was locked when you saved, nothing is saved and your answers stay on the page: press **Unlock and save** and enter your PIN. If you left the page, the teacher menu shows the lesson under **Needs attention**: **Try again** there saves what you filled in last (on the same computer), after your PIN if the screen is locked again; **Delete answers** asks first, then deletes them for good. **Fill in the teacher part** also opens with those answers. The classroom screen only says that one part of a lesson is not saved yet; nobody can delete it there. **Leave it empty** asks first, then hides the notice for good; there is no other way to open the teacher part after that. What you do not fill in stays "not recorded". The class part (the thanks, the goal answer, the celebration) cannot be added or changed after the lesson has ended. **Finish later** is not offered once you have started the reflection: continue and save it.
+**Records already waiting from an older version.** Under **Lesson records waiting for you**, choose **Fill in lesson records** before the end of the next school day, or choose **Leave it empty** and confirm. If the area locks before the save arrives, the answers stay on the page; use **Unlock and save**.
 
 **A lesson started by mistake.** Wrong class or wrong time? Press **End lesson**, then **Cancel this lesson**, and answer **Cancel this lesson? It will not count.** with **Yes, cancel it**. The lesson then counts in no report and in no number of lessons, and you can start the right class at once.
 
@@ -316,7 +309,7 @@ Levels, pair rules ("should / should not work together") and their notes are **n
 1. During the lesson open **Secret Students** and press **Choose secret students**. Class Compass picks students who are present (2 by default; 1 to 10 on the **Secret Students** page). Nobody, not even you, sees who until the end of the lesson. **Choose again** puts them back and picks new ones.
 2. At **End lesson**, press **Reveal the secret students**. A short countdown with a drum roll plays (**Show at once** skips it).
 3. **Celebrate {name}** plays the celebration for that student.
-4. In the teacher part, under **For your records**, record a result for each: **Goal met** or **Still practising**, with an optional note. The class part never shows them. An achievement that a child earns this way (such as "Secret star") is not announced to the class either.
+4. After the reveal, under **For your records**, record **Goal met** or **Still practising** for each student, with an optional note. These records can be seen on the classroom display. An achievement that a child earns this way (such as "Secret star") is not announced to the class.
 
 A chosen student who is absent is replaced; a student who was away keeps their turn for a later round.
 

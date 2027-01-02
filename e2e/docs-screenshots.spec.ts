@@ -25,12 +25,12 @@ import '../src/shared/i18n/areas/assistantChat.ts';
 import '../src/shared/i18n/areas/aiConnections.ts';
 import { FAKE_KEYS, FakeProvider } from '../tests/ai-fake.ts';
 import { lastToolResult, script } from '../tests/assistant-fake.ts';
-import { api, endPartReady, ensurePin, login, markThemeDecisionsRead, openDock, openTeacherPart, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
+import { api, ensurePin, login, markThemeDecisionsRead, openDock, PASSWORD, PIN, studentLinkUrl, withVoices } from './helpers.ts';
 
 /** The POST that "New chat" sends (its response carries the new chat's id). */
 const isCreateChat = (r: Response) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/teacher/assistant-chat/chats';
 
-const IMG_ROOT = path.resolve(import.meta.dirname, '../docs/guides/img');
+const IMG_ROOT = process.env.CC_GUIDE_SHOTS || path.resolve(import.meta.dirname, '../docs/guides/img');
 
 async function save(lang: Locale, name: string, png: Buffer) {
   const dir = path.join(IMG_ROOT, lang);
@@ -200,7 +200,48 @@ async function removeGuideConnection(page: Page, connectionId: string) {
   await api(page, 'DELETE', `/api/admin/ai-connections/${connectionId}`);
 }
 
+async function endLessonPictures(page: Page, lang: Locale, ctx: Ctx, lessonId: string) {
+  const T = (key: MessageKey) => translate(lang, key);
+  const drawn = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'secret.draw', contextId: ctx.id, lessonId, payload: { contextId: ctx.id, lessonId } }] });
+  expect(drawn.body.results[0].ok, 'secret.draw').toBe(true);
+  await page.getByRole('button', { name: T('lesson.end'), exact: true }).click();
+  const flow = page.getByTestId('end-lesson');
+  await expect(flow).toBeVisible();
+  await flow.getByRole('button', { name: T('secret.reveal') }).click();
+  const records = flow.getByTestId('secret-records');
+  await expect(records.getByRole('radio', { name: T('secret.outcome.goal_met') })).toHaveCount(2, { timeout: 20_000 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, lang, 'end-lesson');
+  await records.getByRole('radio', { name: T('secret.outcome.goal_met') }).first().click();
+  const recordsSelector = '[data-testid="secret-records"]';
+  await shot(page, lang, 'end-lesson-records', { center: recordsSelector, clipTo: recordsSelector });
+}
+
 for (const lang of ['en', 'tr'] as const) {
+  // npm run docs:screenshots -- -g "End Lesson guide pictures"
+  test(`End Lesson guide pictures (${lang})`, async ({ browser }) => {
+    const { page, context } = await signedIn(browser, 'english', lang);
+    await ensurePin(page);
+    await endActiveLessons(page);
+    const contexts = (await api(page, 'GET', '/api/teacher/contexts')).body.contexts as Ctx[];
+    const ctx = contexts.find((c) => c.className === '3-A' && c.subjectName.en === 'English')!;
+    const language = `/api/teacher/classes/${ctx.classId}/language`;
+    try {
+      expect((await api(page, 'PUT', language, { mainLanguage: lang, secondLanguageEnabled: false })).status).toBe(200);
+      const started = await api(page, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'lesson.start', contextId: ctx.id, payload: { contextId: ctx.id, othersPresent: true } }] });
+      expect(started.body.results[0].ok, 'lesson.start').toBe(true);
+      await page.goto('/classroom');
+      await page.getByRole('button', { name: /^3-A · (English|İngilizce)/u }).first().click();
+      await endLessonPictures(page, lang, ctx, started.body.results[0].result.lessonId as string);
+    } finally {
+      await endActiveLessons(page);
+      await api(page, 'POST', '/api/auth/pin/unlock', { pin: PIN });
+      await api(page, 'PUT', language, { mainLanguage: 'en', secondLanguageEnabled: false });
+      await api(page, 'PATCH', '/api/auth/preferences', { locale: 'en' });
+      await context.close();
+    }
+  });
+
   // Refresh just these two pictures with: npm run docs:screenshots -- -g ai-connections
   test(`ai-connections guide screenshot (${lang})`, async ({ browser }) => {
     const { page, context } = await signedIn(browser, 'admin', lang);
@@ -628,29 +669,7 @@ for (const lang of ['en', 'tr'] as const) {
         await expect(view).toBeHidden();
       }
 
-      // Secret students are chosen and shown first, so the pictures hold the class part and the teacher part as they are used.
-      const runningId = (await api(tp, 'GET', `/api/classroom/contexts/${ctx3A.id}/lesson`)).body.lesson.id as string;
-      const drawn = await api(tp, 'POST', '/api/commands', { commands: [{ opId: randomUUID(), type: 'secret.draw', contextId: ctx3A.id, lessonId: runningId, payload: { contextId: ctx3A.id, lessonId: runningId } }] });
-      expect(drawn.body.results[0].ok, 'secret.draw').toBe(true);
-      await tp.getByRole('button', { name: T('lesson.end'), exact: true }).click();
-      await expect(tp.getByTestId('end-lesson')).toBeVisible();
-      await tp.getByRole('button', { name: T('secret.reveal') }).click();
-      await expect(tp.getByTestId('secret-reveal-card').first()).toBeVisible({ timeout: 20_000 });
-      await expect(tp.getByTestId('secret-reveal-card')).toHaveCount(2, { timeout: 20_000 });
-      await tp.waitForTimeout(1500);
-      await tp.evaluate(() => window.scrollTo(0, 0));
-      await shot(tp, lang, 'end-lesson');
-      // The cover and the teacher part (D-356), then back to the class part.
-      await tp.getByRole('button', { name: T('lesson.toCover') }).click();
-      await endPartReady(tp, 'cover');
-      await shot(tp, lang, 'end-lesson-cover');
-      await tp.getByRole('button', { name: T('lesson.cover.continue') }).click();
-      await endPartReady(tp, 'teacher');
-      await tp.getByTestId('secret-records').getByRole('radio', { name: T('secret.outcome.goal_met') }).first().click();
-      await tp.waitForTimeout(300);
-      await shot(tp, lang, 'end-lesson-teacher');
-      await tp.getByRole('button', { name: T('lesson.toClassPart') }).click();
-      await endPartReady(tp, 'class');
+      await endLessonPictures(tp, lang, ctx3A, (await api(tp, 'GET', `/api/classroom/contexts/${ctx3A.id}/lesson`)).body.lesson.id as string);
       // "Did we reach our goal?" with an answer chosen (the lesson is not saved here).
       const review = tp.getByTestId('lesson-goal-review');
       await expect(review).toContainText(goalText);
@@ -694,7 +713,6 @@ for (const lang of ['en', 'tr'] as const) {
       await tp.getByRole('button', { name: T('lesson.end'), exact: true }).click();
       await expect(tp.getByTestId('end-lesson')).toBeVisible();
       await tp.getByTestId('lesson-goal-review').getByRole('radio', { name: T('lessonGoals.outcome.reached') }).click();
-      await openTeacherPart(tp);
       await tp.getByRole('button', { name: T('lesson.saveAndEnd') }).click();
       const summary = tp.getByTestId('lesson-summary');
       await expect(summary.getByTestId('summary-goal')).toContainText(goalText);

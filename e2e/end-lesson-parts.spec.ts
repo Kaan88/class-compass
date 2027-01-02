@@ -1,12 +1,5 @@
-/**
- * End lesson in two parts (D-356; LES-3, SEC-3, SEC-5, PIN-1): the class part, the neutral cover and the
- * teacher part fit the measured classroom displays and a phone in English and Turkish (the main buttons whole
- * on screen, nothing wider than the screen, no broken word, axe), nothing private is on the page before the
- * teacher part, and the whole flow works from the keyboard. Finish later ends the lesson; the teacher menu
- * then offers the teacher part, and what is filled in there is saved. A double tap never presses a button of the
- * part that just appeared; at 200 % text the main button stays in view; Tab never puts the focus under the
- * pinned buttons. Fictional demo data only.
- * With CC_SHOTS=<folder> it also saves a picture of each part at 1536x703 and on the phone.
+/** D-375 (LES-3, SEC-3, SEC-5, PIN-1): End Lesson on one page at display and phone sizes,
+ * including fit, keyboard, axe, 200% text, double taps and legacy fill-in. CC_SHOTS saves demo screenshots.
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
@@ -15,7 +8,7 @@ import path from 'node:path';
 import { translate, type Locale, type MessageKey } from '../src/shared/i18n/index.ts';
 // Every dictionary registered, staff strings included (D-182).
 import '../tests/messages.ts';
-import { api, endPartReady, ensurePin, login, openTeacherPart, PIN, setTextScale, wordBreaks } from './helpers.ts';
+import { api, ensurePin, login, PIN, setTextScale, wordBreaks } from './helpers.ts';
 
 type Ctx = { id: string; classId: string; className: string; subjectName: { en: string } };
 const SIZES = [
@@ -23,7 +16,8 @@ const SIZES = [
   { width: 1536, height: 864 },
   { width: 1440, height: 787 },
   { width: 1280, height: 720 },
-  { width: 390, height: 844, shot: 'phone' },
+  { width: 390, height: 844 },
+  { width: 375, height: 812, shot: 'phone' },
   { width: 360, height: 640 },
 ];
 
@@ -45,7 +39,7 @@ async function openEnd(page: Page, ctx: Ctx, T: (k: MessageKey) => string) {
   await page.goto('/classroom');
   await page.getByRole('button', { name: /^3-A · (English|İngilizce)/u }).first().click();
   await page.getByRole('button', { name: T('lesson.end'), exact: true }).click();
-  await expect(page.getByTestId('end-lesson')).toHaveAttribute('data-part', 'class');
+  await expect(page.getByTestId('end-lesson')).toBeVisible();
   return lessonId;
 }
 
@@ -84,7 +78,7 @@ const laidOut = (page: Page) =>
       }),
   );
 
-/** Tab through the whole part: the focused control is never under the pinned buttons. */
+/** Tab through the whole page: the focused control is never under the pinned buttons. */
 async function tabNeverHidden(page: Page, where: string) {
   await laidOut(page);
   await page.getByTestId('end-lesson').getByRole('heading', { level: 2 }).focus();
@@ -127,15 +121,14 @@ async function tabNeverHiddenSmall(page: Page, where: string) {
   await page.setViewportSize({ width: 1536, height: 703 });
 }
 
-/** Every size: the buttons of this part whole on screen, nothing sideways, no word broken. */
-async function checkPart(page: Page, name: string, buttons: string[], arrive?: () => Promise<void>) {
+/** Every size: the buttons of this page whole on screen, nothing sideways, no word broken. */
+async function checkPart(page: Page, name: string, buttons: string[]) {
   const flow = page.getByTestId('end-lesson');
   for (const size of SIZES) {
     await page.setViewportSize({ width: size.width, height: size.height });
     const where = `${name} at ${size.width}x${size.height}`;
     await laidOut(page);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await arrive?.();
     // Where the buttons do not fit in one row (a phone), the main one (the last) is pinned and in view at once; the ways back follow the steps.
     const mainOnly = (await flow.getAttribute('data-pinned')) === 'main';
     if (size.width >= 1024) expect(mainOnly, `${where}: every button is pinned`).toBe(false);
@@ -143,8 +136,6 @@ async function checkPart(page: Page, name: string, buttons: string[], arrive?: (
     for (const [i, b] of buttons.entries()) {
       const button = flow.getByRole('button', { name: b, exact: true });
       if (mainOnly && i < buttons.length - 1) await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      // The cover on a phone: its two choices (first) are in view on arrival; the ways back may need a scroll.
-      if (arrive && size.width < 600 && i > 1) await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await expect(button, `${where}: ${b}`).toBeInViewport({ ratio: 1 });
       expect((await button.boundingBox())!.height, `${where}: ${b}`).toBeGreaterThanOrEqual(44);
     }
@@ -154,7 +145,7 @@ async function checkPart(page: Page, name: string, buttons: string[], arrive?: (
     if (size.shot && process.env.CC_SHOTS) {
       await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
       await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${name}-${size.shot}.png`) });
-      if (size.shot === 'phone') await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${name}-${size.shot}-full.png`), fullPage: true });
+      await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${name}-${size.shot}-full.png`), fullPage: true });
     }
   }
   await page.setViewportSize({ width: 1536, height: 703 });
@@ -162,7 +153,7 @@ async function checkPart(page: Page, name: string, buttons: string[], arrive?: (
 }
 
 for (const lang of ['en', 'tr'] as Locale[]) {
-  test(`the class part, the cover and the teacher part fit and keep what is private apart (${lang})`, async ({ browser }) => {
+  test(`@mobile one End Lesson page fits before and after the reveal (${lang})`, async ({ browser }) => {
     test.setTimeout(420_000);
     const T = (k: MessageKey) => translate(lang, k);
     const device = await browser.newContext({ viewport: { width: 1536, height: 703 }, hasTouch: true, reducedMotion: 'reduce' });
@@ -173,66 +164,35 @@ for (const lang of ['en', 'tr'] as Locale[]) {
     const ctx = await context3A(page);
     const settings = `/api/teacher/contexts/${ctx.id}`;
     const announce = (await api(page, 'GET', `${settings}/achievements`)).body.settings.announce as string;
-    // Three earlier lessons whose teacher part waits too: together they still leave the menu in view.
-    for (let i = 0; i < 3; i++) {
-      const { lessonId } = (await command(page, 'lesson.start', ctx.id, { othersPresent: true })) as { lessonId: string };
-      await command(page, 'lesson.end', ctx.id, { lessonId, steps: { reflection: null } });
-    }
     const setLanguage = async (mainLanguage: Locale) => expect((await api(page, 'PUT', `/api/teacher/classes/${ctx.classId}/language`, { mainLanguage, secondLanguageEnabled: false })).status).toBe(200);
     const office = await browser.newContext();
     try {
       await setLanguage(lang);
       expect((await api(page, 'PUT', `${settings}/modules/lessonGoals`, { enabled: true })).status).toBe(200);
       expect((await api(page, 'PUT', `${settings}/achievements/settings`, { contextId: ctx.id, announce: 'endOfLesson' })).status).toBe(200);
+      // Older open or offline pages can still submit null. Seed three old rows, plus one with a saved result.
+      for (let i = 0; i < 3; i++) {
+        const { lessonId } = (await command(page, 'lesson.start', ctx.id, { othersPresent: true })) as { lessonId: string };
+        await command(page, 'lesson.end', ctx.id, { lessonId, steps: { reflection: null } });
+      }
+      const { lessonId: legacy } = (await command(page, 'lesson.start', ctx.id, { othersPresent: true })) as { lessonId: string };
+      await command(page, 'secret.draw', ctx.id, { lessonId: legacy });
+      const round = (await command(page, 'secret.reveal', ctx.id, { lessonId: legacy })) as { selections: Array<{ selectionId: string; answerRevision: string | null }> };
+      const first = round.selections[0]!;
+      await command(page, 'lesson.end', ctx.id, { lessonId: legacy, steps: {
+        reflection: null, secretStudents: { outcomes: [{ selectionId: first.selectionId, expectedRevision: first.answerRevision, outcome: 'goal_met' }] },
+      } });
       const lessonId = await openEnd(page, ctx, T);
       const flow = page.getByTestId('end-lesson');
-      const privateWords = [T('secret.yourRecord'), T('secret.outcome.goal_met'), T('secret.outcome.still_practising'), T('reflection.question'), T('reflection.title'), T('secret.note')];
-      const nothingPrivate = async () => {
-        const html = await flow.innerHTML();
-        for (const w of privateWords) expect(html).not.toContain(w);
-      };
-
-      await flow.getByRole('button', { name: T('secret.reveal') }).click();
-      await expect(flow.getByTestId('secret-reveal-card')).toHaveCount(2, { timeout: 20_000 });
-      await flow.getByRole('radio', { name: T('lessonGoals.outcome.reached') }).click();
-      await nothingPrivate();
-      await checkPart(page, `${lang}-1-class`, [T('lesson.backToLesson'), T('lesson.toCover')]);
-      await tabNeverHidden(page, `${lang} class part`);
-      await tabNeverHiddenSmall(page, `${lang} class part`);
-
-      // From here with the keyboard: the focus starts at the new part's heading each time.
-      await flow.getByRole('button', { name: T('lesson.toCover') }).press('Enter');
-      await expect(flow).toHaveAttribute('data-part', 'cover');
-      await expect(page.getByRole('heading', { name: T('lesson.cover.title') })).toBeFocused();
-      await nothingPrivate();
-      await expect(flow).not.toContainText('3-A');
-      // At every size the cover is reached as a teacher reaches it: from the class part.
-      await checkPart(page, `${lang}-2-cover`, [T('lesson.cover.continue'), T('lesson.cover.later'), T('lesson.backToLesson'), T('lesson.toClassPart')], async () => {
-        await endPartReady(page, 'cover');
-        await flow.getByRole('button', { name: T('lesson.toClassPart') }).click();
-        await endPartReady(page, 'class');
-        await flow.getByRole('button', { name: T('lesson.toCover') }).click();
-        await endPartReady(page, 'cover');
-      });
-
-      await page.getByRole('heading', { name: T('lesson.cover.title') }).focus();
-      await page.keyboard.press('Tab');
-      await expect(flow.getByRole('button', { name: T('lesson.cover.continue') })).toBeFocused();
-      await page.keyboard.press('Enter');
-      await expect(flow).toHaveAttribute('data-part', 'teacher');
-      await expect(flow.getByRole('heading', { level: 2 })).toBeFocused();
-      await expect(flow.getByRole('heading', { level: 2 })).toBeInViewport({ ratio: 1 });
-      await endPartReady(page, 'teacher');
-      const records = flow.getByTestId('secret-records').getByTestId('secret-reveal-card');
-      await records.first().getByRole('radio', { name: T('secret.outcome.goal_met') }).click();
-      await expect(records.first().getByRole('radio', { name: T('secret.outcome.goal_met') })).toHaveAttribute('aria-checked', 'true');
-      await checkPart(page, `${lang}-3-teacher`, [T('lesson.backToLesson'), T('lesson.toClassPart'), T('lesson.saveAndEnd')]);
-      await tabNeverHidden(page, `${lang} teacher part`);
-      await tabNeverHiddenSmall(page, `${lang} teacher part`);
-      // The largest text: the one main button of each part is in view and leaves the steps most of the screen.
-      await setTextScale(page, 2);
-      const largeText = async (name: string, main: string, sizes = SIZES) => {
-        for (const size of sizes) {
+      const main = T('lesson.saveAndEnd');
+      const buttons = [T('lesson.backToLesson'), main];
+      const order = () => flow.locator('[data-step]').evaluateAll((els) => els.map((el) => el.getAttribute('data-step')));
+      const classSteps = ['secretStudents', 'assistantThanks', 'achievementsWellDone', 'lessonGoal'];
+      const records = flow.getByTestId('secret-records');
+      const note = 'Start with the weather song';
+      const largeText = async (name: string) => {
+        await setTextScale(page, 2);
+        for (const size of SIZES) {
           const where = `${name} at 200 % and ${size.width}x${size.height}`;
           await page.setViewportSize({ width: size.width, height: size.height });
           await laidOut(page);
@@ -245,32 +205,42 @@ for (const lang of ['en', 'tr'] as Locale[]) {
           if (size.shot && process.env.CC_SHOTS) await page.screenshot({ path: path.join(process.env.CC_SHOTS, `${name}-200-${size.shot}.png`) });
         }
         await page.setViewportSize({ width: 1536, height: 703 });
+        await tabNeverHidden(page, `${name} at 200 %`);
+        await setTextScale(page, 1);
       };
-      await largeText(`${lang}-3-teacher`, T('lesson.saveAndEnd'));
-      await tabNeverHidden(page, `${lang} teacher part at 200 %`);
-      await flow.getByRole('button', { name: T('lesson.toClassPart') }).click();
-      await endPartReady(page, 'class');
-      await largeText(`${lang}-1-class`, T('lesson.toCover'));
-      await flow.getByRole('button', { name: T('lesson.toCover') }).click();
-      await endPartReady(page, 'cover');
-      // (On a phone the cover's words fill the screen at this size: its buttons follow after a scroll.)
-      await largeText(`${lang}-2-cover`, T('lesson.cover.continue'), SIZES.filter((s) => s.width >= 1024));
-      await setTextScale(page, 1);
-      await openTeacherPart(page);
 
-      // Back to the class part and the cover: Finish later. The lesson ends; the display names no answer.
-      await flow.getByRole('button', { name: T('lesson.toClassPart') }).click();
-      await expect(flow.getByRole('radio', { name: T('lessonGoals.outcome.reached') })).toHaveAttribute('aria-checked', 'true');
-      await endPartReady(page, 'class');
-      await flow.getByRole('button', { name: T('lesson.toCover') }).click();
-      await endPartReady(page, 'cover');
-      await flow.getByRole('button', { name: T('lesson.cover.later') }).click();
+      await expect.poll(order).toEqual([...classSteps, 'reflection']);
+      await expect(records).toHaveCount(0);
+      await expect(flow).not.toContainText(T('secret.yourRecord'));
+      await expect(flow.getByTestId('secret-reveal-card')).toHaveCount(0);
+      await checkPart(page, `${lang}-before-reveal`, buttons);
+      await tabNeverHidden(page, `${lang} before reveal`);
+      await tabNeverHiddenSmall(page, `${lang} before reveal`);
+      await largeText(`${lang}-before-reveal`);
+
+      await flow.getByRole('button', { name: T('secret.reveal') }).click();
+      await expect(flow.getByTestId('secret-reveal').getByTestId('secret-reveal-card')).toHaveCount(2, { timeout: 20_000 });
+      await expect.poll(order).toEqual([...classSteps, 'secret-records', 'reflection']);
+      await expect(flow.getByTestId('end-lesson-actions').getByRole('button')).toHaveCount(2);
+      await records.getByRole('radio', { name: T('secret.outcome.goal_met') }).first().click();
+      await expect(records.getByRole('radio', { name: T('secret.outcome.goal_met') }).first()).toHaveAttribute('aria-checked', 'true');
+      await flow.getByRole('radio', { name: T('lessonGoals.outcome.reached') }).click();
+      await flow.getByRole('radio', { name: T('reflection.rating.3') }).click();
+      await flow.locator('[data-step="reflection"]').getByLabel(T('reflection.note')).fill(note);
+      await checkPart(page, `${lang}-after-reveal`, buttons);
+      await tabNeverHidden(page, `${lang} after reveal`);
+      await tabNeverHiddenSmall(page, `${lang} after reveal`);
+      await largeText(`${lang}-after-reveal`);
+
+      await flow.getByRole('button', { name: main, exact: true }).press('Enter');
       await expect(page.getByTestId('lesson-summary')).toBeVisible();
-      await expect(page.getByTestId('summary-teacher-part')).toHaveText(T('summary.teacherPart.waiting'));
+      await expect(page.getByTestId('summary-reflection')).toHaveText(T('save.saved'));
       await expect(page.getByTestId('summary-goal')).toContainText(T('lessonGoals.outcome.reached'));
-      expect(await pageHtml(page)).not.toContain(T('secret.outcome.goal_met'));
+      for (const word of [T('secret.outcome.goal_met'), T('reflection.rating.3'), note]) expect(await pageHtml(page)).not.toContain(word);
+      const board = (await api(page, 'GET', `/api/classroom/lessons/${lessonId}/summary`)).body;
+      expect(board).not.toHaveProperty('reflection');
 
-      // Later, in the teacher area: the waiting part, with the result recorded in class, and Save.
+      // Only the old rows are waiting; their saved results and fill-in still work.
       const o = await office.newPage();
       await o.setViewportSize({ width: 1366, height: 768 });
       await login(o, 'english');
@@ -280,7 +250,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       const waiting = o.getByTestId('lesson-notice-to-finish');
       await expect(waiting).toHaveCount(4);
       await expect(o.getByTestId('teacher-menu').getByRole('link').first()).toBeInViewport({ ratio: 1 });
-      const notice = waiting.first();
+      const notice = waiting.filter({ has: o.locator(`a[href*="${legacy}"]`) });
       await expect(notice).toContainText('3-A');
       if (process.env.CC_SHOTS) await o.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-4-notice.png`) });
       await notice.getByRole('link', { name: T('lessonNotice.finish') }).click();
@@ -291,13 +261,15 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       await expect(lateCards.first().getByRole('radio', { name: T('secret.outcome.goal_met') })).toHaveAttribute('aria-checked', 'true');
       await lateCards.nth(1).getByRole('radio', { name: T('secret.outcome.still_practising') }).click();
       await late.getByRole('radio', { name: T('reflection.rating.3') }).click();
-      await late.getByLabel(T('reflection.note')).last().fill('Start with the weather song');
+      await late.locator('[data-step="reflection"]').getByLabel(T('reflection.note')).fill('Start with the weather song');
       if (process.env.CC_SHOTS) await o.screenshot({ path: path.join(process.env.CC_SHOTS, `${lang}-5-fill-in.png`), fullPage: true });
       expect((await new AxeBuilder({ page: o }).include('[data-testid="end-lesson"]').analyze()).violations.map((v) => v.id)).toEqual([]);
       await late.getByRole('button', { name: T('common.save'), exact: true }).click();
       await expect(o.getByTestId('lesson-summary')).toContainText('Start with the weather song');
       const rounds = (await api(o, 'GET', `${settings}/secret/history`)).body.rounds as Array<{ lessonId: string; selections: Array<{ outcome: string | null }> }>;
-      expect(rounds.find((r) => r.lessonId === lessonId)!.selections.map((x) => x.outcome).sort()).toEqual(['goal_met', 'still_practising']);
+      expect(rounds.find((r) => r.lessonId === legacy)!.selections.map((x) => x.outcome).sort()).toEqual(['goal_met', 'still_practising']);
+      expect(rounds.find((r) => r.lessonId === lessonId)!.selections.map((x) => x.outcome)).toContain('goal_met');
+      expect((await api(o, 'GET', `/api/teacher/lessons/${lessonId}/summary`)).body.reflection).toEqual({ rating: 3, note });
       await o.goto('/teacher');
       await expect(o.getByTestId('teacher-menu')).toBeVisible();
       await expect(waiting).toHaveCount(3);
@@ -327,7 +299,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
 }
 
 for (const lang of ['en', 'tr'] as Locale[]) {
-  test(`a teacher part saved on a locked screen is never lost: the PIN right there, or Try again in the teacher area (${lang})`, async ({ browser }) => {
+  test(`lesson records saved on a locked screen are never lost: the PIN right there, or Try again in the teacher area (${lang})`, async ({ browser }) => {
     test.setTimeout(120_000);
     const T = (k: MessageKey) => translate(lang, k);
     const device = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
@@ -361,7 +333,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
         const flow = page.getByTestId('end-lesson');
         await flow.getByTestId('secret-reveal-card').first().getByRole('radio', { name: T('secret.outcome.goal_met') }).click();
         await flow.getByRole('radio', { name: T('reflection.rating.3') }).click();
-        await flow.getByLabel(T('reflection.note')).last().fill(note);
+        await flow.locator('[data-step="reflection"]').getByLabel(T('reflection.note')).fill(note);
         expect((await api(page, 'POST', '/api/auth/lock', {})).status).toBe(200);
         await flow.getByRole('button', { name: T('common.save'), exact: true }).click();
         await expect(flow.getByRole('alert')).toContainText(T('error.LESSON_FILL_IN_LOCKED'));
@@ -423,7 +395,7 @@ for (const lang of ['en', 'tr'] as Locale[]) {
       const quiet = await places(T('lesson.start'));
       await page.setViewportSize({ width: 1280, height: 800 });
       const again = await saveLocked(second, 'A first try');
-      await again.getByLabel(T('reflection.note')).last().fill(NOTE);
+      await again.locator('[data-step="reflection"]').getByLabel(T('reflection.note')).fill(NOTE);
       await again.getByRole('button', { name: T('common.save'), exact: true }).click();
       await expect(again.getByRole('alert')).toContainText(T('error.LESSON_FILL_IN_LOCKED'));
       await openClass();
@@ -519,7 +491,7 @@ for (const c of [
   { width: 390, height: 844, scale: 2 },
   { width: 1024, height: 768, scale: 2 },
 ]) {
-  test(`a double tap never presses a button of the part that just appeared (${c.width}x${c.height}, text ${c.scale * 100} %)`, async ({ browser }) => {
+  test(`@mobile a double tap saves an empty reflection once (${c.width}x${c.height}, text ${c.scale * 100} %)`, async ({ browser }) => {
     test.setTimeout(120_000);
     const T = (k: MessageKey) => translate('en', k);
     const device = await browser.newContext({ viewport: { width: c.width, height: c.height }, hasTouch: true, reducedMotion: 'reduce' });
@@ -535,48 +507,30 @@ for (const c of [
       await page.getByRole('button', { name: T('lesson.end'), exact: true }).click();
       await setTextScale(page, c.scale);
       const flow = page.getByTestId('end-lesson');
-      const button = (key: MessageKey) => flow.getByRole('button', { name: T(key), exact: true });
-      const middle = async (key: MessageKey) => {
-        const b = (await button(key).boundingBox())!;
-        return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-      };
-      /** One tap that changes the part, and a second one 250 ms later: at the same point, or where a button of the new part is. */
-      const doubleTap = async (key: MessageKey, second?: { x: number; y: number }) => {
-        await button(key).scrollIntoViewIfNeeded();
-        const at = await middle(key);
-        await page.touchscreen.tap(at.x, at.y);
-        await page.waitForTimeout(250);
-        const to = second ?? at;
-        await page.touchscreen.tap(to.x, to.y);
-      };
-      const backToClassPart = async () => {
-        await button('lesson.toClassPart').click();
-        await endPartReady(page, 'class');
-      };
-      await endPartReady(page, 'class');
-      await doubleTap('lesson.toCover');
-      await endPartReady(page, 'cover');
-      // Where the cover's two choices stand on arrival; then a second tap exactly there.
-      const targets = [await middle('lesson.cover.later'), await middle('lesson.cover.continue')];
-      for (const target of targets) {
-        await backToClassPart();
-        await doubleTap('lesson.toCover', target);
-        await endPartReady(page, 'cover');
-      }
-      const active = (await api(page, 'GET', '/api/classroom/lessons/active')).body.lessons as Array<{ lessonId: string }>;
-      expect(active.map((l) => l.lessonId)).toContain(lessonId);
-      // Continue, then a second tap where Save is: the lesson still runs and nothing was answered.
-      await button('lesson.cover.continue').click();
-      await endPartReady(page, 'teacher');
-      const save = await middle('lesson.saveAndEnd');
-      await backToClassPart();
-      await button('lesson.toCover').click();
-      await endPartReady(page, 'cover');
-      await doubleTap('lesson.cover.continue', save);
-      await endPartReady(page, 'teacher');
-      await expect(flow.locator('[role="radio"][aria-checked="true"]')).toHaveCount(0);
-      await button('lesson.saveAndEnd').click();
-      await expect(page.getByTestId('lesson-summary')).toBeVisible();
+      const save = flow.getByRole('button', { name: T('lesson.saveAndEnd'), exact: true });
+      let sent = 0;
+      await page.route('**/api/commands', async (route) => {
+        const commands = route.request().postDataJSON() as { commands: Array<{ type: string; payload: unknown }> };
+        for (const cmd of commands.commands) if (cmd.type === 'lesson.end') {
+          sent++;
+          expect(cmd.payload).toMatchObject({ steps: { reflection: { rating: null, note: null } } });
+        }
+        await route.continue();
+      });
+      await save.scrollIntoViewIfNeeded();
+      const b = (await save.boundingBox())!;
+      const tap = () => page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+      await tap();
+      await tap();
+      await expect(page.getByTestId('summary-reflection')).toHaveText(T('save.saved'));
+      expect(sent).toBe(1);
+      const board = (await api(page, 'GET', `/api/classroom/lessons/${lessonId}/summary`)).body;
+      expect(board).toMatchObject({ teacherPart: 'saved' });
+      expect(board).not.toHaveProperty('reflection');
+      await page.unroute('**/api/commands');
+      await api(page, 'POST', '/api/auth/pin/unlock', { pin: PIN });
+      const notices = (await api(page, 'GET', '/api/teacher/lesson-notices')).body;
+      expect(notices.toFinish.map((lesson: { lessonId: string }) => lesson.lessonId)).not.toContain(lessonId);
     } finally {
       await endActiveLessons(page);
       await device.close();

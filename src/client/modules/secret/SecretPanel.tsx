@@ -230,7 +230,7 @@ function RecordCard({ sel, onRecord, review }: {
   );
 }
 
-/** The class's half (D-356): who it was, and the celebration. Never the result or the note, not even in an accessible name. */
+/** The reveal shown to the class: who it was, and the celebration. Never the result or the note, not even in an accessible name. */
 function SelectionCard({ lesson, sel, index }: { lesson: LessonState; sel: RevealedSelection; index: number }) {
   const { t } = useI18n();
   const [celebrate, setCelebrate] = useState(0);
@@ -275,14 +275,19 @@ function useRound(lesson: LessonState) {
   return { st, late, dataKey, read, reveal: data.data?.reveal ?? null };
 }
 
-/** The class part: the reveal. In the late fill-in the teacher part shows it until the teacher revealed for herself; then the records take over. */
-function SecretRevealStep({ lesson }: { lesson: LessonState }) {
+/** The reveal. In the late fill-in, it is shown until the teacher has revealed the round for herself. */
+function SecretRevealStep({ lesson, onRecordsBlocked }: { lesson: LessonState; onRecordsBlocked?: ((blocked: boolean) => void) | undefined }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const { st, late, dataKey, read, reveal } = useRound(lesson);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [show, setShow] = useState<{ phase: 'countdown' | 'drumroll' | 'cards' | 'done'; count: number; shown: number } | null>(null);
+  const blockRecords = useRef(onRecordsBlocked);
+  blockRecords.current = onRecordsBlocked;
+  useEffect(() => {
+    if (show?.phase === 'done') blockRecords.current?.(false);
+  }, [show?.phase]);
   const display = useDisplay();
   const playSoundNow = useThemeSound();
   const mode = motionMode(display);
@@ -318,6 +323,7 @@ function SecretRevealStep({ lesson }: { lesson: LessonState }) {
 
   if (!st || !st.roundExists) return <p className="cc-muted">{t('secret.noneThisLesson')}</p>;
   const doReveal = async () => {
+    blockRecords.current?.(true);
     setBusy(true);
     setError(null);
     try {
@@ -338,8 +344,10 @@ function SecretRevealStep({ lesson }: { lesson: LessonState }) {
         setShow(null);
         playRef.current('end');
       } else setShow({ phase: 'countdown', count: 3, shown: 0 });
+      if (late || !names || motionMode(display) === 'none') blockRecords.current?.(false);
       void qc.invalidateQueries({ queryKey: lessonKey(lesson.contextId) });
     } catch (err) {
+      blockRecords.current?.(false);
       setError(commandErrorText(t, { code: 'CONFLICT', reason: err instanceof Error ? err.message : undefined }));
     } finally {
       setBusy(false);
@@ -424,14 +432,15 @@ async function readAnswerReview(lessonId: string, late: boolean, closedReview?: 
   return call(S.lessonFillInSecret, { lessonId, ...(closedReview || !late ? { reopen: 'true' as const } : {}) });
 }
 
-/** The teacher part (D-356): the results and notes. Filled in later it also offers the reveal the class never saw (D-230). */
+/** The results and notes. Filled in later it also offers the reveal the class never saw (D-230). */
 function SecretRecordStep({ lesson, value, onChange, reviewAnswers }: {
   lesson: LessonState; value: SecretStepValue; onChange: (v: SecretStepValue) => void; reviewAnswers?: number | undefined;
 }) {
   const { t } = useI18n();
   const round = useRound(lesson);
   const { late } = round;
-  const closedReview = useContext(LessonStateOverride)?.closedReview;
+  const override = useContext(LessonStateOverride);
+  const closedReview = override?.closedReview;
   const reviewing = reviewAnswers !== undefined;
   const review = useQuery({
     queryKey: ['sensitive', 'secret', 'review', lesson.id, reviewAnswers],
@@ -457,12 +466,12 @@ function SecretRecordStep({ lesson, value, onChange, reviewAnswers }: {
   if (reviewing && (!review.isFetchedAfterMount || review.isFetching)) return <p role="status">{t('common.loading')}</p>;
   const { st, reveal } = reviewing ? { st: review.data?.state, reveal: review.data?.reveal } : round;
   if ((!st?.roundExists || !reveal) && value.outcomes?.length) return <p className="cc-muted" role="status">{t('secret.keptForSave')}</p>;
-  if (!st || !st.roundExists) return <p className="cc-muted">{t('secret.noneThisLesson')}</p>;
+  if (!st || !st.roundExists) return override ? <p className="cc-muted">{t('secret.noneThisLesson')}</p> : null;
   if (!reveal) {
     if (late) return <SecretRevealStep lesson={lesson} />;
-    return <p className="cc-muted">{st.revealed ? t('common.loading') : t('secret.notRevealedYet')}</p>;
+    return override ? <p className="cc-muted">{st.revealed ? t('common.loading') : t('secret.notRevealedYet')}</p> : null;
   }
-  if (!reveal.selections.length) return <p className="cc-muted">{t('secret.shortfall.none')}</p>;
+  if (!reveal.selections.length) return override ? <p className="cc-muted">{t('secret.shortfall.none')}</p> : null;
   const answerFor = (id: string) => value.outcomes?.find((o) => o.selectionId === id);
   const answered = (x: RevealedSelection) => {
     const o = answerFor(x.selectionId);
@@ -474,7 +483,7 @@ function SecretRecordStep({ lesson, value, onChange, reviewAnswers }: {
     onChange({ ...value, outcomes: [...(value.outcomes ?? []).filter((x) => x.selectionId !== sel.selectionId), { ...previous, ...patch }] });
   };
   return (
-    <div className="cc-stack cc-reveal" data-testid="secret-records">
+    <div className="cc-stack cc-reveal" data-testid="secret-records" data-step={override ? undefined : 'secret-records'}>
       <ul className="cc-reveal__list">
         {reveal.selections.map((sel) => {
           const draft = answerFor(sel.selectionId);
@@ -495,4 +504,4 @@ function SecretRecordStep({ lesson, value, onChange, reviewAnswers }: {
   );
 }
 
-export const secretEndStepUi = endStepUi<SecretStepValue>({ key: 'secretStudents', title: 'secret.endTitle', audience: 'class', initial: () => ({}), Component: SecretRevealStep, TeacherPart: SecretRecordStep, stillOpen: ({ secret }) => Boolean(secret?.selectedCount && !secret.revealed) });
+export const secretEndStepUi = endStepUi<SecretStepValue>({ key: 'secretStudents', title: 'secret.endTitle', initial: () => ({}), Component: SecretRevealStep, Records: SecretRecordStep });

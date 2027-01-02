@@ -227,6 +227,7 @@ export function OutboxAttentionTray({
   explain,
   remove,
   retryLabel,
+  reviewText,
   onRetry = (id) => void getOutbox().retry(id),
 }: {
   only?: (op: OutboxOp) => boolean;
@@ -235,6 +236,7 @@ export function OutboxAttentionTray({
   explain?: string;
   remove?: (op: OutboxOp) => RemoveWords | undefined;
   retryLabel?: (op: OutboxOp) => string | undefined;
+  reviewText?: string;
   onRetry?: (opId: string) => void;
 } = {}) {
   const { t } = useI18n();
@@ -244,7 +246,7 @@ export function OutboxAttentionTray({
     .map((op) => ({
       id: op.opId,
       title: (describe ?? describers.get(op.type))?.(op) ?? t('attention.unknownAction', { type: op.type }),
-      detail: needsEndReview(op) ? t('lesson.endReviewTeacherPart') : needsUnlock(op) && lockedText ? lockedText : commandErrorText(t, op.error),
+      detail: needsEndReview(op) ? (reviewText ?? t('save.error')) : needsUnlock(op) && lockedText ? lockedText : commandErrorText(t, op.error),
       canRetry: isRetryable(op),
       retryLabel: retryLabel?.(op),
       remove: remove?.(op),

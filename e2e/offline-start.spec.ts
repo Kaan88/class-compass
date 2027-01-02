@@ -7,7 +7,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { api, ensurePin, login, openTeacherPart, PIN } from './helpers.ts';
+import { api, ensurePin, login, PIN } from './helpers.ts';
 import { en } from '../tests/messages.ts';
 
 async function endActiveLessons(page: Page) {
@@ -194,7 +194,6 @@ test('Back to the lesson on an end saved offline: the reflection is still there 
     const back = queued.getByRole('button', { name: en['lesson.queuedEnd.cancel'], exact: true });
     const openEnd = async () => {
       await page.getByRole('button', { name: en['lesson.end'], exact: true }).click();
-      await openTeacherPart(page);
     };
     await openEnd();
     await rating.click();
@@ -210,7 +209,7 @@ test('Back to the lesson on an end saved offline: the reflection is still there 
     await page.getByRole('button', { name: en['lesson.saveAndEnd'] }).click();
     await expect(queued).toBeVisible();
 
-    // After a reload: asked first; Cancel keeps the end; then the teacher part is empty.
+    // After a reload: asked first; Cancel keeps the end; then the private answers stay off the display.
     await page.reload();
     await back.click();
     await expect(queued.getByTestId('inline-confirm')).toContainText(en['lesson.queuedEnd.dropQuestion']);
@@ -266,7 +265,6 @@ test('End lesson offline, then a reload: the saved end shows, never the board; b
     // Offline: End lesson, Save and end. The end waits, shown as saved.
     await page.context().setOffline(true);
     await page.getByRole('button', { name: en['lesson.end'], exact: true }).click();
-    await openTeacherPart(page);
     await page.getByRole('button', { name: en['lesson.saveAndEnd'] }).click();
     const queued = page.getByTestId('queued-end');
     await expect(queued).toBeVisible();

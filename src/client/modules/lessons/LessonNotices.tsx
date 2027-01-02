@@ -11,10 +11,10 @@
  *   for that lesson right here, `LateEndLesson`) and Got it, which hides the notice (stored per lesson
  *   on the server, so on every device) but does not close the window: the notification still opens
  *   the flow until the deadline. After the deadline the notice is gone by itself (the server);
- * - lessons the teacher ended with Finish later (D-356): one box with a short row per lesson, so several do
- *   not push the menu away. Its teacher part waits, until the same deadline, with Fill in the teacher part
+ * - lessons already awaiting records from an older version (D-375): one box with a short row per lesson, so several do
+ *   not push the menu away. Records wait until the same deadline, with Fill in lesson records
  *   (the same `?fillIn=`) and Leave it empty (asks first: it hides the notice, and nothing opens it again);
- * - an end or a teacher part this device could not save (D-356: usually because the screen was locked when it
+ * - an end or fill-in this device could not save (D-356: usually because the screen was locked when it
  *   was sent): the outbox's Needs attention entry, with a Try again that works here, after the PIN.
  *
  * Words and an icon carry the state, never colour alone; buttons are touch targets; nothing moves.
@@ -108,6 +108,7 @@ export function LessonNotices({ fillIn, onCloseFillIn = () => undefined }: { fil
         lockedText={t('lessonFillIn.lockedRetry')}
         explain={t('lessonFillIn.refusedExplain')}
         remove={(op) => endRemoveWords(op, t)}
+        reviewText={t('lesson.endReviewNeeded')}
         retryLabel={(op) => needsEndReview(op) ? t('lesson.endReview') : undefined}
         onRetry={(id) => {
           const op = rejected.find((r) => r.opId === id);

@@ -4277,43 +4277,21 @@ html:has(.cc-classroom) {
   font-weight: 700;
   color: var(--cc-text-muted);
 }
-/* End Lesson's class part (D-356): bigger words for the back row, with air between the steps. */
-[data-testid='end-lesson'][data-part='class'] {
+/* The classroom steps still use larger words for the back row. */
+[data-testid='end-lesson'] {
   gap: 1.25rem;
 }
-.cc-card[data-part='class'] [data-step] {
+.cc-end-class-step {
   font-size: 1.2rem;
 }
-.cc-card[data-part='class'] .cc-reveal__name {
+.cc-end-class-step .cc-reveal__name {
   font-size: 2rem;
 }
-.cc-card[data-part] .cc-reveal__list {
+[data-testid='end-lesson'] .cc-reveal__list {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
 }
-.cc-card[data-part='class'] .cc-secret__count {
+.cc-end-class-step .cc-secret__count {
   font-size: 1.7rem;
-}
-/* The cover between the parts: one quiet message in the middle, the two ways on under it. */
-.cc-end-cover {
-  align-items: center;
-  text-align: center;
-}
-.cc-end-cover__body {
-  max-width: 40rem;
-  margin: 0;
-  font-size: 1.25rem;
-}
-.cc-end-cover__choices {
-  justify-content: center;
-}
-.cc-end-cover > .cc-muted {
-  max-width: 44rem;
-  margin: 0;
-}
-/* The cover is short: nothing scrolls under its buttons, so they are not pinned over the choices. */
-.cc-end-cover > .cc-end-actions {
-  align-self: stretch;
-  position: static;
 }
 /* "Started by mistake? Cancel this lesson" (D-360): quiet, one line under the title, wraps on a phone. */
 .cc-cancel-lesson {
@@ -4322,10 +4300,6 @@ html:has(.cc-classroom) {
   align-items: center;
   gap: 0.5rem 0.75rem;
   min-width: 0;
-}
-.cc-end-cover > .cc-cancel-lesson {
-  justify-content: center;
-  text-align: start;
 }
 /* End Lesson: Back / Save and end stay at the bottom of the screen while the steps scroll (D-139). */
 .cc-end-actions {
@@ -4347,13 +4321,11 @@ html:has(.cc-classroom) {
 }
 /* What is pinned itself needs no room: the whole row, or only the main button (then the ways back need it like any control). */
 [data-testid='end-lesson'] > .cc-end-actions > .cc-push-right,
-[data-testid='end-lesson'].cc-end-cover > .cc-end-actions > .cc-btn,
 :root:not([data-text='large']) [data-testid='end-lesson']:not([data-pinned='main']) > .cc-end-actions > .cc-btn {
   scroll-margin-block: 0;
 }
-/* A part or question that just appeared ignores presses for a moment (PRESS_GUARD_MS).
+/* A guarded confirmation ignores presses for a moment (PRESS_GUARD_MS).
    Use a dashed edge without dimming the text: contrast and keyboard focus stay intact. */
-[data-testid='end-lesson'][data-settling] :is(.cc-btn, .cc-reveal__outcome, .cc-switch, [role='radio']),
 .cc-inline-confirm[data-settling] .cc-btn {
   border-style: dashed;
   cursor: progress;
@@ -4365,7 +4337,7 @@ html:has(.cc-classroom) {
 /* With large text, or when the buttons do not fit in one row (data-pinned, measured), two or three rows of them would
    cover the steps and the control that Tab reached: only the main one stays pinned, the ways back follow the steps.
    (The row gives its box up, so the button sticks to the whole card.) */
-:is(:root[data-text='large'] .cc-card[data-part]:not(.cc-end-cover), .cc-card[data-pinned='main']) > .cc-end-actions {
+:is(:root[data-text='large'] [data-testid='end-lesson'], .cc-card[data-pinned='main']) > .cc-end-actions {
   display: contents;
 }
 :is(:root[data-text='large'] .cc-page .cc-end-actions, .cc-page .cc-card[data-pinned='main'] > .cc-end-actions) > .cc-btn {
@@ -4373,21 +4345,19 @@ html:has(.cc-classroom) {
   padding-block: 0.3rem;
   font-size: 1.05rem;
 }
-:is(:root[data-text='large'] .cc-card[data-part]:not(.cc-end-cover), .cc-card[data-pinned='main']) > .cc-end-actions > .cc-push-right {
+:is(:root[data-text='large'] [data-testid='end-lesson'], .cc-card[data-pinned='main']) > .cc-end-actions > .cc-push-right {
   position: sticky;
   bottom: 0.25rem;
   z-index: 3;
   margin-inline-start: 0;
   box-shadow: 0 0 0 0.4rem var(--cc-surface);
 }
-:root[data-text='large'] [data-part] > .cc-flow-head > :is(.cc-illustration, .cc-illustration-pair),
-:root[data-text='large'] [data-part].cc-end-cover > :is(.cc-illustration, .cc-illustration-pair) {
+:root[data-text='large'] [data-testid='end-lesson'] > .cc-flow-head > :is(.cc-illustration, .cc-illustration-pair) {
   display: none;
 }
 /* On a phone the words matter more than the picture, and the pinned buttons leave room for the steps. */
 @media (max-width: 40rem) {
-  [data-part] > .cc-flow-head > :is(.cc-illustration, .cc-illustration-pair),
-  [data-part].cc-end-cover > :is(.cc-illustration, .cc-illustration-pair) {
+  [data-testid='end-lesson'] > .cc-flow-head > :is(.cc-illustration, .cc-illustration-pair) {
     display: none;
   }
   .cc-end-actions {

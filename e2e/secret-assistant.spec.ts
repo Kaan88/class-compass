@@ -7,7 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { randomUUID } from 'node:crypto';
-import { api, closeDock, ensurePin, login, openDock, openTeacherPart, PIN } from './helpers.ts';
+import { api, closeDock, ensurePin, login, openDock, PIN } from './helpers.ts';
 
 async function endActiveLessons(page: Page) {
   const active = await api(page, 'GET', '/api/classroom/lessons/active');
@@ -117,9 +117,9 @@ test('secret students: draw, refresh, nothing leaks before the reveal, reveal an
     }
     expect(captured.some((c) => c.url.endsWith('/api/commands'))).toBe(true);
 
-    // The class part has no result and no note (D-356); a celebration for the second student.
-    await expect(end).not.toContainText('For your records');
-    await expect(end.getByRole('radio', { name: 'Goal met' })).toHaveCount(0);
+    // The reveal cards stay separate from the records; celebrate the second student.
+    await expect(end.getByTestId('secret-reveal')).not.toContainText('For your records');
+    await expect(end.getByTestId('secret-reveal').getByRole('radio', { name: 'Goal met' })).toHaveCount(0);
     await cards.nth(1).getByText(`Celebrate ${revealedNames[1]}`).click();
     // The full-screen celebration (S13b, D-110) is triggered by this classroom action, not only from the catalog.
     await expect(page.getByTestId('celebration')).toBeVisible();
@@ -127,8 +127,7 @@ test('secret students: draw, refresh, nothing leaks before the reveal, reveal an
     await expect(cards.nth(1).getByText(`Well done, ${revealedNames[1]}!`)).toBeVisible();
     await expect(page.getByTestId('celebration')).toHaveCount(0, { timeout: 15_000 });
 
-    // Outcomes (SEC-5), in the teacher part behind the cover: goal met for the first, still practising for the second.
-    await openTeacherPart(page);
+    // Outcomes (SEC-5), below the class steps: goal met for the first, still practising for the second.
     const records = end.getByTestId('secret-records').getByTestId('secret-reveal-card');
     await records.nth(0).getByRole('radio', { name: 'Goal met' }).click();
     await expect(records.nth(0).getByRole('radio', { name: 'Goal met' })).toHaveAttribute('aria-checked', 'true');

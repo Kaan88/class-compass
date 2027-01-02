@@ -121,7 +121,6 @@ export const tr = {
   'error.WRONG_LESSON': 'Bu işlem başka bir ders veya sınıf içindi, bu yüzden kaydedilmedi.',
   'error.END_STEP_DISABLED': 'Yanıt verdiğiniz bir adım kapatıldığı için hiçbir şey kaydedilmedi. Yanıtlarınız silinmedi. Adımı yeniden açıp tekrar kaydedebilirsiniz.',
   'error.END_STEP_UNAVAILABLE': 'Yanıt verdiğiniz bir adım artık kullanılamadığı için hiçbir şey kaydedilmedi. Yanıtlarınız silinmedi. Adım kapatıldıysa yeniden açabilirsiniz.',
-  'lesson.endReviewTeacherPart': 'Hiçbir şey kaydedilmedi. Kaydı gözden geçirmek için öğretmen bölümüne geçin.',
   'error.SECRET_ANSWER_CHANGED': 'Bir Gizli Öğrenci yanıtı başka bir ekranda değiştiği için hiçbir şey kaydedilmedi. Yanıtlarınız silinmedi.',
   'lesson.end': 'Dersi bitir',
   'error.EMAIL_SETTINGS_CHANGED': 'Bu sayfayı yenileyin. E-posta tercihlerinizi E-postalar sayfasından değiştirebilirsiniz.',

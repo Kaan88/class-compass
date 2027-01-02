@@ -152,7 +152,7 @@ Sayfayı yenileseniz ya da başka bir sınıfa geçip geri dönseniz de ders sü
 Sınıf ekranını bir bilgisayarda daha önce (son 7 gün içinde) açtıysanız, bağlantı yokken de orada açılır: sayfayı yenilediğinizde ya da tarayıcıyı kapatıp yeniden açtığınızda. Sınıflarınızı, öğrencilerin adlarını ve avatarlarını ve dersi, bu bilgisayarın en son kaydettiği hâliyle gösterir; üstte şu not yer alır: **Bağlantı yok. Bu ekran, bu cihazın en son kaydettiklerini gösteriyor; değişiklikler burada bekler ve bağlantı gelince gönderilir.**
 
 - **Bağlantı yokken ders başlatma.** **Dersi başlat** düğmesine basın ve adımları her zamanki gibi geçin. Başlatma henüz sunucuya ulaşamadığı için sınıfınızın adıyla **Ders başlatma kaydedildi** yazısını görürsünüz: başlatma bu bilgisayarda saklanır, bağlantı gelir gelmez gönderilir ve ders o zaman başlar. Bağlantı ancak ertesi gün ya da daha sonra gelirse bu başlatma kullanılmaz (dünün yoklamasını bugüne yazardı): **Kontrol gerekiyor** altında görünür ve dersi yeniden başlatırsınız. O zamana kadar pano bekler: yoklama, puanlar ve zamanlayıcı ders başladıktan sonra kullanılabilir. Bağlantı hâlâ yokken **Başlatmaktan vazgeç** ile başlatmayı geri alabilirsiniz.
-- **Bağlantı yokken dersi bitirme.** **Dersi bitir** ve **Kaydet ve dersi bitir** her zamanki gibi çalışır; ardından pano yerine sınıfınızın adıyla **Ders bitişi kaydedildi** yazısını görürsünüz, sayfayı yeniledikten sonra da. Bitiş, bağlantı gelir gelmez gönderilir ve özet o zaman görünür. Bağlantı hâlâ yokken **Derse geri dön** ile bitişi geri alabilirsiniz; yeniden **Dersi bitir**'e bastığınızda doldurduklarınız yerinde durur. Arada sayfa yenilendiyse yalnızca sınıf bölümü yerinde durur, çünkü sınıf ekranı size özel yanıtları PIN olmadan göstermez: değerlendirmeyi doldurduysanız önce sorulur, **Sil ve derse dön** onu siler.
+- **Bağlantı yokken dersi bitirme.** **Dersi bitir** ve **Kaydet ve dersi bitir** her zamanki gibi çalışır; ardından pano yerine sınıfınızın adıyla **Ders bitişi kaydedildi** yazısını görürsünüz, sayfayı yeniledikten sonra da. Bitiş, bağlantı gelir gelmez gönderilir ve özet o zaman görünür. Bağlantı hâlâ yokken **Derse geri dön** ile bitişi geri alabilirsiniz; yeniden **Dersi bitir**'e bastığınızda doldurduklarınız yerinde durur. Sayfayı yenilediyseniz yalnızca sınıfla ilgili yanıtlar geri gelir. Gizli Öğrenci sonucu ya da notu girdiyseniz veya ders değerlendirmesini doldurduysanız ekran bunları silmeden önce onay ister. **Sil ve derse dön** bu kayıtları siler.
 - **Ders sırasında** kablosuz ağ koparsa dokunuşlar, yoklama ve zamanlayıcı çalışmaya devam eder (yukarıya bakın); bağlantı gelince her şey sırasıyla gönderilir.
 - **Bağlantı gerektirenler:** öğretmen alanı (raporlar, ayarlar, notlar, Profil ve PIN), giriş yapmak, öğrenci sayfası ve yüklenen avatar resimleri (yalnızca bu bilgisayar onları son bir saat içinde yüklediyse görünür; yoksa çizilmiş avatar görünür). PIN bağlantı olmadan kontrol edilemez; bu yüzden öğretmen alanı kilitli kalır ve bağlantı geldiğinde **Öğretmen alanı** PIN'inizi yeniden sorar.
 - **Gizlilik.** Yalnızca sınıf ekranının gösterdikleri saklanır, o da yalnızca bu bilgisayarda. **Çıkış yap** bunları siler; bu bilgisayarda başka bir öğretmenin giriş yapması da. 7 gün boyunca bağlantı olmazsa artık kullanılmaz.
@@ -160,29 +160,22 @@ Sınıf ekranını bir bilgisayarda daha önce (son 7 gün içinde) açtıysanı
 
 ### Dersi bitirin
 
-**Dersi bitir**'e basın. Bu ekranı sınıf da görebildiği için iki bölümü vardır. Hangi adımların çıkacağı modüllere bağlıdır.
-
-**Sınıf bölümü** herkes içindir:
+**Dersi bitir**'e basın. Sınıfla yapılacak adımlar ve kayıtlarınız tek sayfada açılır. Hangi adımların çıkacağı modüllere bağlıdır.
 
 - **Gizli Öğrenciler**: gizli öğrencileri açıklayın ve kutlayın (bkz. [Gizli Öğrenci](#gizli-öğrenci)).
 - **Yardımcıya teşekkür**: yardımcının bugün yaptığı görevleri işaretleyin, sonra ona teşekkür edin.
 - **Aferin!**: bu derste kazanılan otomatik başarılar; yalnızca sınıf bunu Başarılar'da seçtiyse.
 - **Hedefimiz**: yalnızca dersin bir hedefi varsa. **Hedefimize ulaştık mı?** **Evet, ulaştık!**, **Kısmen** ya da **Henüz değil**. Cevaplamak isteğe bağlıdır; seçimi kaldırmak için aynı cevaba yeniden dokunun.
 
-**Sınıf bölümünü bitir**'e basın. Ekranda **Sınıf bölümü tamamlandı** yazar ve özel hiçbir şey görünmez; siz projeksiyonu kapatırken böyle kalabilir. Kapatamadığınız bir etkileşimli tahtada **Sonra tamamla**'yı seçin. Gizli öğrenciler henüz gösterilmediyse ekran, sınıf bölümünde yapılmamış bir adım olduğunu söyler. Ekran değiştikten hemen sonraki dokunuşlar sayılmaz; böylece çift dokunma yanlışlıkla bir şey yapmaz. Sonra seçin:
+Gizli Öğrencileri açıkladıktan sonra sonuçları ve notları **Sizin kaydınız** altında yazabilirsiniz. Ardından **Değerlendirme** bölümünde dersin nasıl geçtiğini seçebilir ve isterseniz not ekleyebilirsiniz. Sonuçlar, notlar ve değerlendirmeniz sınıf ekranında görülebilir. Değerlendirmeyi boş bıraksanız da **Kaydet ve dersi bitir**'e basabilirsiniz.
 
-- **Öğretmen bölümüne geç**: gizli öğrencilerin sonuçları ve notları (**Sizin kaydınız**) ile **Değerlendirme**: **Ders nasıl geçti?** (Zordu, İdare eder, İyi, Harika) ve kendiniz için isteğe bağlı bir not. **Kaydet ve dersi bitir**'e basın.
-- **Sonra tamamla**: ders şimdi biter, öğretmen bölümü öğretmen menüsünde sizi bekler (aşağıya bakın).
+![Dersi bitir ekranında Gizli Öğrenci kayıtları](../img/tr/end-lesson-records.png)
 
-Sınıfınızda sınıf bölümüne ait bir adım yoksa önce bu ekran, **Ders bitmek üzere** başlığıyla açılır.
+**Derse dön** sizi süren derse götürür. Başka bir sınıfa geçip döndüğünüzde yanıtlarınız kendi sınıfında kalır. **Ders kaydedildi** özeti süreyi, ulaşılan rutin aşamalarını, yoklamayı ve varsa sınıfın hedefini gösterir. Değerlendirmenin kaydedildiğini belirtir; puanı ve notu göstermez.
 
-**Sınıf bölümü** düğmesi ilk bölüme, **Derse dön** süren derse geri götürür. Doldurduklarınız bu sayfa açık kaldığı sürece durur. Başka bir sınıfa geçip dönerseniz öğretmen bölümü yine bu ekranın arkasındadır, yanıtlarınız korunur. **Ders kaydedildi** özeti süreyi, ulaşılan rutin aşamalarını ve yoklamayı, Ders hedefleri açıksa **Hedefimiz** satırında bugünün hedefini ve sınıfın cevabını (ya da "Cevaplanmadı") gösterir. Sınıf hâlâ ekrana bakıyor olabileceği için öğretmen bölümü hakkında yalnızca **Kaydedildi** ya da **Öğretmen alanında bekliyor** yazar.
+**Kaydetme tamamlanmazsa.** Sayfada nedenini görürsünüz. Bir sonuç başka bir ekranda değiştirildiyse kendi yanıtınızı ya da kaydedilmiş yanıtı kullanabilirsiniz. Bir adım artık kullanılamıyorsa o adımın yanıtları olmadan kaydetmeyi onaylayabilirsiniz. Sayfayı yeniledikten sonra yanıtlarınıza dönmek için aynı cihazda öğretmen menüsündeki **Kontrol gerekiyor** listesini açın.
 
-![Sınıf bölümü tamamlandı](../img/tr/end-lesson-cover.png)
-
-![Öğretmen bölümü](../img/tr/end-lesson-teacher.png)
-
-**Öğretmen bölümünü sonradan doldurmak.** **Sonra tamamla**'dan sonra öğretmen menüsünde, bir sonraki okul gününün sonuna kadar ders **Sizi bekleyen öğretmen bölümleri** altında görünür. **Öğretmen bölümünü doldur** gizli öğrencilerin sonuçlarını ve notlarını, bir de değerlendirmeyi açar; **Kaydet** bunları kaydeder. Kaydettiğinizde öğretmen alanı kilitliyse hiçbir şey kaydedilmez, doldurduklarınız sayfada kalır: **Kilidi aç ve kaydet**'e basıp PIN kodunuzu girin. Sayfadan ayrıldıysanız ders, öğretmen menüsünde **Kontrol gerekiyor** altında görünür: oradaki **Yeniden dene**, en son doldurduklarınızı kaydeder (aynı bilgisayarda); ekran yeniden kilitlendiyse önce PIN kodunuzu sorar. **Yanıtları sil** önce sorar, sonra yanıtları kalıcı olarak siler. **Öğretmen bölümünü doldur** da bu yanıtlarla açılır. Sınıf ekranı yalnızca bir dersin bir bölümünün henüz kaydedilmediğini söyler; orada kimse silemez. **Boş bırak** önce sorar, sonra dersi listeden tamamen kaldırır; bundan sonra öğretmen bölümünü açmanın başka bir yolu yoktur. Doldurmadıklarınız "kaydedilmedi" olarak kalır. Sınıf bölümü (teşekkür, hedef cevabı, kutlama) ders bittikten sonra eklenemez ve değiştirilemez. Değerlendirmeye başladıysanız **Sonra tamamla** görünmez: devam edip kaydedin.
+**Eski sürümden bekleyen kayıtlar.** **Tamamlanmayı bekleyen ders kayıtları** altında, bir sonraki okul gününün sonuna kadar **Ders kayıtlarını doldur**'u seçin. Kayıt eklemeyecekseniz **Boş bırak**'ı seçip onaylayın. Kaydetme sırasında öğretmen alanı kilitlenirse yanıtlarınız sayfada kalır; **Kilidi aç ve kaydet**'e basın.
 
 **Yanlışlıkla başlatılan ders.** Yanlış sınıfı mı açtınız, yanlış saatte mi başlattınız? **Dersi bitir**'e, sonra **Bu dersi iptal et**'e basın ve **Bu ders iptal edilsin mi? Ders sayılmayacak.** sorusuna **Evet, iptal et** ile cevap verin. Ders hiçbir raporda ve ders sayısında yer almaz; doğru sınıfı hemen başlatabilirsiniz.
 
@@ -316,7 +309,7 @@ Seviyeler, eşleşme kuralları ("birlikte çalışmalı / çalışmamalı") ve 
 1. Ders sırasında **Gizli Öğrenciler**'i açıp **Gizli öğrencileri seç**'e basın. Sınıf Pusulası derste olan öğrencilerden seçer (varsayılan 2; **Gizli Öğrenciler** sayfasında 1 ile 10 arası). Dersin sonuna kadar kimse, siz bile, kimin seçildiğini göremez. **Yeniden seç** onları geri koyar ve yenilerini seçer.
 2. **Dersi bitir** sırasında **Gizli öğrencileri açıkla**'ya basın. Davul sesli kısa bir geri sayım çalar (**Hemen göster** bunu atlar).
 3. **{name} için kutlama** o öğrenci için kutlamayı oynatır.
-4. Öğretmen bölümünde **Sizin kaydınız** altında her biri için bir sonuç kaydedin: **Hedefe ulaştı** ya da **Çalışmaya devam**; isterseniz bir not ekleyin. Sınıf bölümü bunları hiçbir zaman göstermez. Öğrencinin bu yolla kazandığı başarı da ("Gizli yıldız" gibi) sınıfa duyurulmaz.
+4. Açıklamadan sonra **Sizin kaydınız** altında her öğrenci için **Hedefe ulaştı** ya da **Çalışmaya devam** sonucunu işaretleyin. İsterseniz not ekleyin. Bu kayıtlar sınıf ekranında görülebilir. Öğrencinin bu yolla kazandığı başarı da ("Gizli yıldız" gibi) sınıfa duyurulmaz.
 
 Seçilen öğrenci derste yoksa yerine başkası seçilir; gelmeyen öğrencinin sırası daha sonraki bir tura kalır.
 

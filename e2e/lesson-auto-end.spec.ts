@@ -140,7 +140,7 @@ test('a forgotten lesson: the reminder and Still teaching on the teacher menu an
     await t.getByLabel(en['pin.enter']).fill(PIN);
     await t.getByRole('button', { name: en['pin.unlock'], exact: true }).click();
     await expect(t.getByTestId('lesson-summary')).toBeVisible();
-    await expect(t.getByTestId('summary-teacher-part')).toContainText(en['reflection.rating.3']);
+    await expect(t.getByTestId('summary-reflection')).toContainText(en['reflection.rating.3']);
     await expect(t.getByTestId('summary-not-applied')).toHaveCount(0);
     await expect(t.getByTestId('summary-secret-not-saved')).toHaveCount(0);
     const history = (await api(t, 'GET', `/api/teacher/contexts/${ctx.id}/secret/history`)).body.rounds as Array<{ lessonId: string; state: string; selections: Array<{ outcome: string | null }> }>;
