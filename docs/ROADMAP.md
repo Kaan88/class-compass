@@ -871,7 +871,7 @@ A Claude builder, Claude reviews; Fable review open (`docs/design/fable-review-b
 - [x] Server, client and end-to-end tests with fake mail, EN and TR
 - [x] Claude reviews of the stage (correctness, UI and accessibility gate) pass: rounds 0 and 1 found and fixed, round 2 passed with no high or medium; its five lows are open in the S56i row of `docs/design/fable-review-backlog.md`
 - [x] The edge lets the one-click POST through on the test site (2026-12-25, checked from abroad)
-- [ ] The same on production: `/api/email/stop` exempt from the country rule and an Access Bypass (OPERATIONS → "Email choices and the stop link"), done with the first deploy that contains S56i and checked from abroad
+- [x] The same on production (2027-01-02, checked from abroad): `/api/email/stop` exempt from the country rule and an Access Bypass (OPERATIONS → "Email choices and the stop link")
 - [ ] A person checks the one-click button and the footer link in real Gmail and Outlook inboxes (and Apple Mail), English and Turkish
 - [ ] Fable review
 
