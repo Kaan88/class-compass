@@ -27,8 +27,8 @@ export const footballTheme: ThemeDefinition = {
   icons,
   // The tile lies over the scene: the pitch then shows at 72 %, the strength of the art notes.
   patternOpacity: 0.28,
-  // On a wide screen the strip shows only a third of the scene's height: here the trees, the hills and a whole goal.
-  stripPosition: 40,
+  // On a wide screen the strip shows only a third of the scene's height: here the trees, the hills and both goals.
+  stripPosition: 50,
   // Both goals, the trees and the bunting stay on a 16:9 screen.
   sceneEdges,
   // The butterfly, the daisy and the leaf are all carried across by the wind (the order of `ambient.sprites`).

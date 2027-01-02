@@ -97,7 +97,7 @@ export const THEME_ART: Readonly<Record<string, ThemeArt>> = {
   // Compy's S52 pictures, already stored in the theme's own folder (S57a): taken over byte for byte.
   explorer: themeArt('explorer', 'explorer2', { mascot: 'repo:src/client/themes/explorer/pictures/mascot.*.webp', corner: 'corner-soft', illustrations: 'png', ambient: ['plane', 'leaf', 'bird'], celebration: ['star', 'map-pin', 'compass', 'confetti'] }),
   deepsea: themeArt('deepsea', 'deepsea2', { mascot: 'deepsea/deniz-*.webp', corner: 'corner-soft', ambient: ['bubbles', 'fish', 'jellyfish'], celebration: ['starfish', 'shell', 'pearl', 'bubble-burst'] }),
-  football: themeArt('football2', 'football2', { mascot: 'football2/bramble-*.webp', ambient: ['butterfly', 'daisy', 'leaf'], celebration: ['ball', 'glove', 'rosette', 'streamer'] }),
+  football: themeArt('football2', 'football2', { mascot: 'football2/bramble-*.webp', scene: 'scene-goals.png', ambient: ['butterfly', 'daisy', 'leaf'], celebration: ['ball', 'glove', 'rosette', 'streamer'] }),
   arena: themeArt('arena2', 'arena2', { mascot: 'arena2/tavi-*.webp', scene: 'scene-court.png', stripPart: { left: 0, top: 0.39, width: 0.6 }, fourColourTexture: true, ambient: ['samara', 'skip-ball', 'slipstream'], celebration: ['bank-cup', 'streamer', 'spin-wheel', 'springboard'] }),
   popstage: themeArt('popstage2', 'popstage2', { mascot: 'popstage2/luma-*.webp', ambient: ['bow', 'heart', 'twinkle'], celebration: ['star', 'heart', 'light-stick', 'confetti'] }),
   'strawberry-milk': themeArt('strawberry', 'strawberry', { mascot: 'strawberry/pamuk-*.webp', stripPart: { left: 0, top: 0.547, width: 0.45 }, fourColourTexture: true, ambient: ['daisy', 'heart', 'sparkle'], celebration: ['bow', 'ribbon', 'star', 'strawberries'] }),

@@ -36,5 +36,5 @@ export const acceptance: ThemeAcceptance = {
   motion: { celebrate: { preset: 'dance', durationMs: 900, easing: 'ease-in-out' }, threshold: { durationMs: 600, easing: 'ease-out' } },
   patternOpacity: 0.28,
   ambientPaths: ['flap', 'bob', 'fall'],
-  strip: { position: 40 },
+  strip: { position: 50 },
 };
